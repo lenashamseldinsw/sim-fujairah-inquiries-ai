@@ -451,6 +451,7 @@ def _run(request: GenerateInquiriesReportRequest, run_id: str, period: Period, w
         run.settle_sections()
         outcome_ar = run.narrate(analysis_job, faq_job, translation_pool)
     except BaseException:
+        run._stop_umbrellas()
         analysis_pool.shutdown(wait=False, cancel_futures=True)
         translation_pool.shutdown(wait=False, cancel_futures=True)
         raise
@@ -528,13 +529,38 @@ class _Run:
         ]
         self.report(0.1, "تصنيف الحالات", "Stage 2: Classifying the cases")
         with _step(self.run_id, "Classification"), _named("classification"):
-            classified = classify_cases(self.cases, self.tax, self.settings, entity_name=self.entity.name_en,
-                                        carried_umbrellas=carried, progress=self.report)
+            try:
+                classified = classify_cases(self.cases, self.tax, self.settings, entity_name=self.entity.name_en,
+                                            carried_umbrellas=carried, progress=self.report,
+                                            before_review=self._start_umbrellas)
+            except BaseException:
+                self._stop_umbrellas()
+                raise
             if classified.routed_to_model and classified.model_unavailable == classified.routed_to_model:
+                self._stop_umbrellas()
                 if int(_read_ledger().get("gateway_failures") or 0):
                     raise UpstreamFailure("classification")
                 raise StageFailure("classification", "The model returned no usable classification for any routed case.")
         self.classified = classified
+
+    # Umbrella discovery starts on the first pass's root causes and runs beside the deep
+    # review; ``discover_umbrellas`` files what the review rewrote and bundles every case.
+    _umbrella_pool = None
+    _umbrella_job = None
+    _discovery = None
+
+    def _start_umbrellas(self, registry, counts) -> None:
+        from .classification.umbrellas import UmbrellaDiscovery
+        from .core42.tokens import ScopedThreadPoolExecutor
+
+        self._discovery = UmbrellaDiscovery(registry, self.settings.umbrella_range(),
+                                            service_names=self.tax.main_names + self.tax.sub_names)
+        self._umbrella_pool = ScopedThreadPoolExecutor(max_workers=1)
+        self._umbrella_job = self._umbrella_pool.submit(self._discovery.file, counts)
+
+    def _stop_umbrellas(self) -> None:
+        if self._umbrella_pool is not None:
+            self._umbrella_pool.shutdown(wait=False, cancel_futures=True)
 
     def choose_sections(self) -> None:
         """Which sections the tenant asked for, and what they need from the analysis."""
@@ -578,8 +604,13 @@ class _Run:
         from .classification.classify import group_umbrellas
 
         with _step(self.run_id, "Umbrella discovery"):
+            try:
+                if self._umbrella_job is not None:
+                    _staged("classification", self._umbrella_job.result)
+            finally:
+                self._stop_umbrellas()
             _staged("classification", group_umbrellas, self.cases, self.classified, self.tax, self.settings,
-                    progress=self.report)
+                    progress=self.report, discovery=self._discovery)
         self.umbrellas = self.classified.umbrellas
 
     # ── Layer 1b: compute — needs the umbrellas, never the analysis ───────────

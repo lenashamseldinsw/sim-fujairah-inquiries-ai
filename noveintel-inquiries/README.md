@@ -183,8 +183,9 @@ Duplicates (same folded description, at least 12 characters) are classified once
 **Root causes.** With X8 on, every case gets a root cause written to the root-cause
 codebook; R1 case specifics are struck out in code, R1-length, R2 and R3 breaches are
 sent back once, and a cause still breaking a rule goes to the deep review. Umbrella
-discovery then clusters the distinct causes (by id, in chunks), reusing the carried set
-first, while the qualitative analysis runs beside it; counts are the engine's.
+discovery then clusters the distinct causes (by id, in chunks, one at a time), reusing
+the carried set first. It starts on the first pass's causes while the deep review runs,
+then files the causes the review rewrote; counts are the engine's.
 
 **FAQs (Section 04).** The priority FAQs are the largest groups of cases asking the
 same question — the BO's sample lists them as questions with their case counts — and

@@ -74,9 +74,10 @@ export, and it shuts down idle workers. That is why it is not supported.
 #### Sizing the ceiling for a tenant's volume
 
 Classification dominates a large run: about four cases in five go to the model, in
-batches of 40, `LLM_MAX_CONCURRENCY` (default 5) at a time; the uncertain ones get a
+batches of 40, `LLM_MAX_CONCURRENCY` (default 5) at a time — more in flight does not mean more throughput: Core42 meters it per key (on a full Q2 run, 10 cut classification by 6% while latency per call doubled); the uncertain ones get a
 deep review in batches of 10 with low reasoning. With root causes on (X8), every case
-goes to the model — the rule chain cannot write a root cause. After classification the
+goes to the model — the rule chain cannot write a root cause. Umbrella discovery starts
+beside the deep review, on the first pass's root causes. After classification the
 journey analysis runs in the background, and FAQ detection beside it once the umbrellas
 exist; the figures and the narrative of every section that does not use them go ahead
 without them. The
@@ -88,7 +89,7 @@ and each is translated the moment it is final. Measured against Core42 (`gpt-5.1
 | Step | Cost |
 |---|---|
 | Classification | measured on 500 human-reviewed ADPF Q2 cases, X8 on: 3.9 min, 16 calls, 443 input and 76 output tokens per case — ≈ $0.66 per 500 cases at gpt-5.1 list prices ($1.25 / $10 per 1M); 3–11% of cases deep-reviewed (the share varies run to run). Before the short schema and batches of 40: 5.7 min, $1.19 |
-| Umbrella discovery (X8) | ≈ 1 min per 350 distinct root causes, sequential; ≈ 12 s at 40 cases. Compact output with `CORE42_MODEL_LIGHT=gpt-4.1-mini`: ≈ $0.01 per later chunk (≈ $0.15 for Q2's 5,766 root causes, from ≈ $1.56) |
+| Umbrella discovery (X8) | ≈ 1 min per 350 distinct root causes, sequential (chunks side by side were measured and rejected: less consistent grouping); ≈ 12 s at 40 cases. Starts beside the deep review, so most of it is off the critical path. Compact output with `CORE42_MODEL_LIGHT=gpt-4.1-mini`: ≈ $0.01 per later chunk (≈ $0.15 for Q2's 5,766 root causes, from ≈ $1.56) |
 | Analysis (journey, FAQs), in the background | 30–40 s at 40 cases; the first two narrative groups are written meanwhile |
 | FAQ detection at scale | the ADPF Q2 master with the 142-question catalogue: 8,860 cases → ≈ 3,100 question groups, ≈ 1,800 judged; 4–5.5 min, ≈ 104 calls, ≈ 650 k input and 50–75 k output tokens (embeddings included). It starts after classification and umbrella discovery and overlaps only the figures and the first two narrative groups (≈ 70 s), so on a Q2-sized run it adds about 3–4 min before the Section 04–05 narrative can start |
 | Arabic narrative, three groups | ≈ 70 s including the wait for the analysis, independent of volume |
@@ -150,7 +151,7 @@ keep that sum in check:
 | `NOVEINQ_JOB_MAX_CONCURRENT` | `2` | Runs at once per worker. Each holds its whole export in memory |
 | `NOVEINQ_MAX_RECORDS` | `100000` | Larger exports are refused up front |
 | `LLM_DEEP_REASONING_EFFORT` | `low` | How hard the deep review reasons (`none` · `minimal` · `low` · `medium` · `high` · `xhigh`). gpt-5.1 does not reason without it |
-| `LLM_MAX_CONCURRENCY` | `5` | Model calls in flight per worker. Raising it usually makes runs *slower* (more 429s) |
+| `LLM_MAX_CONCURRENCY` | `5` | Model calls in flight per worker; the classifier's batch fan-out follows it. Raising it rarely pays: Core42 meters throughput per key (10 on a full Q2 run: −6% classification time, 7× the 502s and timeouts) |
 | `LLM_ADAPTIVE_CONCURRENCY` | `true` | Halve the in-flight cap on a 429 and grow it back on clean calls; `false` keeps it fixed. See *Several instances share one gateway* |
 | `NOVEINQ_LOG_LEVEL` | `INFO` | |
 

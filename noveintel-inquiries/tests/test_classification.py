@@ -201,6 +201,73 @@ class TestRootCausesAndUmbrellas:
         assert not any(u.new for u in result.umbrellas)
         assert cases[0].bundle == "u5"
 
+    def test_umbrella_chunks_go_one_at_a_time_after_the_defining_one(self, monkeypatch):
+        import threading
+        import time
+        from types import SimpleNamespace
+
+        from noveintel_inquiries.classification import umbrellas
+        from noveintel_inquiries.classification.labels import UmbrellaRegistry
+        from noveintel_inquiries.core42 import CHAT_MODEL, LIGHT_MODEL
+
+        from .fakes import FakeGateway, install
+
+        class Tiers(FakeGateway):
+            models: list = []
+            in_flight = peak = 0
+            lock = threading.Lock()
+
+            def create(self, *, model=None, **kwargs):
+                with self.lock:
+                    self.models.append(model)
+                    Tiers.in_flight += 1
+                    Tiers.peak = max(Tiers.peak, Tiers.in_flight)
+                time.sleep(0.05)
+                try:
+                    return super().create(model=model, **kwargs)
+                finally:
+                    with self.lock:
+                        Tiers.in_flight -= 1
+
+        install(monkeypatch, Tiers())
+        monkeypatch.setattr(umbrellas, "CHUNK", 2)
+        cases = [SimpleNamespace(case_id=str(i), root_cause=f"سبب رقم {i}", bundle=None) for i in range(7)]
+        registry = UmbrellaRegistry([])
+        assert umbrellas.discover_umbrellas(cases, registry, (1, 10)) == []
+        assert Tiers.models == [CHAT_MODEL] + [LIGHT_MODEL] * 3  # the defining chunk first
+        assert Tiers.peak == 1  # side by side they cannot see each other's new umbrellas (measured)
+        assert {c.bundle for c in cases} == {u.id for u in registry.umbrellas} and len(registry.umbrellas) == 1
+
+    def test_root_causes_rewritten_after_early_filing_are_filed_when_discovery_finishes(self, gateway):
+        from collections import Counter
+        from types import SimpleNamespace
+
+        from noveintel_inquiries.classification.labels import UmbrellaRegistry
+        from noveintel_inquiries.classification.umbrellas import UmbrellaDiscovery
+
+        registry = UmbrellaRegistry([])
+        discovery = UmbrellaDiscovery(registry, (1, 10))
+        discovery.file(Counter({"سبب أول": 2, "سبب قديم": 1}))
+        cases = [SimpleNamespace(case_id="1", root_cause="سبب أول", bundle=None),
+                 SimpleNamespace(case_id="2", root_cause="سبب أول", bundle=None),
+                 SimpleNamespace(case_id="3", root_cause="سبب بعد المراجعة", bundle=None)]
+        assert discovery.finish(cases) == []
+        assert gateway.calls.count("cluster_root_causes") == 2  # the top-up sends only the new cause
+        assert {c.bundle for c in cases} == {u.id for u in registry.umbrellas} and len(registry.umbrellas) == 1
+
+    def test_the_first_pass_root_causes_are_handed_over_before_the_deep_review(self, gateway):
+        rows = [{"case_id": "1", "description": "مرحبا سؤال", "resolution_text": "تم"},
+                {"case_id": "2", "description": "مرحبا سؤال", "resolution_text": "تم"},
+                {"case_id": "3", "description": "review-me مرحبا", "resolution_text": "تم"}]
+        cases, s = _cases(rows, root_cause_extraction=True)
+        seen = []
+        result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[],
+                                before_review=lambda registry, counts: seen.append((registry, dict(counts), len(gateway.calls))))
+        [(registry, counts, calls_by_then)] = seen
+        assert registry is result.registry
+        assert sum(counts.values()) == 3  # the exact duplicate counts though it has no cause yet
+        assert result.deep_reviewed == 1 and len(gateway.calls) > calls_by_then
+
     def test_a_cause_breaking_the_codebook_is_rewritten_and_marked_corrected(self, gateway):
         cases, s = _cases([{"case_id": "1", "description": "short-cause مرحبا", "resolution_text": "تم"}], root_cause_extraction=True)
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
@@ -223,6 +290,20 @@ class TestRootCausesAndUmbrellas:
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
         assert result.root_cause_fixes == 0
         assert cases[0].deep_reviewed and cases[0].provenance == "deep_review"
+
+
+class TestFanOut:
+    def test_batches_go_side_by_side_up_to_the_in_flight_cap(self, monkeypatch):
+        from noveintel_inquiries.classification import model
+        from noveintel_inquiries.core42.settings import reload_settings
+
+        monkeypatch.setenv("LLM_MAX_CONCURRENCY", "12")
+        reload_settings()
+        try:
+            assert model._workers() == 12
+        finally:
+            monkeypatch.delenv("LLM_MAX_CONCURRENCY")
+            reload_settings()
 
 
 class TestShortOutput:

@@ -42,12 +42,21 @@ from .prompts import (
 
 __all__ = ["ModelClassifier"]
 
+
+def _workers() -> int:
+    """Batches side by side: as many as the in-flight cap lets through (``LLM_MAX_CONCURRENCY``).
+
+    A wider pool than the cap only queues inside ``llm_slot``; a narrower one leaves
+    slots idle — the first pass is throughput-bound, so the two move together.
+    """
+    return max(1, int(get_settings().max_concurrency or 1))
+
+
 logger = logging.getLogger(__name__)
 
 _TEXT_LIMIT = 700
 BATCH_SIZE = 40
 DEEP_BATCH_SIZE = 10
-MAX_WORKERS = 5
 EXAMPLES_PER_CASE = 3
 EXAMPLES_PER_BATCH = 20
 
@@ -212,7 +221,7 @@ class ModelClassifier:
             return [self._long(a, refs[str(a.get("id", "")).strip()]) for a in answers
                     if str(a.get("id", "")).strip() in refs]
 
-        with ScopedThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        with ScopedThreadPoolExecutor(max_workers=_workers()) as pool:
             futures = [pool.submit(run, batch) for batch in batches]
             try:
                 for future in as_completed(futures):
@@ -237,7 +246,7 @@ class ModelClassifier:
             logger.warning("%s: no answer for %d of %d case(s); asking once more.",
                            "Deep review" if self.deep else "Classifier", len(missing), len(items))
             retry = [missing[i:i + self.batch_size] for i in range(0, len(missing), self.batch_size)]
-            with ScopedThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            with ScopedThreadPoolExecutor(max_workers=_workers()) as pool:
                 for answers in pool.map(run, retry):
                     for item in answers:
                         cid = str(item.get("case_id", "")).strip()

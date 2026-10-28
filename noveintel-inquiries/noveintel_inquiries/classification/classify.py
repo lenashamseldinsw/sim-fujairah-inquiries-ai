@@ -44,7 +44,7 @@ from .model import ModelClassifier
 from .prompts import RECURRING_SITUATIONS_ADPF
 from .rootcause import check_root_cause
 from .rules import classify_by_rules
-from .umbrellas import discover_umbrellas
+from .umbrellas import UmbrellaDiscovery, discover_umbrellas, pending_counts
 
 __all__ = ["ClassificationResult", "classify_cases", "group_umbrellas"]
 
@@ -138,8 +138,14 @@ def classify_cases(
     carried_umbrellas: list[Umbrella],
     client: Core42Client | None = None,
     progress: Callable[[float, str, str], None] | None = None,
+    before_review: Callable[[UmbrellaRegistry, Counter], None] | None = None,
 ) -> ClassificationResult:
-    """Label every case in place. Umbrellas are grouped separately (``group_umbrellas``)."""
+    """Label every case in place. Umbrellas are grouped separately (``group_umbrellas``).
+
+    ``before_review`` (X8): called once the first pass's root causes are settled, just
+    before the deep review, with the run's umbrella registry and root cause → cases
+    (duplicates counted) — so umbrella discovery can start beside the deep review.
+    """
     registry = UmbrellaRegistry([Umbrella(**u.__dict__) for u in carried_umbrellas])
     frozen = apply_frozen(cases, tax, registry)
     result = ClassificationResult(umbrellas=registry.umbrellas, frozen=frozen, registry=registry)
@@ -264,6 +270,9 @@ def classify_cases(
     if x8 and model is not None:
         result.root_cause_fixes = _enforce_root_causes(work, tax, model, flagged)
 
+    if x8 and before_review is not None:
+        before_review(result.registry, pending_counts(cases, Counter(c.duplicate_of for c in copies)))
+
     # ── Tier 3: the deep review — a second, higher-effort AI pass ─────────────
     for case in work:
         if case.frozen and case.provenance == "deep_review":
@@ -345,8 +354,14 @@ def group_umbrellas(
     *,
     client: Core42Client | None = None,
     progress: Callable[[float, str, str], None] | None = None,
+    discovery: UmbrellaDiscovery | None = None,
 ) -> None:
-    """Umbrella discovery (X8). Needs root causes only — runs alongside the analysis."""
+    """Umbrella discovery (X8). Needs root causes only — runs alongside the analysis.
+
+    ``discovery``: one already started on the first pass's root causes (``before_review``);
+    it is finished here — the root causes the deep review rewrote are filed, then every
+    case is bundled.
+    """
     if not settings.root_cause_extraction:
         return
 
@@ -355,10 +370,14 @@ def group_umbrellas(
             progress(0.44 + 0.06 * done / total,
                      f"تجميع الأسباب الجذرية في حزم {done}/{total}", f"Stage 3: Umbrella discovery {done}/{total}")
 
-    result.warnings += discover_umbrellas(
-        cases, result.registry, settings.umbrella_range(), client=client, progress=report,
-        service_names=tax.main_names + tax.sub_names,
-    )
+    if discovery is not None:
+        discovery.progress = report
+        result.warnings += discovery.finish(cases)
+    else:
+        result.warnings += discover_umbrellas(
+            cases, result.registry, settings.umbrella_range(), client=client, progress=report,
+            service_names=tax.main_names + tax.sub_names,
+        )
     result.umbrellas = result.registry.umbrellas
 
 

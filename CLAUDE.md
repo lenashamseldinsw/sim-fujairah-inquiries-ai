@@ -104,6 +104,11 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   `write_narratives(on_part=…)` hands each finished group to its English translation.
   The early groups read `metrics_early`, a dict nothing writes to afterwards; the full
   figures are a new dict. Progress is monotonic across the threads.
+  Umbrella discovery starts earlier still, beside the deep review:
+  `classify_cases(before_review=…)` hands the first pass's root causes (duplicates
+  counted) to `_Run._start_umbrellas`, which files them in the background
+  (`UmbrellaDiscovery.file`); `discover_umbrellas` then files the causes the deep
+  review rewrote and bundles every case (`finish`).
 - **The report is the sample output's structure** (BO, 2026-10-14): executive summary,
   Sections 01–05 (statistics, service focus, root causes, digital-content opportunities,
   roadmap), conclusion, appendices. `models/enums.ReportSection` is what a tenant may
@@ -159,7 +164,11 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   (≈ 3 tokens each) instead of one assignment object per root cause (≈ 15); the first
   chunk runs on `CHAT_MODEL`, later chunks on `LIGHT_MODEL`; up to three passes send back
   only the ids a model left out. Grouping varies run to run even on gpt-5.1 (Rand 0.84
-  between two runs); the mixed setup sat inside that band.
+  between two runs); the mixed setup sat inside that band. Chunks go **one at a time**,
+  each seeing every umbrella defined before it: side by side (measured 2026-10-28 on the
+  BO's 5,766 Q2 causes, 13 runs) they were ≈ 3 min faster but force-fit into the first
+  chunk's set — Rand with serial runs 0.73 against serial's 0.78 with itself, up to 69%
+  of cases in one umbrella. Filing the deep-reviewed causes late held (0.77).
 - **Read every tool call, never only the first** — `core42.tool_input(message)` merges
   all `tool_use` blocks (lists concatenated, empty fields filled). A model asked for one
   call sometimes answers in several; reading the first silently dropped the rest (the
@@ -183,7 +192,7 @@ reviewed labels — re-measure before changing them, and keep any new example re
 
 ### Testing
 
-`cd noveintel-inquiries && uv run pytest` — 447 tests, no network. `tests/fakes.py`
+`cd noveintel-inquiries && uv run pytest` — 451 tests, no network. `tests/fakes.py`
 answers every model call by tool name; `tests/fixtures/adpf_q2_2026_labels.json.gz` is
 the labelled ADPF master (labels and structured columns only), against which
 `tests/test_engine.py` reproduces the Full Report Prompt's worked example exactly.
@@ -298,7 +307,7 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
 | `CORE42_MODEL_LIGHT` | The light tier (default `CORE42_MODEL`; set `gpt-4.1-mini`): umbrella discovery after its first chunk. Measured unfit for the classifier's first pass and the FAQ judge — keep it off them. |
 | `CORE42_MODEL_EMBED` / `CORE42_EMBED_DIMENSIONS` | Inquiries only: FAQ detection's embedding model (approved: `text-embedding-3-large`, default; `qwen3-embedding`) and stored size (1024). |
 | `CORE42_MODEL_DEEP` / `LLM_DEEP_REASONING_EFFORT` | The deep review's model (default `CORE42_MODEL`) and reasoning effort (default `low`). A model rejecting `reasoning_effort` is asked again without it. |
-| `LLM_MAX_CONCURRENCY` | In-flight requests per process, default 5 (matches the classifier's 5-batch fan-out). Raising it further usually means more 429s. |
+| `LLM_MAX_CONCURRENCY` | In-flight requests per process, default 5; the classifier's fan-out follows it. Measured 2026-10-28 on a full Q2 run: 10 gave −6% classification time, not −50% — Core42 meters throughput per key, so per-call latency doubled (≈ 47 → 88 s) — and 7× the 502s and timeouts. Raise it only with a larger quota. |
 | `LLM_ADAPTIVE_CONCURRENCY` | Default `true`: a 429 halves that cap (once per 10 s) and clean calls grow it back, so instances sharing a key back off together. |
 | `LLM_MAX_RETRIES` / `LLM_RETRY_DELAY` | Attempts = retries + 1. |
 | `CORE42_TOOL_MODE` | `auto`, `native` or `json`. |
