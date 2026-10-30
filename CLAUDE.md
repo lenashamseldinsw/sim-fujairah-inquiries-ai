@@ -148,6 +148,8 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   Core42 files and reads its own settings (`CORE42_MODEL_EMBED`,
   `CORE42_EMBED_DIMENSIONS`), so the eight shared files stay identical to the complaints
   service's. Approved models only: `text-embedding-3-large` (default), `qwen3-embedding`.
+  Requests carry 512 texts for Embeddings 3 Large (the Q2 near-duplicate pass ≈ 60% faster,
+  vectors as alike as two runs at one size), 128 for others until measured.
 - **The classifier's answer is short on purpose** (output is billed at 8× input): batch-local
   ids (`c1`…), sub-classification codes (`M3.1` = third main service, first sub, in
   taxonomy order — `prompts.label_codes`), short keys, a ≤ 5-word reason naming the decisive fact in the reply (not the topic —
@@ -168,7 +170,9 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   each seeing every umbrella defined before it: side by side (measured 2026-10-28 on the
   BO's 5,766 Q2 causes, 13 runs) they were ≈ 3 min faster but force-fit into the first
   chunk's set — Rand with serial runs 0.73 against serial's 0.78 with itself, up to 69%
-  of cases in one umbrella. Filing the deep-reviewed causes late held (0.77).
+  of cases in one umbrella. Filing the deep-reviewed causes late held (0.77). Chunks of 700
+  were rejected too (Rand 0.63 against 350's 0.74); the FAQ judge stays at 30 groups per
+  call (60 called more groups covered, 9.8–10.4% against 5.8–8.2%).
 - **Read every tool call, never only the first** — `core42.tool_input(message)` merges
   all `tool_use` blocks (lists concatenated, empty fields filled). A model asked for one
   call sometimes answers in several; reading the first silently dropped the rest (the

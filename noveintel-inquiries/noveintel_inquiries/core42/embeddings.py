@@ -40,7 +40,12 @@ ALLOWED_EMBEDDING_MODELS: dict[str, int] = {
     "qwen3-embedding": 4096,
 }
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-large"
-_BATCH = 128
+#: Texts per request, by model. Embeddings 3 Large takes 512: on the Q2 near-duplicate
+#: pass (9,926 texts) 20 requests took 125–147 s against 326–348 s for 78 at 128, and the
+#: vectors differed no more than two runs at one size do (measured 2026-10-29). Other
+#: models keep 128 until measured.
+_BATCH = {"text-embedding-3-large": 512}
+_DEFAULT_BATCH = 128
 _QUERY_TASK = "Given a customer question, retrieve the published FAQ entry that answers it"
 
 
@@ -87,7 +92,8 @@ def embed_texts(texts: Sequence[str], *, query: bool = False, stage: str = "faqs
     items = list(texts)
     if query and model.startswith("qwen3"):
         items = [f"Instruct: {_QUERY_TASK}\nQuery:{t}" for t in items]
-    chunks = [items[i:i + _BATCH] for i in range(0, len(items), _BATCH)]
+    per_request = _BATCH.get(model, _DEFAULT_BATCH)
+    chunks = [items[i:i + per_request] for i in range(0, len(items), per_request)]
     if len(chunks) == 1:
         parts = [_request(model, chunks[0], stage)]
     else:

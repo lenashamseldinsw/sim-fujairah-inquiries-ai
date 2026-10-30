@@ -36,6 +36,9 @@ __all__ = ["discover_umbrellas", "UmbrellaDiscovery", "pending_counts", "UNASSIG
 
 logger = logging.getLogger(__name__)
 
+# Root causes per call. 700 was measured and rejected (2026-10-29, the BO's Q2 causes):
+# half the calls, ≈ 0.5 min saved, but Rand with 350-chunk runs 0.63 against their 0.74
+# with each other, and up to 71% of cases in one umbrella.
 CHUNK = 350
 UNASSIGNED_ID = "unassigned"
 

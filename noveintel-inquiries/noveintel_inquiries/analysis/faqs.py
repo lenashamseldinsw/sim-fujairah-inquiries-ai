@@ -56,7 +56,10 @@ _DESCRIPTION_CHARS = 240  # of a redacted description, when there is no root cau
 _PHRASINGS = 3            # a group's most frequent phrasings shown to the model
 _CANDIDATES = 4           # catalogue entries shortlisted per group
 _ANSWER_CHARS = 220       # of each entry's answer: enough to judge by, too little to copy
-_BATCH = 30               # groups per judging call
+# Groups per judging call. 60 was measured and rejected (2026-10-29, run C's Q2 cases):
+# ≈ 0.6 min saved, but it called more groups covered (9.8–10.4% against 5.8–8.2% at 30) —
+# the headline FAQ_COVERAGE moves with it.
+_BATCH = 30
 _MERGE_POOL = 3           # × priority_faqs: the largest groups the merge pass compares
 
 
