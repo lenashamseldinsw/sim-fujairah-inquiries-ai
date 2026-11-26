@@ -5,7 +5,7 @@ library, and nothing else:
 
 ```
 noveintel-inquiries/    Domain 03 — Customer Inquiries Analytics   (prefix NOVEINQ_)
-noveintel-complaints/   Domain 02 — Complaints Analytics           (prefix NOVECOMP_)
+noveintel-complaints/   Domain 02 — Complaints Analytics           (prefix NOVECOMP_)  — a fork of the inquiries service
 noveintel-ingest/       Document ingestion: Excel → pgvector        (prefix NOVEINGEST_)
 ```
 
@@ -144,10 +144,10 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   `engine.compute.faq_coverage` / `faq_catalogue_volume` sum. It starts after umbrella
   discovery (its population is defined by umbrella), on the analysis pool's second
   worker. No tool schema may ask for an answer; `tests/test_faqs.py` checks.
-- **Embeddings are inquiries-only** — `core42/embeddings.py` is not one of the shared
-  Core42 files and reads its own settings (`CORE42_MODEL_EMBED`,
-  `CORE42_EMBED_DIMENSIONS`), so the eight shared files stay identical to the complaints
-  service's. Approved models only: `text-embedding-3-large` (default), `qwen3-embedding`.
+- **Embeddings sit outside the shared files** — `core42/embeddings.py` is not one of the
+  eight shared Core42 files and reads its own settings (`CORE42_MODEL_EMBED`,
+  `CORE42_EMBED_DIMENSIONS`), so the shared files stay identical across the services; the
+  complaints service keeps its own copy with the same code. Approved models only: `text-embedding-3-large` (default), `qwen3-embedding`.
   Requests carry 512 texts for Embeddings 3 Large (the Q2 near-duplicate pass ≈ 60% faster,
   vectors as alike as two runs at one size), 128 for others until measured.
 - **The classifier's answer is short on purpose** (output is billed at 8× input): batch-local
@@ -206,9 +206,64 @@ the labelled ADPF master (labels and structured columns only), against which
 
 ## Complaints service (`noveintel-complaints/`)
 
-Still the six vendored Fujairah stages behind the same API shape (its README describes
-them). The parity test against `real/complaints-flow/` was retired with the Streamlit
-application; the stages are now maintained in place.
+A fork of the inquiries service (2026-11-16) built to the BO's *Complaints Analytics —
+Differences from the Inquiries Implementation* v1.1 (2026-11-11); everything that
+document does not list is the inquiries behaviour, and the module layout is the
+inquiries one. The six vendored Fujairah stages are gone. Lena's rulings of 2026-11-16
+on the open points are in the code where they apply.
+
+### What differs from inquiries — know before editing
+
+- **Scope is inverted.** Recorded complaints only (X4 fixed). D1 decides what is
+  analysed: complaints, incidents, service requests in scope; inquiries, suggestions and
+  praise are **mis-routed** (`Case.misrouted`) — counted, listed by id, never analysed
+  (`engine.compute.in_scope`). No hand-over to Domain 03 yet (the BO will settle it).
+- **Taxonomy is a flat category list** (`ComplaintTaxonomy.categories`, codes `C1`…), the
+  preset `complaint_categories_v1` the default (C-4). A category can carry
+  `status_values`, resolution `markers` and `crm_service_aliases`, which the rule chain
+  trusts in that order before the signals: the delivered gold labels were made that way
+  (a rejected status → duplicate; the category map keys on U5). Measured on the two
+  reference periods against the delivered workbooks: 89.7% / 87.0% agreement, every
+  category's share within 5 points (the tolerance proposed to the BO).
+- **Every case gets a `subject`** (3–8 general words, X8 off) — the unit the journey
+  topic groups and FAQ groups embed; complaint descriptions are too dissimilar to group
+  (median nearest-neighbour 0.66). Rule-settled and frozen cases go to the model once for
+  it, labels fixed. With X8 the root cause plays that part.
+- **D9–D12 are rules** (`engine/handling.py`), applied after classification (D11 reads
+  the category): SLA class from the registry (X2), the deadline in the class's unit on the
+  tenant calendar (X11), on time from the timestamps, overdue at the period end
+  (`period_close`), the four exclusive outcomes (C-13), the rejection reason (category
+  first, keywords second, else other — C-15), the duplicate marker (X14). O28 reads the
+  rejected *status* (C-1), so it counts the rejected-but-open cases that O27 shows as open.
+  The CRM's own flag (U11) is a separate figure over the same closed cases (C-2 re-ruled).
+- **Sections** (C-12): the core is the inquiries core with complaints content — Section
+  01 is the delivered §3 (categories, channels, handling + SLA by class, departments,
+  mis-routed), Section 04 the transformation plan (six FAQs + the notification pathway
+  titled by O31); `customer_journey`, `digital_gaps`, `ai_use_cases` are `optional=True`
+  and `options.sections` switches them on. The journey analysis always runs: the plan,
+  roadmap and conclusion need it.
+- **Analysis.** Topic groups (`analysis/groups.py`): subjects embedded and leader-grouped
+  inside each category at `topic_similarity` (0.70, measured); only recurring groups (≥ 2)
+  are sent, at most 60 — pooling the leftovers made one friction swallow two thirds of
+  the cases. The model assigns groups to at most six frictions and to notification
+  opportunities; each case carries `friction_id` / `notification_id`; O31 is the distinct
+  cases with a notification id (C-10). FAQs: six by volume, questions only, generic (no
+  names or places); a catalogue only adds published / not published (C-18).
+- **Tenant neutrality** (BO v1.1 §0, C-19): no client name in a prompt, a label, a
+  template or the code; reference values are defaults and fixtures only. Tests check the
+  prompts and the documents.
+- **`core42/embeddings.py`** exists here too (near-duplicates, topics, FAQs); its code is
+  the inquiries copy's. The eight shared Core42 files stay identical.
+
+### Testing
+
+`cd noveintel-complaints && uv run pytest` — 414 tests, no network.
+`tests/fixtures/reference_{2025,q1_2026}_labels.json.gz` are the BO's redacted exports
+joined to the delivered workbooks' categories — structured columns only, resolution
+reduced to its keywords (`scripts/make_reference_fixtures.py <3-References>` rebuilds
+them); `tests/test_engine.py` reproduces the BO's §9 engine figures on them exactly.
+`scripts/make_fixtures.py <export.xlsx> --optional --guidebook fixtures/fujairah_guidebook.json`
+makes request bodies (git-ignored); `scripts/smoke.py` makes a real run.
 
 ---
 

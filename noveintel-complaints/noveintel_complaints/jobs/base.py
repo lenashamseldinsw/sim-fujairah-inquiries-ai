@@ -1,7 +1,7 @@
 """
 The job seam.
 
-A complaints run is minutes of sequential model calls and cannot be held open on an HTTP
+a complaints run is minutes of sequential model calls and cannot be held open on an HTTP
 response, so the work route accepts a job and the caller polls. This package is what
 holds that job, and it is a ``Protocol`` for the same reason ``storage`` is: the
 in-process implementation is honest for one worker, a real deployment wants something
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from ..api.models.jobs import JobState
+from ..models.jobs import JobState
 
 __all__ = ["JobNotFound", "JobStore", "JobStoreError"]
 

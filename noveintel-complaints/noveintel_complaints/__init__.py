@@ -1,41 +1,49 @@
 """
-NoveIntelligence — Customer Complaints Analytics.
+NoveIntelligence — Complaints Analytics (Domain Analytics 02).
 
-Turns a period's شكاوى المتعاملين cases into an analysed report. Six stages: schema
-validation, rule-based classification, model classification of what the rules could
-not settle, pattern and friction analysis, guidebook gap analysis, and artefact
-generation — an Arabic and English Word report, their underlying JSON, and a per-case
-Excel workbook.
+Turns a period's recorded complaints into an analysed report, in three layers
+(Prerequisites §0) — the Inquiries service's structure with the complaints delta
+(BO, *Differences from the Inquiries Implementation* v1.1):
+
+1. **Parser + engine** (``engine/``) — cleans the cases, applies the rules D9–D12
+   (SLA class and timeliness against the tenant's registry, handling outcome,
+   rejection reason, duplicate indicator) and computes every number, on frozen
+   labels. Pure code.
+2. **Classifier** (``classification/``) — labels each case (contact type, which says
+   whether it is mis-routed, complaint category, and with X8 a root cause and
+   umbrella) under the tenant's categories, with confidence and provenance; routes
+   the uncertain ones to the deep review.
+3. **Narrative writer** (``narratives/``) — writes prose around the engine's figures
+   and never a figure of its own.
+
+``analysis/`` finds the qualitative items the report tables — journey frictions,
+proactive-notification opportunities (whose cases are the preventable count),
+guidebook gaps, the priority FAQs — and the engine counts them. ``report/`` assembles the shown sections and renders the Word reports and the
+companion workbook.
 
     from noveintel_complaints import generate_report, validate_records
-    from noveintel_complaints.api import EntityInfo, GenerateComplaintsReportRequest
-    from noveintel_complaints.storage import LocalDirectoryStore
 
-    request = GenerateComplaintsReportRequest(records=rows, entity=EntityInfo(...))
+    validate_records(request)        # parse only: no model call, no cost
+    bundle = await generate_report(request, store=store)
 
-    validate_records(request)        # cheap: stage 1 only, no model call
+    bundle.metrics["KPI"]            # the engine's figures
+    bundle.narratives["ar"]          # the prose, per language
+    bundle.documents.report["ar"]    # where the .docx was put
 
-    bundle = await generate_report(request, store=LocalDirectoryStore(".data/storage"))
-
-    bundle.metrics                   # the figures the stages computed
-    bundle.report["ar"]              # the report as data
-    bundle.documents.report["ar"].url  # where the .docx was put
-    bundle.usage.by_stage            # which stage spent what
-    bundle.run_id                    # ties this to its log trail
-
-The artefacts are uploaded rather than returned inline, so the bundle carries
-references and the bytes are fetched from storage:
-
-    data = await store.get(bundle.documents.report["ar"].key)
-
-Over HTTP the run is asynchronous — ``POST /v1/complaints`` returns a job to poll —
-because a run takes minutes. Called as a library, ``generate_report`` is just a long
-coroutine and there is no job layer in the way.
-
-Standalone: nothing here imports from the Streamlit application it was ported from.
+Over HTTP a run is asynchronous — ``POST /v1/complaints`` returns a job to poll.
 """
 from __future__ import annotations
 
-from .pipeline import generate_report, new_run_id, validate_records
+from typing import Any
 
 __all__ = ["generate_report", "new_run_id", "validate_records"]
+
+
+def __getattr__(name: str) -> Any:
+    # Lazy, so importing the contract (``models``) never pulls in pandas or the
+    # pipeline — a caller building a request needs neither.
+    if name in __all__:
+        from . import pipeline
+
+        return getattr(pipeline, name)
+    raise AttributeError(name)

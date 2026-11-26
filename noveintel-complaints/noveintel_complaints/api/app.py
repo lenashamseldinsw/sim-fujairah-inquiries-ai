@@ -34,10 +34,11 @@ LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 _LEVELS = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
 
 DESCRIPTION = """
-Turns a period's شكاوى المتعاملين cases into an analysed report: a six-stage pipeline
-classifies every case, finds the patterns and friction points behind them, checks
-each against the service guidebook, and writes an Arabic and English report plus a
-per-case workbook.
+Turns a period's شكاوى المتعاملين into an analysed report: the pipeline classifies
+every complaint (and finds the mis-routed contacts), measures handling outcomes and
+SLA compliance against the tenant's registry, finds the friction points and the
+proactive notifications that would have prevented complaints, and writes an Arabic
+and English report plus a per-case workbook.
 
 **Runs are asynchronous.** `POST /v1/complaints` answers `202` with a `job_id`; poll
 `GET /v1/jobs/{job_id}` until `status` is terminal and read `result`. A run takes
@@ -169,7 +170,7 @@ def create_app() -> FastAPI:
         _configure_logging("INFO")
 
     app = FastAPI(
-        title="NoveIntelligence — Customer Complaints Analytics",
+        title="NoveIntelligence — Complaints Analytics",
         version="0.1.0",
         description=DESCRIPTION,
         lifespan=lifespan,

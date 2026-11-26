@@ -1,0 +1,950 @@
+"""
+Assembling the report — the sections as data, in one language.
+
+Every table and chart here is drawn from the engine output; every paragraph is a
+narrative field; every heading and header is static text from ``labels``. Nothing is
+computed and nothing is written here — this module only places.
+
+A section whose optional input is absent is omitted with a one-line data note rather
+than failing (Prerequisites §0, "graceful sections"); a present-but-empty column gets
+a «لم يُزوَّد» note under the affected table.
+
+Each section is one builder in ``BUILDERS``, keyed as in ``sections.SECTIONS``, reading
+the run through a ``_Page``. ``assemble_report`` calls the builders of the shown
+sections in report order and numbers what they return.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from ..models.entity import TIMELINESS_COLORS
+from ..models.enums import ReportSection as RS
+from ..models.narratives import ReportNarratives
+from ..engine.localize import Localizer
+from ..engine.wording import CONTACT_TYPE_AR, PROVENANCE, SLA_LABELS
+from ..sections import SECTIONS
+from .labels import (
+    AXIS, CATEGORY, DIAGNOSIS, EFFORT, GAP_TYPE, GUIDEBOOK_STATUS, HORIZON, PRIORITY, PUBLISHED,
+    SECTION_NUMBER, t,
+)
+
+__all__ = ["BUILDERS", "assemble_report", "fmt_int", "fmt_pct", "categorical_palette"]
+
+
+def fmt_int(value: Any) -> str:
+    if value is None:
+        return "—"
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{int(number):,}" if number.is_integer() else f"{number:,.1f}"
+
+
+def fmt_pct(value: Any) -> str:
+    if value is None:
+        return "—"
+    return f"{value}%"
+
+
+def categorical_palette(primary: str, secondary: str) -> list[str]:
+    return [primary, secondary, "#2F6F8F", "#C9A227", "#6B8E23", "#8C564B",
+            "#5B6C8F", "#B07AA1", "#4E9A8A", "#9C755F"]
+
+
+class _Builder:
+    def __init__(self, lang: str, loc: Localizer, primary: str, secondary: str) -> None:
+        self.lang = lang
+        self.loc = loc
+        self.ar_loc = Localizer("ar", loc.tax, [], loc.translations)
+        self.primary = primary
+        self.secondary = secondary
+        self.palette = categorical_palette(primary, secondary)
+
+    # ── primitives ──
+    def t(self, key: str) -> str:
+        return t(key, self.lang)
+
+    def L(self, label: Any) -> str:
+        return self.loc.name(label)
+
+    def table(self, columns: list[str], rows: list[list[Any]], note: str | None = None) -> dict:
+        heads = [self.t(c) if c in _T_KEYS else c for c in columns]
+        return {
+            "columns": heads,
+            "rows": [dict(zip(heads, ["" if v is None else str(v) for v in row])) for row in rows],
+            **({"note": note} if note else {}),
+        }
+
+    def chart(self, key: str, output_id: str | None, kind: str, title: tuple[str, str],
+              categories_ar: list[str], categories_en: list[str],
+              series: list[tuple[str, str, list[float]]], colors: list[str] | None = None) -> dict:
+        return {
+            "key": key,
+            "output_id": output_id,
+            "type": kind,
+            "title_ar": title[0],
+            "title_en": title[1],
+            "categories_ar": [self.ar_loc.name(c) for c in categories_ar],
+            "categories_en": [str(c) for c in categories_en],
+            "series": [{"name_ar": a, "name_en": e, "data": [float(v or 0) for v in vals]} for a, e, vals in series],
+            "colors": colors or [],
+        }
+
+    def section(self, key: str | None, sid: str, title: str, **parts: Any) -> dict:
+        section = {"id": sid, "title": title}
+        if key:
+            section["key"] = key
+        for name, value in parts.items():
+            if value:
+                section[name] = value
+        return section
+
+    def dist_rows(self, block: dict) -> list[list[Any]]:
+        return [[self.L(lab), fmt_int(v), fmt_pct(p)] for lab, v, p in zip(block["labels"], block["values"], block["pct"])]
+
+
+
+_T_KEYS = {
+    "count", "cases", "share", "month", "change", "channel", "digital", "category", "category_description",
+    "transformability", "service", "contact_type", "case_id", "status", "outcome", "reason", "pct_of_rejected",
+    "diagnosis", "sla_class", "target", "kpi_target", "closed", "on_time", "late", "open", "overdue", "compliance",
+    "met", "recommendation", "department", "dominant_category", "severity", "friction", "root_cause_category",
+    "remedy", "topic", "guidebook_status", "excerpt", "gap_type", "priority", "question", "frequency", "published",
+    "notification", "eliminated", "sample_message", "expected_impact", "use_case", "function", "source_ref",
+    "effort", "impact_cases", "initiative", "horizon", "description", "bundle", "root_cause", "late_share",
+    "provenance", "previous", "current", "owner", "source", "nature", "size", "period", "field", "role",
+    "indicator", "value", "item", "severity_values",
+}
+
+
+@dataclass
+class _Page:
+    """What every section builder reads: one run, in one language."""
+
+    b: _Builder
+    m: dict[str, Any]
+    n: Any                      # the report part of the narrative
+    s: Any                      # the optional sections' part
+    lang: str
+    en_loc: Localizer
+    entity: Any
+    period: Any
+    settings: Any
+    method: dict[str, Any]
+    sources_meta: dict[str, Any]
+    initiative_sources: list[dict[str, Any]]
+    umbrella_meta: list[dict[str, Any]]
+    primary: str
+    secondary: str
+
+    @property
+    def ar(self) -> bool:
+        return self.lang == "ar"
+
+    @property
+    def kpi(self) -> dict[str, Any]:
+        return self.m["KPI"]
+
+    @property
+    def comp(self) -> dict[str, Any] | None:
+        return self.m.get("COMPARISON")
+
+    def E(self, labels: list[Any]) -> list[str]:
+        """English names, for a chart's English categories."""
+        return [self.en_loc.name(x) for x in labels]
+
+    def title(self, key: Any) -> str:
+        return SECTIONS[str(getattr(key, "value", key))].title[self.lang]
+
+    def pick(self, item: dict, field: str) -> str:
+        return item.get(f"{field}_{self.lang}") or item.get(f"{field}_ar") or ""
+
+    @property
+    def source_names(self) -> dict[str, str]:
+        return {x["id"]: x[f"name_{self.lang}"] or x["name_ar"] for x in self.initiative_sources}
+
+
+def assemble_report(
+    *,
+    lang: str,
+    metrics: dict[str, Any],
+    narratives: ReportNarratives,
+    loc: Localizer,
+    en_loc: Localizer,
+    entity: Any,
+    period: Any,
+    settings: Any,
+    method: dict[str, Any],
+    sources_meta: dict[str, Any],
+    initiative_sources: list[dict[str, Any]],
+    umbrella_meta: list[dict[str, Any]],
+    primary: str,
+    secondary: str,
+    branding: dict[str, Any],
+    shown: list[Any] | None = None,
+) -> dict[str, Any]:
+    """The report as data — what the Word document is rendered from.
+
+    ``shown`` is the tenant's section list; a section outside it is left out, and with
+    no list every enabled section is built. The cover is always present.
+    """
+    p = _Page(
+        b=_Builder(lang, loc, primary, secondary), m=metrics, n=narratives.report, s=narratives.sections,
+        lang=lang, en_loc=en_loc, entity=entity, period=period, settings=settings, method=method,
+        sources_meta=sources_meta, initiative_sources=initiative_sources, umbrella_meta=umbrella_meta,
+        primary=primary, secondary=secondary,
+    )
+    keep = ({str(getattr(x, "value", x)) for x in shown} if shown is not None
+            else {k for k, s in SECTIONS.items() if s.enabled})
+
+    # Built in report order; a builder returns None when its section has nothing to
+    # show this run. Numbered sections are numbered among those shown, so an optional
+    # section that is off leaves no gap.
+    sections: list[dict] = []
+    number = 0
+    for key, spec in SECTIONS.items():
+        if key == RS.COVER.value or key not in keep:
+            continue
+        section = BUILDERS[key](p)
+        if section is None:
+            continue
+        if spec.numbered:
+            number += 1
+            section["id"] = f"{number:02d}"
+            section["title"] = SECTION_NUMBER[lang].format(n=number, title=section["title"])
+        else:
+            section["id"] = key
+        _number_subsections(section)
+        sections.append(section)
+
+    kpi = p.kpi
+    return {
+        "document_name": f"{p.b.t('doc_title')} — {period.label(lang)}",
+        "language": lang,
+        "rtl": p.ar,
+        "entity": entity.name(lang),
+        "period": period.label(lang),
+        "cover": _cover(p),
+        "metadata": {
+            "total_cases": kpi["total_cases"],
+            "closed_cases": kpi.get("closed_cases"),
+            "on_time_pct": kpi.get("on_time_pct"),
+            "formal_rejection_rate": kpi.get("formal_rejection_rate"),
+            "period_date_range": kpi["period_date_range"],
+        },
+        "branding": branding,
+        "sections": sections,
+    }
+
+
+def _cover(p: _Page) -> dict:
+    """S0: total complaints · digital share · formal rejection rate · on-time closure ·
+    top category — the reference cover (BO v1.1 §6)."""
+    b, n, lang, kpi, entity, period, settings, m = p.b, p.n, p.lang, p.kpi, p.entity, p.period, p.settings, p.m
+    tiles = [(b.t("kpi_total"), fmt_int(kpi["total_cases"]), "O1")]
+    if kpi.get("digital_share_pct") is not None:
+        tiles.append((b.t("kpi_digital"), fmt_pct(kpi["digital_share_pct"]), "O5"))
+    if kpi.get("formal_rejection_rate") is not None:
+        tiles.append((b.t("kpi_rejection"), fmt_pct(kpi["formal_rejection_rate"]), "O28"))
+    if kpi.get("on_time_pct") is not None:
+        tiles.append((b.t("kpi_on_time"), fmt_pct(kpi["on_time_pct"]), "O4"))
+    if kpi.get("top_category"):
+        short = n.top_category_short or b.L(kpi["top_category"]["name"])
+        tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_category']['pct'])})", "O6"))
+    extras = []
+    if kpi.get("closed_cases") is not None:
+        extras.append((b.t("kpi_closed"), f"{fmt_int(kpi['closed_cases'])} ({fmt_pct(kpi['closure_rate'])})", "O2"))
+    prev = m.get("PREVENTABLE")
+    if prev and prev.get("count"):
+        extras.append((b.t("kpi_preventable"), f"{fmt_int(prev['count'])} ({fmt_pct(prev['pct'])})", "O31"))
+    if kpi.get("crm_on_time_pct") is not None:
+        extras.append((b.t("kpi_on_time_crm"), fmt_pct(kpi["crm_on_time_pct"]), "U11"))
+    extras.append((b.t("kpi_misrouted"), fmt_int(kpi["misrouted"]), "O3"))
+    if kpi.get("bundles"):
+        extras.append((b.t("kpi_bundles"), fmt_int(kpi["bundles"]), None))
+    return {
+        "id": "cover",
+        "key": RS.COVER.value,
+        "title": b.t("doc_title"),
+        "entity": entity.name(lang),
+        "center": entity.center_name(lang),
+        "name_short": entity.name_short or "",
+        "period": period.label(lang),
+        "date_range": kpi["period_date_range"],
+        "source_system": settings.source_system or "",
+        "tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in tiles],
+        "extra_tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in extras],
+    }
+
+
+def _executive_summary(p: _Page) -> dict | None:
+    b, n, ar, title, comp = p.b, p.n, p.ar, p.title, p.comp
+    subs: list[dict] = []
+    if comp and n.comparative_analysis:
+        rows = [
+            [b.t("kpi_total"), fmt_int(comp["total_cases"]["previous"]), fmt_int(comp["total_cases"]["current"])],
+            [b.t("kpi_on_time"), fmt_pct(comp["on_time_pct"]["previous"]), fmt_pct(comp["on_time_pct"]["current"])],
+            [b.t("kpi_rejection"), fmt_pct(comp["formal_rejection_rate"]["previous"]), fmt_pct(comp["formal_rejection_rate"]["current"])],
+            [b.t("kpi_digital"), fmt_pct(comp["digital_share_pct"]["previous"]), fmt_pct(comp["digital_share_pct"]["current"])],
+        ]
+        subs.append(b.section(None, "", b.t("comparison_with").format(period=comp["label"] if ar else comp["label_en"]),
+                              content=n.comparative_analysis, tables=[b.table(["indicator", "previous", "current"], rows)]))
+    return b.section(RS.EXECUTIVE_SUMMARY.value, "", title(RS.EXECUTIVE_SUMMARY),
+                     content="\n".join(x for x in (n.intro_statement, n.executive_summary) if x),
+                     subsections=subs)
+
+
+def _statistics(p: _Page) -> dict | None:
+    """Section 01 — the delivered report's classification map: the monthly distribution,
+    3.1 categories, 3.2 channels, 3.3 handling outcome (rejection reasons, the duplicate
+    indicator, SLA by class), 3.4 departments, 3.5 mis-routed contacts."""
+    b, m, n, lang, ar, E, title, comp, primary, secondary = p.b, p.m, p.n, p.lang, p.ar, p.E, p.title, p.comp, p.primary, p.secondary
+    st: list[dict] = []
+    mon = m["MONTHLY"]
+    month_labels = mon["labels"] if ar else mon["labels_en"]
+    if mon["values"]:
+        st.append(b.section(
+            None, "", b.t("st_monthly"), content=n.monthly_narrative,
+            tables=[b.table(["month", "cases", "share", "change"], [
+                [lab, fmt_int(v), fmt_pct(pc), fmt_pct(d)] for lab, v, pc, d in zip(month_labels, mon["values"], mon["pct"], mon["delta_pct"])
+            ])],
+            charts=[b.chart("monthly_bar", "O19", "column", ("التوزيع الشهري للشكاوى", "Monthly distribution of complaints"),
+                            mon["labels"], mon["labels_en"], [("الشكاوى", "Complaints", mon["values"])], [primary])],
+        ))
+
+    # 3.1 — the categories, with their description and transformation potential (O13).
+    cat = m["CATEGORY"]
+    rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), cat[f"description_{lang}"][i] or "—", cat[f"transformability_{lang}"][i] or "—"]
+            for i, (lab, v, pc) in enumerate(zip(cat["labels"], cat["values"], cat["pct"]))]
+    charts = [b.chart("category_bar", "O13", "bar", ("التوزيع الفعلي للشكاوى", "Actual complaint distribution"),
+                      cat["labels"], E(cat["labels"]), [("الشكاوى", "Complaints", cat["values"])], [primary])]
+    if m.get("SERVICE"):
+        sv = m["SERVICE"]
+        charts.append(b.chart("service_distribution", "O9", "bar", ("التوزيع حسب الخدمة المسجَّلة", "Distribution by recorded service"),
+                              sv["labels"][:12], sv["labels_en"][:12], [("الشكاوى", "Complaints", sv["values"][:12])], [secondary]))
+    if m.get("CRM_MAIN_SERVICE"):
+        ms = m["CRM_MAIN_SERVICE"]
+        charts.append(b.chart("crm_main_service_bar", None, "bar", ("التوزيع حسب الخدمة الرئيسية المسجَّلة", "Distribution by recorded main service"),
+                              ms["labels"][:12], E(ms["labels"][:12]), [("الشكاوى", "Complaints", ms["values"][:12])], [secondary]))
+    st.append(b.section(None, "", b.t("st_categories"), content=n.category_narrative,
+                        tables=[b.table(["category", "count", "share", "category_description", "transformability"], rows)],
+                        charts=charts))
+
+    # 3.2 — channels and the digital share (O12, O5).
+    ch = m.get("CHANNEL", {})
+    if ch.get("labels"):
+        ch_rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), b.t("yes") if d else b.t("no")]
+                   for lab, v, pc, d in zip(ch["labels"], ch["values"], ch["pct"], ch["digital"])]
+        ch_charts = [b.chart("channel_donut", "O12", "doughnut", ("توزيع قنوات التواصل", "Channel mix"),
+                             ch["labels"], E(ch["labels"]), [("الشكاوى", "Complaints", ch["values"])], b.palette[: len(ch["labels"])])]
+        if comp and comp.get("channels"):
+            labels = [c["label"] for c in comp["channels"]]
+            ch_charts.append(b.chart("channel_comparison_bar", "O20", "column", ("القنوات مقارنة بالفترة السابقة", "Channels vs the previous period"),
+                                     labels, E(labels),
+                                     [("الفترة السابقة", "Previous period", [c["previous_pct"] or 0 for c in comp["channels"]]),
+                                      ("الفترة الحالية", "This period", [c["current_pct"] or 0 for c in comp["channels"]])],
+                                     [secondary, primary]))
+        st.append(b.section(None, "", b.t("st_channels"), content=n.channel_narrative,
+                            tables=[b.table(["channel", "count", "share", "digital"], ch_rows)], charts=ch_charts))
+
+    # 3.3 — the handling outcome (O27), the formal rejection rate (O28), the reasons (O29),
+    # the duplicate indicator (O30) and SLA compliance by class (O32, O10).
+    st.append(_handling(p))
+    st.append(_timeliness(p))
+
+    # 3.4 — departments (O14).
+    if m.get("DEPARTMENT"):
+        dp = m["DEPARTMENT"]
+        st.append(b.section(None, "", b.t("st_departments"), content=n.departments_narrative,
+                            tables=[b.table(["department", "count", "share", "dominant_category"],
+                                            [[b.L(x), fmt_int(v), fmt_pct(pc), b.L(dp["dominant_category"].get(x, "")) or "—"]
+                                             for x, v, pc in zip(dp["labels"], dp["values"], dp["pct"])][:15])],
+                            charts=[b.chart("department_distribution", "O14", "bar", ("التوزيع حسب الإدارات", "Distribution by department"),
+                                            dp["labels"][:12], E(dp["labels"][:12]), [("الشكاوى", "Complaints", dp["values"][:12])], [primary])]))
+
+    # 3.5 — mis-routed contacts (O3): counted and listed by redacted id, never analysed.
+    st.append(_misrouted(p))
+    if m.get("AGENT"):
+        st.append(b.section(None, "", b.t("st_agents"),
+                            notes=["عرض محايد غير تقييمي؛ تُستبعد قوائم الانتظار ولا يُرتَّب الأفراد." if ar else
+                                   "A neutral, non-evaluative view; queues are excluded and people are not ranked."],
+                            tables=[b.table(["owner", "cases", "share", "on_time"],
+                                            [[a["owner"], fmt_int(a["count"]), fmt_pct(a["pct"]), fmt_pct(a["on_time_pct"])] for a in m["AGENT"]])]))
+    return b.section(RS.STATISTICS.value, "", title(RS.STATISTICS), content=n.statistics_intro,
+                     subsections=[x for x in st if x])
+
+
+def _handling(p: _Page) -> dict:
+    b, m, n, lang, ar, E = p.b, p.m, p.n, p.lang, p.ar, p.E
+    oc, rj, dup, rr = m["OUTCOME"], m["REJECTION"], m["DUPLICATES"], m["REJECTION_REASONS"]
+    if not oc["available"]:
+        return b.section(None, "", b.t("st_handling"), notes=[_omitted(lang, "status")])
+    colours = {"approved": TIMELINESS_COLORS["on_time"], "rejected": TIMELINESS_COLORS["late"],
+               "completed": p.primary, "open": TIMELINESS_COLORS["open"], "unspecified": TIMELINESS_COLORS["unspecified"]}
+    indicator_rows = [
+        [b.t("kpi_rejection"), f"{fmt_pct(rj['rate'])} ({fmt_int(rj['rejected'])})"],
+        [("شكاوى مرفوضة رسمياً وما زالت قيد المعالجة" if ar else "Formally rejected and still open"), fmt_int(rj["rejected_open"])],
+        [("فئة الشكاوى المكررة" if ar else "Duplicate-complaint category"), f"{fmt_int(dup['category_count'])} ({fmt_pct(dup['category_pct'])})"],
+        [(f"ورود لفظ «{'، '.join(dup['keywords'])}» في الرد" if ar else f"'{', '.join(dup['keywords'])}' in the resolution"),
+         f"{fmt_int(dup['keyword_count'])} ({fmt_pct(dup['keyword_pct'])})"],
+    ]
+    notes = []
+    if rj["rejected"] != rj["duplicate_category"]:
+        notes.append(
+            f"نسبة الرفض الرسمي محتسبة من حقل الحالة ({fmt_int(rj['rejected'])})، وعدد فئة الشكاوى المكررة تصنيفٌ لموضوع الشكوى ({fmt_int(rj['duplicate_category'])})؛ يُعرض الرقمان معاً لاختلاف مصدرهما."
+            if ar else
+            f"The formal rejection rate is read from the status field ({fmt_int(rj['rejected'])}); the duplicate category is a classification of the complaint's subject ({fmt_int(rj['duplicate_category'])}). Both are shown because they come from different sources."
+        )
+    if rj["rejected_open"]:
+        notes.append(
+            f"من الشكاوى المرفوضة رسمياً {fmt_int(rj['rejected_open'])} بلا تاريخ إغلاق، فتُحسب «قيد المعالجة» في نتائج المعالجة إلى أن تُغلق."
+            if ar else
+            f"{fmt_int(rj['rejected_open'])} formally rejected complaint(s) have no closure date, so they count as open in the handling outcome until they close."
+        )
+    subs = []
+    if rr["values"]:
+        subs.append(b.section(None, "", b.t("st_rejection"), content=n.rejection_reasons_narrative, tables=[b.table(
+            ["reason", "count", "pct_of_rejected", "diagnosis"],
+            [[b.L(lab), fmt_int(v), fmt_pct(pc), DIAGNOSIS.get(k, DIAGNOSIS["other"])[lang]]
+             for k, lab, v, pc in zip(rr["keys"], rr["labels"], rr["values"], rr["pct_of_rejected"])],
+        )]))
+    return b.section(
+        None, "", b.t("st_handling"), content=n.handling_outcome_narrative,
+        tables=[b.table(["outcome", "count", "share"], b.dist_rows(oc)), b.table(["indicator", "value"], indicator_rows)],
+        charts=[b.chart("outcome_donut", "O27", "doughnut", ("نتائج معالجة الشكاوى", "Complaint handling outcomes"),
+                        oc["labels"], E(oc["labels"]), [("الشكاوى", "Complaints", oc["values"])], [colours[k] for k in oc["keys"]])],
+        notes=notes, subsections=subs,
+    )
+
+
+def _timeliness(p: _Page) -> dict:
+    """O32 per class, O4 overall, and the CRM's own figure beside it (C-2)."""
+    b, m, n, lang, ar = p.b, p.m, p.n, p.lang, p.ar
+    tl = m["TIMELINESS"]
+    if not tl["available"]:
+        return b.section(None, "", b.t("st_timeliness"), notes=[_omitted(lang, "timeliness")])
+    classes = [c for c in m["SLA_BY_CLASS"] if c["cases"]]
+    yes, no = b.t("yes"), b.t("no")
+    rows = [[c["name_ar"] if ar else c["name_en"], c[f"target_{lang}"], fmt_int(c["cases"]), fmt_int(c["closed"]),
+             fmt_int(c["on_time"]), fmt_int(c["late"]), fmt_int(c["overdue"]), fmt_pct(c["compliance_pct"]),
+             fmt_pct(c["kpi_target_pct"]), "—" if c["met"] is None else (yes if c["met"] else no)] for c in classes]
+    summary = [
+        [b.t("kpi_on_time"), f"{fmt_pct(tl['on_time_pct'])} ({fmt_int(tl['on_time'])} / {fmt_int(tl['measured'])})"],
+    ]
+    flag = tl["crm_flag"]
+    if flag["available"]:
+        summary.append([b.t("kpi_on_time_crm"), f"{fmt_pct(flag['on_time_pct'])} ({fmt_int(flag['on_time'])} / {fmt_int(flag['flagged'])})"])
+    summary.append([b.t("open"), fmt_int(tl["open"])])
+    summary.append([b.t("overdue"), fmt_int(tl["overdue"])])
+    notes = [
+        "تُحتسب نسبة الإغلاق ضمن المهلة من تاريخي الإنشاء والإغلاق مقابل مستهدف فئة الشكوى في سجل مستويات الخدمة، على الشكاوى المغلقة؛ أما النسبة كما سجّلها النظام فتُعرض للمقارنة فقط."
+        if ar else
+        "On-time closure is computed from the opening and closure timestamps against each class's target in the SLA registry, over closed complaints; the CRM's own figure is shown for comparison only."
+    ]
+    if flag["available"] and flag["flagged_on_time_computed_late"]:
+        notes.append(
+            f"سجّل النظام {fmt_int(flag['flagged_on_time_computed_late'])} شكوى «ضمن الوقت المحدد» تجاوزت مهلة فئتها وفق التواريخ."
+            if ar else
+            f"The CRM flags {fmt_int(flag['flagged_on_time_computed_late'])} complaint(s) as on time that the timestamps show past their class target."
+        )
+    tables = [b.table(["sla_class", "target", "cases", "closed", "on_time", "late", "overdue", "compliance", "kpi_target", "met"], rows),
+              b.table(["indicator", "value"], summary)]
+    charts = [b.chart("sla_by_class_stacked", "O10", "stacked_bar", ("الالتزام بالمهلة حسب فئة مستوى الخدمة", "Timeliness by SLA class"),
+                      m["SLA_BANDS"]["classes"], [c["name_en"] for c in classes],
+                      [(SLA_LABELS["on_time"]["ar"], SLA_LABELS["on_time"]["en"], m["SLA_BANDS"]["on_time"]),
+                       (SLA_LABELS["late"]["ar"], SLA_LABELS["late"]["en"], m["SLA_BANDS"]["late"]),
+                       (SLA_LABELS["open"]["ar"], SLA_LABELS["open"]["en"], m["SLA_BANDS"]["open"])],
+                      [TIMELINESS_COLORS["on_time"], TIMELINESS_COLORS["late"], TIMELINESS_COLORS["open"]])]
+    if m.get("SEVERITY"):
+        sv = m["SEVERITY"]
+        tables.append(b.table(["severity", "count", "share"], b.dist_rows(sv)))
+        charts.append(b.chart("severity_mix", "O11", "pie", ("شدة الطلب", "Severity"), sv["labels"], p.E(sv["labels"]),
+                              [("الشكاوى", "Complaints", sv["values"])], b.palette[: len(sv["labels"])]))
+    if m.get("ACKNOWLEDGEMENT", {}).get("available"):
+        ack = m["ACKNOWLEDGEMENT"]
+        tables[1]["rows"].append(dict(zip(tables[1]["columns"], [
+            "الإقرار بالاستلام ضمن المهلة" if ar else "Acknowledged within target",
+            f"{fmt_pct(ack['within_pct'])} ({fmt_int(ack['within'])} / {fmt_int(ack['measured'])})"])))
+    sat = m.get("SATISFACTION", {})
+    tables[1]["rows"].append(dict(zip(tables[1]["columns"], [
+        "رضا المتعاملين بعد المعالجة" if ar else "Post-resolution satisfaction",
+        (f"{fmt_pct(sat['result_pct'])}" + (f" / {fmt_pct(sat['target_pct'])}" if sat.get("target_pct") else ""))
+        if sat.get("measured") else ("لم يُقَس في هذه الفترة" if ar else "Not measured this period")])))
+    return b.section(None, "", b.t("st_timeliness"), content=n.timeliness_narrative, tables=tables, charts=charts, notes=notes)
+
+
+def _misrouted(p: _Page) -> dict:
+    b, m, n, lang, ar, E = p.b, p.m, p.n, p.lang, p.ar, p.E
+    mr, at = m["MISROUTED"], m["ACTUAL_TYPE"]
+    tables = [b.table(["contact_type", "count", "share"], b.dist_rows(at))]
+    ids = mr["case_ids"]
+    if ids:
+        types = mr["types_by_id"]
+        tables.append(b.table(["case_id", "contact_type"],
+                              [[cid, b.L(CONTACT_TYPE_AR.get(types.get(cid, ""), "")) or "—"] for cid in ids[:50]]))
+    notes = []
+    if len(ids) > 50:
+        notes.append(f"تُدرج القائمة الكاملة ({fmt_int(len(ids))} حالة) في ورقة العمل المرافقة." if ar else
+                     f"The full list ({fmt_int(len(ids))} cases) is in the companion workbook.")
+    return b.section(None, "", b.t("st_misrouted"), content=n.misrouted_narrative, tables=tables, notes=notes,
+                     charts=[b.chart("actual_type_mix", "O8", "doughnut", ("التوزيع الفعلي لأنواع التواصل", "Actual contact-type distribution"),
+                                     at["labels"], E(at["labels"]), [("الحالات", "Cases", at["values"])], b.palette[: len(at["labels"])])])
+
+
+def _category_focus(p: _Page) -> dict | None:
+    """Section 02 (X8)."""
+    b, m, n, ar, E, title, primary, secondary = p.b, p.m, p.n, p.ar, p.E, p.title, p.primary, p.secondary
+    if not m.get("BUNDLE"):
+        return None
+    focus_narr = {f.category: f for f in n.category_focus_narratives}
+    subs = []
+    for i, f in enumerate(m.get("CATEGORY_FOCUS", []), 1):
+        fn = focus_narr.get(b.L(f["category"])) or focus_narr.get(f["category"])
+        months_ar, months_en = list(f["months"]), list(f["months_en"])
+        charts = [
+            b.chart(f"focus_{i}_monthly_bar", None, "column", (f"{f['category']} — التوزيع الشهري", f"{E([f['category']])[0]} — monthly"),
+                    months_ar, months_en, [("الشكاوى", "Complaints", list(f["months"].values()))], [primary]),
+            b.chart(f"focus_{i}_bundle_bar", None, "bar", (f"{f['category']} — الحزم", f"{E([f['category']])[0]} — bundles"),
+                    f["bundles"]["labels"], E(f["bundles"]["labels"]), [("الشكاوى", "Complaints", f["bundles"]["values"])], [secondary]),
+        ]
+        facts = [[b.t("cases"), fmt_int(f["count"])], [b.t("share"), fmt_pct(f["share_pct"])],
+                 [b.t("kpi_on_time"), fmt_pct(f["on_time_pct"])]]
+        body = [fn.overview, fn.why_this_category, fn.bundle_narrative] if fn else []
+        subs.append(b.section(None, "", b.L(f["category"]), content="\n".join(x for x in body if x),
+                              tables=[b.table(["indicator", "value"], facts)], charts=charts))
+    return b.section(RS.CATEGORY_FOCUS.value, "", title(RS.CATEGORY_FOCUS), subsections=subs) if subs else None
+
+
+def _root_causes(p: _Page) -> dict | None:
+    """Section 03 (X8)."""
+    b, m, n, lang, E, title, primary, umbrella_meta = p.b, p.m, p.n, p.lang, p.E, p.title, p.primary, p.umbrella_meta
+    if not m.get("BUNDLE"):
+        return None
+    bd = m["BUNDLE"]
+    meta = {u["id"]: u for u in umbrella_meta}
+    colours = {uid: b.palette[i % len(b.palette)] for i, uid in enumerate(sorted(bd["ids"], key=lambda x: (meta.get(x, {}).get("order", 99), x)))}
+    subs = [b.section(None, "", "", content=n.bundle_distribution_narrative,
+                      tables=[b.table(["bundle", "cases", "share"], b.dist_rows(bd))],
+                      charts=[b.chart("bundle_bar", "O22", "bar", ("توزيع دوافع الشكوى (الحزم الموضوعية)", "Complaint motives (thematic bundles)"),
+                                      bd["labels"], E(bd["labels"]), [("الشكاوى", "Complaints", bd["values"])],
+                                      [colours[x] for x in bd["ids"]])])]
+    matrix = m["BUNDLE_BY_CATEGORY"]["counts"]
+    names = list(matrix)[:10]
+    heat = b.chart("bundle_category_heatmap", "O23", "heatmap", ("الحزم حسب فئة الشكوى", "Bundles by complaint category"),
+                   names, E(names), [(lab, E([lab])[0], [matrix[c].get(lab, 0) for c in names]) for lab in bd["labels"]])
+    heat["render_in_document"] = False
+    subs.append(b.section(None, "", b.t("rc_matrix"), content=n.bundle_by_category_narrative,
+                          tables=[b.table(["category", *[b.L(x) for x in bd["labels"]]],
+                                          [[b.L(c), *[fmt_int(matrix[c].get(lab, 0)) for lab in bd["labels"]]] for c in names])],
+                          charts=[heat]))
+    per = m["ROOT_CAUSE_TOP"]["per_bundle"]
+    narr = {x.bundle: x.narrative for x in n.bundle_narratives}
+    bundle_subs = []
+    for uid, lab in zip(bd["ids"], bd["labels"]):
+        u = meta.get(uid, {})
+        meaning = u.get(f"meaning_{lang}") or u.get("meaning_ar") or ""
+        inner = per.get(lab, {"labels": [], "values": []})
+        bundle_subs.append(b.section(None, "", b.L(lab),
+                                     content="\n".join(x for x in (meaning, narr.get(b.L(lab)) or narr.get(lab, "")) if x),
+                                     tables=[b.table(["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(inner["labels"], inner["values"])])] if inner["labels"] else []))
+    subs.append(b.section(None, "", b.t("rc_per_bundle"), subsections=bundle_subs))
+    top = m["ROOT_CAUSE_TOP"]
+    subs.append(b.section(None, "", b.t("rc_top"), content=n.top_root_causes_narrative,
+                          tables=[b.table(["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(top["labels"], top["values"])])],
+                          charts=[b.chart("top_root_causes_bar", "O24", "bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
+                                          top["labels"], E(top["labels"]), [("الشكاوى", "Complaints", top["values"])], [primary])]))
+    if m.get("LATE_BY_BUNDLE", {}).get("labels"):
+        lb = m["LATE_BY_BUNDLE"]
+        subs.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
+                              tables=[b.table(["bundle", "late_share", "cases"], [[b.L(x), fmt_pct(pc), fmt_int(c)] for x, pc, c in zip(lb["labels"], lb["pct"], lb["counts"])])],
+                              charts=[b.chart("late_by_bundle_bar", "O25", "bar", ("المتجاوزة للمهلة حسب الحزمة", "Late share by bundle"),
+                                              lb["labels"], E(lb["labels"]), [("النسبة", "Share", lb["pct"])], [TIMELINESS_COLORS["late"]])]))
+    return b.section(RS.ROOT_CAUSES.value, "", title(RS.ROOT_CAUSES), content=n.root_causes_intro, subsections=subs)
+
+
+def _frictions_table(p: _Page, jm: list[dict]) -> dict:
+    rows = [[p.pick(f, "name"), fmt_int(f["case_count"]), CATEGORY.get(f["root_cause_category"], {}).get(p.lang, ""), p.pick(f, "remedy")]
+            for f in jm]
+    return p.b.table(["friction", "cases", "root_cause_category", "remedy"], rows)
+
+
+def _customer_journey(p: _Page) -> dict | None:
+    """Optional — the journey frictions (O15)."""
+    b, m, s, ar, E = p.b, p.m, p.s, p.ar, p.E
+    jm = m.get("JOURNEY_MAP", [])
+    if not jm:
+        return b.section(RS.CUSTOMER_JOURNEY.value, "", p.title(RS.CUSTOMER_JOURNEY),
+                         notes=["لم تُرصد نقاط احتكاك قابلة للتجميع في بيانات هذه الفترة." if ar else
+                                "No groupable friction points were found in this period's data."])
+    names_ar = [f["name_ar"] for f in jm]
+    names_en = [f.get("name_en") or f["name_ar"] for f in jm]
+    return b.section(RS.CUSTOMER_JOURNEY.value, "", p.title(RS.CUSTOMER_JOURNEY), content=s.journey_narrative,
+                     tables=[_frictions_table(p, jm)],
+                     charts=[b.chart("frictions_bar", "O15", "bar", ("نقاط الاحتكاك في رحلة المتعامل", "Friction points in the customer journey"),
+                                     names_ar, names_en, [("الشكاوى", "Complaints", [f["case_count"] for f in jm])], [p.primary])])
+
+
+def _digital_gaps(p: _Page) -> dict | None:
+    """Optional — the merged gap table against the guidebook (O16) and the root causes behind it."""
+    b, m, s, lang = p.b, p.m, p.s, p.lang
+    subs: list[dict] = []
+    gaps = m.get("GAP_TABLE", [])
+    if gaps:
+        rows = [[p.pick(g, "topic"), fmt_int(g["case_count"]),
+                 GUIDEBOOK_STATUS[g["guidebook_status"]][lang] + (f" — {g['guidebook_excerpt']}" if g["guidebook_excerpt"] else ""),
+                 GAP_TYPE.get(g["gap_type"], {}).get(lang, ""), p.pick(g, "recommendation")] for g in gaps]
+        subs.append(b.section(None, "", b.t("gp_table"),
+                              tables=[b.table(["topic", "cases", "guidebook_status", "gap_type", "recommendation"], rows)]))
+        by_cat: dict[str, int] = {}
+        for f in m.get("JOURNEY_MAP", []):
+            by_cat[f["root_cause_category"]] = by_cat.get(f["root_cause_category"], 0) + f["case_count"]
+        subs.append(b.section(None, "", b.t("gp_roots"), content=s.gap_root_causes_narrative,
+                              tables=[b.table(["root_cause_category", "cases"], [[CATEGORY.get(k, {}).get(lang, k), fmt_int(v)] for k, v in sorted(by_cat.items(), key=lambda x: -x[1])])]))
+    return b.section(RS.DIGITAL_GAPS.value, "", p.title(RS.DIGITAL_GAPS), content=s.digital_gaps_narrative,
+                     notes=[] if gaps else [_omitted(lang, "guidebook")], subsections=subs)
+
+
+def _digital_transformation(p: _Page) -> dict | None:
+    """Section 04 — 6.1 the priority FAQs (O17, questions only), 6.2 the proactive
+    notifications, titled by the preventable count (O18, O31)."""
+    b, m, n, lang, ar = p.b, p.m, p.n, p.lang, p.ar
+    subs: list[dict] = []
+    faqs = m.get("VALIDATED_FAQS", [])
+    if faqs:
+        catalogue = any(q.get("published") for q in faqs)
+        columns = ["item", "question", "frequency"] + (["published"] if catalogue else [])
+        subs.append(b.section(None, "", b.t("dt_faqs"), tables=[b.table(columns, [
+            [str(i), p.pick(q, "question"), fmt_int(q["frequency"])] + ([PUBLISHED[q["published"]][lang]] if catalogue else [])
+            for i, q in enumerate(faqs, 1)
+        ])]))
+    notes = m.get("NOTIFICATION_OPPORTUNITIES", [])
+    prev = m.get("PREVENTABLE") or {}
+    if notes:
+        heading = b.t("dt_notifications").format(n=fmt_int(prev.get("count", 0))) if prev.get("count") else b.t("dt_notifications_none")
+        subs.append(b.section(
+            None, "", heading, content=n.notifications_narrative,
+            tables=[b.table(["notification", "eliminated", "sample_message", "channel", "expected_impact"], [
+                [p.pick(x, "type"), fmt_int(x["cases_eliminated"]), p.pick(x, "message"), p.pick(x, "channel"), p.pick(x, "impact")]
+                for x in notes
+            ])],
+            charts=[b.chart("preventable_bar", "O18", "bar", ("الحالات القابلة للتجنب حسب نوع الإشعار", "Preventable cases by notification"),
+                            [x["type_ar"] for x in notes], [x.get("type_en") or x["type_ar"] for x in notes],
+                            [("الحالات", "Cases", [x["cases_eliminated"] for x in notes])], [p.secondary])],
+        ))
+    return b.section(RS.DIGITAL_TRANSFORMATION.value, "", p.title(RS.DIGITAL_TRANSFORMATION),
+                     content=n.digital_transformation_narrative, subsections=subs,
+                     notes=[] if subs else ["لم تُستخرج أسئلة شائعة أو فرص إشعارات بأدلة كافية في هذه الفترة." if ar else
+                                            "No FAQs or notification opportunities with enough evidence were found this period."])
+
+
+def _ai_use_cases(p: _Page) -> dict | None:
+    """Optional — AI use cases, each tied to a source the engine counted, and the period comparison (O20)."""
+    b, s, lang, comp, ar = p.b, p.s, p.lang, p.comp, p.ar
+    rows = [[u.title, u.function,
+             f"{p.source_names.get(u.source_ref, u.source_ref)} ({fmt_int(u.impact_cases)})", EFFORT[u.effort.value][lang]]
+            for u in s.ai_use_cases]
+    subs = []
+    if comp:
+        cmp_rows = [[b.t("kpi_total"), fmt_int(comp["total_cases"]["previous"]), fmt_int(comp["total_cases"]["current"])],
+                    [b.t("kpi_on_time"), fmt_pct(comp["on_time_pct"]["previous"]), fmt_pct(comp["on_time_pct"]["current"])],
+                    [b.t("kpi_rejection"), fmt_pct(comp["formal_rejection_rate"]["previous"]), fmt_pct(comp["formal_rejection_rate"]["current"])],
+                    [b.t("kpi_digital"), fmt_pct(comp["digital_share_pct"]["previous"]), fmt_pct(comp["digital_share_pct"]["current"])]]
+        subs.append(b.section(None, "", b.t("comparison_with").format(period=comp["label"] if ar else comp["label_en"]),
+                              tables=[b.table(["indicator", "previous", "current"], cmp_rows)],
+                              charts=[b.chart("period_comparison", "O20", "column", ("المقارنة مع الفترة السابقة", "Period comparison"),
+                                              ["إجمالي الشكاوى"], ["Total complaints"],
+                                              [(comp["label"], comp["label_en"], [comp["total_cases"]["previous"]]),
+                                               (p.period.label_ar, p.period.label_en, [comp["total_cases"]["current"]])],
+                                              [p.secondary, p.primary])]))
+    return b.section(RS.AI_USE_CASES.value, "", p.title(RS.AI_USE_CASES), content=s.ai_use_cases_intro,
+                     tables=[b.table(["use_case", "function", "expected_impact", "effort"], rows)] if rows else [],
+                     subsections=subs)
+
+
+def _improvement_roadmap(p: _Page) -> dict | None:
+    """Section 05 — one table: horizon · recommendation · source · cases · impact · effort."""
+    b, n, lang, title = p.b, p.n, p.lang, p.title
+    src_names = p.source_names
+    order = ["immediate", "short", "medium"]
+    items = sorted(n.initiatives, key=lambda i: order.index(i.horizon.value))
+    rows = [[HORIZON[i.horizon.value][lang], str(k), "\n".join(x for x in (i.title, i.description) if x),
+             src_names.get(i.bundle_ref, i.bundle_ref), fmt_int(i.addresses_cases), i.expected_impact,
+             EFFORT[i.effort.value][lang]] for k, i in enumerate(items, 1)]
+    return b.section(RS.IMPROVEMENT_ROADMAP.value, "", title(RS.IMPROVEMENT_ROADMAP), content=n.roadmap_intro,
+                     tables=[b.table(["horizon", "item", "initiative", "source_ref", "cases", "expected_impact", "effort"], rows)] if rows else [])
+
+
+def _conclusion(p: _Page) -> dict | None:
+    b, n, lang, title, entity, period = p.b, p.n, p.lang, p.title, p.entity, p.period
+    closing = [n.closing_statement] if n.closing_statement else []
+    if entity.closing_statement:
+        closing.append(entity.closing_statement)
+    closing.append(f"{b.t('end_of_report')} | {entity.name(lang)} | {period.label(lang)}")
+    subs = [
+        b.section(None, "", b.t("cn_findings"), bullets=n.key_findings),
+        b.section(None, "", b.t("cn_recommendations"), bullets=n.recommendations),
+    ]
+    if n.transformation_axes:
+        axes = {a.axis.value: a.items for a in n.transformation_axes}
+        keys = [k for k in ("accuracy", "availability", "intelligence")]
+        depth = max(len(axes.get(k, [])) for k in keys)
+        heads = [b.t(f"axis_{k}") for k in keys]
+        subs.append(b.section(None, "", b.t("cn_axes"), tables=[{
+            "columns": heads,
+            "rows": [dict(zip(heads, [(axes.get(k, []) + [""] * depth)[r] for k in keys])) for r in range(depth)],
+        }]))
+    if n.kpi_summary:
+        heads = [b.t("kpi_volume"), b.t("kpi_quality"), b.t("kpi_avoidable")][: len(n.kpi_summary)]
+        subs.append(b.section(None, "", b.t("cn_kpis"), tables=[{"columns": heads, "rows": [dict(zip(heads, n.kpi_summary))]}]))
+    subs.append(b.section(None, "", "", content="\n".join(closing)))
+    return b.section(RS.CONCLUSION.value, "", title(RS.CONCLUSION), subsections=subs)
+
+
+def _methodology(p: _Page) -> dict:
+    """The first appendix — generated from run data (R1): the sources, the classification
+    method, the SLA registry used, the fields and the classification quality."""
+    b, m, n, lang, ar, E, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.E, p.kpi, p.settings, p.method, p.sources_meta
+    log = m["PARSE_LOG"]
+    crm = settings.source_system or ("نظام إدارة علاقات المتعاملين" if ar else "CRM case export")
+    source_rows: list[list[str]] = [[
+        crm,
+        "شكاوى المتعاملين بنصوص التفاصيل والرد" if ar else "Customer complaints with detail and resolution text",
+        (f"{fmt_int(log['records_received'])} سجلاً مستلماً · {fmt_int(log['in_scope_total'])} شكوى ضمن النطاق" if ar
+         else f"{fmt_int(log['records_received'])} records received · {fmt_int(log['in_scope_total'])} complaints in scope"),
+        kpi["period_date_range"],
+    ]]
+    tax = sources_meta["taxonomy"]
+    source_rows.append([
+        ("فئات الشكاوى المعتمدة: " if ar else "Complaint categories: ") + tax["label"],
+        "قائمة مرجعية للجهة" if ar else "Tenant reference list",
+        f"{tax['categories']} " + ("فئات" if ar else "categories"),
+        "—",
+    ])
+    framework = {"entity_methodology": ("منهجية إدارة الشكاوى المعتمدة لدى الجهة", "The entity's complaints management methodology"),
+                 "tamm": ("مؤشرات مركز الاتصال الحكومي", "Government contact-centre indicators"),
+                 "gsr": ("النظام العالمي لتصنيف الخدمات", "Global Star Rating"),
+                 "other": ("إطار الجهة", "The entity's framework")}[settings.timeliness_framework.value]
+    source_rows.append([
+        framework[0] if ar else framework[1],
+        "فئات مستوى الخدمة ومستهدفاتها ومؤشرات الأداء" if ar else "SLA classes, targets and KPIs",
+        f"{len(settings.sla_classes)} " + ("فئات" if ar else "classes"),
+        "—",
+    ])
+    gb = sources_meta.get("guidebook")
+    if gb:
+        source_rows.append([
+            gb["title"] if ar else (gb.get("title_en") or gb["title"]),
+            "دليل الخدمات المعتمد — مرجع تحليل الفجوات" if ar else "Approved service guide — the gap-analysis reference",
+            (f"{fmt_int(gb['pages'])} صفحة" if ar else f"{fmt_int(gb['pages'])} pages"),
+            str(gb.get("year") or "—"),
+        ])
+    if sources_meta.get("faq_catalogue"):
+        source_rows.append([
+            "قائمة الأسئلة الشائعة المنشورة" if ar else "Published FAQ catalogue",
+            "قائمة مرجعية للجهة" if ar else "Tenant reference list",
+            f"{fmt_int(sources_meta['faq_catalogue'])} " + ("سؤالاً" if ar else "questions"),
+            "—",
+        ])
+    if sources_meta.get("umbrella_set"):
+        us = sources_meta["umbrella_set"]
+        source_rows.append([
+            "الحزم الموضوعية المعتمدة" if ar else "Confirmed thematic bundles",
+            "مجموعة الجهة المرحَّلة من الفترات السابقة" if ar else "The tenant's carried-forward set",
+            f"{fmt_int(us['count'])} " + ("حزم" if ar else "bundles"),
+            us.get("version") or "—",
+        ])
+    parse_rows = [
+        ["السجلات المستلمة" if ar else "Records received", fmt_int(log["records_received"])],
+        ["صفوف بلا رقم طلب (مستبعدة)" if ar else "Rows without a case id (excluded)", fmt_int(log["artefact_rows_dropped"])],
+        ["حالات مكررة الرقم (مستبعدة)" if ar else "Repeated case ids (excluded)", fmt_int(log["duplicates_removed"])],
+    ]
+    if log.get("entity_rows_excluded"):
+        parse_rows.append(["حالات جهات أخرى (مستبعدة)" if ar else "Other entities' cases (excluded)", fmt_int(log["entity_rows_excluded"])])
+    for kind, count in (log.get("scope_excluded") or {}).items():
+        parse_rows.append([(f"أنواع مسجلة غير الشكاوى: {kind}" if ar else f"Recorded types other than complaints: {kind}"), fmt_int(count)])
+    parse_rows.append(["الشكاوى ضمن النطاق" if ar else "Complaints in scope", fmt_int(log["in_scope_total"])])
+    s_sources = b.section(None, "", b.t("ap_sources"), tables=[
+        b.table(["source", "nature", "size", "period"], source_rows),
+        b.table(["item", "count"], parse_rows),
+    ])
+    s_method = b.section(None, "", b.t("ap_method"), content=_method_text(lang, method, settings))
+    reg = m["SLA_REGISTRY"]
+    reg_rows = [[c["name_ar"] if ar else c["name_en"], "، ".join(c["severity_values"]) if ar else ", ".join(c["severity_values"]),
+                 c[f"target_{lang}"], fmt_pct(c["kpi_target_pct"])] for c in reg["classes"]]
+    holidays = reg["public_holidays"]
+    s_registry = b.section(None, "", b.t("ap_registry"), tables=[b.table(["sla_class", "severity_values", "target", "kpi_target"], reg_rows)],
+                           notes=[(f"أسبوع العمل: {reg['working_calendar']} · العطل الرسمية المزوَّدة: {fmt_int(holidays)}" if ar
+                                   else f"Working week: {reg['working_calendar']} · public holidays supplied: {fmt_int(holidays)}"),
+                                  ("قيمة شدة الطلب غير المدرجة في السجل تُحسب «غير محدد» ولا تُستبعد." if ar else
+                                   "A severity value the registry does not list is reported as 'unspecified', never dropped.")])
+    field_rows = []
+    from ..models.columns import COLUMN_BY_NAME
+
+    for name in log["columns_mapped"]:
+        spec = COLUMN_BY_NAME[name]
+        empty = name in log.get("columns_present_but_empty", [])
+        field_rows.append([
+            f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+            (("لم يُزوَّد — " if ar else "Not provided — ") if empty else "") + (_role(spec.name, lang)),
+        ])
+    for name in log.get("label_columns_supplied", []):
+        spec = COLUMN_BY_NAME[name]
+        field_rows.append([f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+                           "تصنيف معتمد سابقاً (مجمَّد)" if ar else "Previously confirmed label (frozen)"])
+    excluded_note = []
+    if log.get("sensitive_columns_excluded"):
+        excluded_note.append(
+            f"استُبعدت {len(log['sensitive_columns_excluded'])} حقول هوية عند الاستلام بعد استخدامها لإخفاء البيانات الشخصية من النص."
+            if ar else
+            f"{len(log['sensitive_columns_excluded'])} identity column(s) were excluded at ingest after being used to redact the free text."
+        )
+    if log.get("columns_unmapped"):
+        excluded_note.append(
+            f"{len(log['columns_unmapped'])} حقول غير مطابقة للحقول الموحدة لم تُستخدم في أي قسم." if ar else
+            f"{len(log['columns_unmapped'])} column(s) not mapped to a universal column were not read by any section."
+        )
+    dup = m["DUPLICATES"]
+    excluded_note.append(
+        f"مؤشر التكرار: {fmt_int(dup['category_count'])} شكوى في فئة الشكاوى المكررة، وورد لفظ التكرار في رد {fmt_int(dup['keyword_count'])} شكوى — مؤشر لجودة البيانات لا يُعاد به التصنيف."
+        if ar else
+        f"Duplicate indicator: {fmt_int(dup['category_count'])} complaints in the duplicate category; the duplicate keyword appears in {fmt_int(dup['keyword_count'])} resolutions — a data-quality signal, never used to reclassify."
+    )
+    s_fields = b.section(None, "", b.t("ap_fields"), tables=[b.table(["field", "role"], field_rows)],
+                         notes=excluded_note + [x[lang] for x in m.get("DATA_NOTES", [])])
+    cq = m["CLASSIFICATION_QUALITY"]
+    prov_labels = list(cq["provenance"].keys())
+    s_quality = b.section(
+        None, "", b.t("ap_quality"),
+        content=_quality_line(lang, cq),
+        tables=[b.table(["provenance", "cases", "share"], [
+            [b.L(k), fmt_int(v), fmt_pct(pc)] for (k, v), pc in zip(cq["provenance"].items(), cq["provenance_pct"])
+        ])],
+        charts=[b.chart("classification_quality", "O21", "doughnut",
+                        ("مصدر التصنيف", "Classification source"), prov_labels, E(prov_labels),
+                        [("الحالات", "Cases", list(cq["provenance"].values()))], b.palette[: len(prov_labels)])],
+    )
+    return b.section(None, "", b.t("ap_methodology"), content=n.methodology_note,
+                     subsections=[s_sources, s_method, s_registry, s_fields, s_quality])
+
+
+def _appendices(p: _Page) -> dict | None:
+    """Methodology · qualitative observations · journey friction points."""
+    b, m, n, ar, title = p.b, p.m, p.n, p.ar, p.title
+    jm = m.get("JOURNEY_MAP", [])
+    subs = [_methodology(p)]
+    if n.event_narratives:
+        subs.append(b.section(None, "", b.t("ap_events"), bullets=n.event_narratives))
+    if jm:
+        subs.append(b.section(None, "", b.t("ap_frictions"), bullets=n.friction_points, tables=[_frictions_table(p, jm)]))
+    else:
+        subs.append(b.section(None, "", b.t("ap_frictions"),
+                              notes=["لم تُرصد نقاط احتكاك قابلة للتجميع في بيانات هذه الفترة." if ar else
+                                     "No groupable friction points were found in this period's data."]))
+    return b.section(RS.APPENDICES.value, "", title(RS.APPENDICES), subsections=subs)
+
+
+#: One builder per section key in ``sections.SECTIONS`` except the cover.
+BUILDERS = {
+    RS.EXECUTIVE_SUMMARY.value: _executive_summary,
+    RS.STATISTICS.value: _statistics,
+    RS.CATEGORY_FOCUS.value: _category_focus,
+    RS.ROOT_CAUSES.value: _root_causes,
+    RS.CUSTOMER_JOURNEY.value: _customer_journey,
+    RS.DIGITAL_GAPS.value: _digital_gaps,
+    RS.DIGITAL_TRANSFORMATION.value: _digital_transformation,
+    RS.AI_USE_CASES.value: _ai_use_cases,
+    RS.IMPROVEMENT_ROADMAP.value: _improvement_roadmap,
+    RS.CONCLUSION.value: _conclusion,
+    RS.APPENDICES.value: _appendices,
+}
+
+
+def _number_subsections(section: dict) -> None:
+    """Number subsections under their section: «01.2», «appendices.1»."""
+    for i, sub in enumerate(section.get("subsections") or [], 1):
+        sub["id"] = f"{section['id']}.{i}"
+        _number_subsections(sub)
+
+
+# ── Static paragraphs ─────────────────────────────────────────────────────────
+
+
+def _role(column: str, lang: str) -> str:
+    from ..models.columns import COLUMN_BY_NAME
+
+    roles_ar = {
+        "case_id": "مفتاح إزالة التكرار ورقم الدليل", "description": "مدخل التصنيف (ما اشتكى منه المتعامل)",
+        "resolution_text": "مدخل التصنيف الأقوى (ما نفّذته الجهة)، ومصدر مؤشر التكرار وأسباب الرفض",
+        "case_type": "تأكيد نطاق الشكاوى", "crm_service": "توزيع الخدمات وجدول الفجوات",
+        "crm_service_group": "سياق التصنيف وتوزيع الخدمات الرئيسية", "channel": "مزيج القنوات والحصة الرقمية",
+        "opened_datetime": "الفترة والتوزيع الشهري والمهلة", "closed_datetime": "الإغلاق والالتزام بالمهلة",
+        "sla_status": "النسبة كما سجّلها النظام — للمقارنة فقط", "status": "نتائج المعالجة ونسبة الرفض الرسمي",
+        "department": "التوزيع حسب الإدارات", "owner": "التقارير على مستوى الموظف (عند التفعيل)",
+        "severity": "فئة مستوى الخدمة وتوزيع شدة الطلب", "escalation_datetime": "لا يُستخدم", "entity": "تحديد نطاق الجهة",
+        "accepted_datetime": "زمن الإقرار بالاستلام", "crm_title": "سياق فقط — لا يُعتمد", "updated_datetime": "لا يُستخدم",
+    }
+    if lang == "ar":
+        return roles_ar.get(column, "حقل إضافي")
+    return COLUMN_BY_NAME[column].role.split(".")[0]
+
+
+def _method_text(lang: str, method: dict[str, Any], settings: Any) -> str:
+    x5, x6 = settings.llm_threshold, settings.review_threshold
+    if lang == "ar":
+        lines = [
+            "يعتمد التحليل شجرة قرار من أربعة مستويات، طبيعة الطلب لا صياغته هي المعيار الحاسم: (1) هل يعبّر النص عن استياء أو إبلاغ عن إخفاق أو رغبة في تقديم شكوى أو اعتراض رسمي؟ نعم ← شكوى، ولو تضمّن طلب إجراء؛ (2) وإلا هل يطلب تنفيذ إجراء محدد؟ نعم ← طلب خدمة؛ (3) سؤال عن معلومة ← استفسار؛ (4) رضا وثناء ← ثناء. ويُعامَل ما ورد ضمن الشكاوى وهو استفسار أو اقتراح أو ثناء تواصلاً وارداً في غير مساره: يُحصى ويُدرج ولا يُحلَّل.",
+            f"يقرأ التصنيف حقلين فقط: تفاصيل الشكوى ورد المعالجة؛ وعند التعارض يحسم الرد. تُصنَّف الشكوى المكرَّرة النص مرة واحدة وتُنسخ تسمياتها إلى نظيراتها. المستوى الأول سلسلة قواعد على الكلمات الدالّة في فئات الجهة؛ وما تقل ثقته عن {x5} يُحال إلى نموذج الذكاء الاصطناعي، وما تقل ثقته بعد ذلك عن {x6} يُعاد تحليله في مراجعة معمّقة بنموذج أعلى قدرة.",
+            f"في هذا التشغيل: {method['frozen']} شكوى بتصنيف معتمد سابقاً، و{method['duplicates']} شكوى مكرَّرة النص نُسخت تسمياتها، و{method['routed']} شكوى أُحيلت إلى النموذج، و{method['deep_reviewed']} خضعت للمراجعة المعمّقة، بقيت منها {method['low_confidence']} بثقة منخفضة وحُسبت بأفضل تسمياتها.",
+            "نتائج المعالجة وفئة مستوى الخدمة وسبب الرفض ومؤشر التكرار قواعد محددة على حقول التصدير، لا تقديرات نموذج.",
+        ]
+        if method.get("root_causes"):
+            lines.append(
+                f"كُتب سبب جذري لكل شكوى وفق قواعد الأسباب الجذرية (R1–R7)، ثم جُمعت الأسباب في حزم موضوعية: {method['umbrellas']} حزمة، منها {method['new_umbrellas']} مقترحة جديدة بانتظار اعتماد مسؤول المجال."
+            )
+        return "\n".join(lines)
+    lines = [
+        "The analysis uses a four-level decision tree in which the nature of the request, not its wording, decides: (1) does the text express dissatisfaction, report a failure, or show a wish to lodge a formal complaint or objection? Yes → complaint, even if it also asks for an action; (2) otherwise, does it ask for a specific action? Yes → service request; (3) a question about information → inquiry; (4) satisfaction and praise → compliment. An inquiry, suggestion or compliment received as a complaint is a mis-routed contact: counted and listed, never analysed.",
+        f"Classification reads two fields only — the complaint details and the resolution — and the resolution decides when they disagree. A complaint whose text repeats another's is classified once and its labels copied. Tier one is a rule chain on the categories' keyword signals; a case below {x5} confidence goes to the artificial-intelligence model, and one still below {x6} is re-analysed in a deep review by a more capable model.",
+        f"In this run: {method['frozen']} complaints carried previously confirmed labels, {method['duplicates']} text duplicates had their labels copied, {method['routed']} went to the model and {method['deep_reviewed']} were deep-reviewed, of which {method['low_confidence']} remain low-confidence and are counted with their best labels.",
+        "The handling outcome, the SLA class, the rejection reason and the duplicate indicator are fixed rules over the export's fields, never model estimates.",
+    ]
+    if method.get("root_causes"):
+        lines.append(
+            f"A root cause was written for every complaint to the root-cause rules (R1–R7) and grouped into thematic bundles: {method['umbrellas']} bundles, {method['new_umbrellas']} of them newly proposed and awaiting the Domain Admin's confirmation."
+        )
+    return "\n".join(lines)
+
+
+def _quality_line(lang: str, cq: dict[str, Any]) -> str:
+    parts = ", ".join(f"{k} {pc}%" for k, pc in zip(cq["provenance"], cq["provenance_pct"]))
+    if lang == "ar":
+        return (f"مصدر التصنيف: {parts}. متوسط الثقة {cq['mean_confidence']}، و{cq['pct_ge_threshold']}% من الحالات بثقة "
+                f"{cq['llm_threshold']} فأعلى، و{cq['low_confidence']} حالة بثقة منخفضة بعد المراجعة المعمّقة"
+                + (f"، و{cq['unclassified']} حالة غير مصنَّفة." if cq.get("unclassified") else "."))
+    parts_en = ", ".join(f"{_prov_en(k)} {pc}%" for k, pc in zip(cq["provenance"], cq["provenance_pct"]))
+    return (f"Classification source: {parts_en}. Mean confidence {cq['mean_confidence']}; {cq['pct_ge_threshold']}% of cases at "
+            f"{cq['llm_threshold']} or above; {cq['low_confidence']} cases low-confidence after the deep review"
+            + (f"; {cq['unclassified']} unclassified." if cq.get("unclassified") else "."))
+
+
+def _prov_en(label: str) -> str:
+    from ..engine.wording import PROVENANCE_EN
+
+    for key, ar in PROVENANCE.items():
+        if ar == label:
+            return PROVENANCE_EN[key]
+    return label
+
+
+def _omitted(lang: str, what: str) -> str:
+    texts = {
+        "guidebook": ("لم يُدرج جدول الفجوات الرقمية لعدم تزويد دليل الخدمات المعتمد ضمن القوائم المرجعية.",
+                      "The digital gap table is omitted because no approved service guide was provided."),
+        "timeliness": ("غير متاح: لم يُزوَّد حقل شدة الطلب أو تاريخ الإغلاق، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة.",
+                       "Not available: the severity or the closure date was not provided, so neither the SLA class nor timeliness can be computed."),
+        "status": ("غير متاح: لم يُزوَّد حقل الحالة، فلا تُحتسب نتائج المعالجة ولا نسبة الرفض الرسمي.",
+                   "Not available: the status field was not provided, so neither the handling outcome nor the formal rejection rate can be computed."),
+    }
+    return texts[what][0 if lang == "ar" else 1]

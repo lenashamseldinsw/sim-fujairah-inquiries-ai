@@ -50,7 +50,7 @@ import os
 import azure.functions as func
 
 from noveintel_complaints.api.app import app as fastapi_app
-from noveintel_complaints.api.models import GenerateComplaintsReportRequest
+from noveintel_complaints.models import GenerateComplaintsReportRequest
 from noveintel_complaints.config import get_job_settings
 from noveintel_complaints.jobs import (
     JobStoreError,
@@ -60,7 +60,7 @@ from noveintel_complaints.jobs import (
     execute_job,
     fail_job,
 )
-from noveintel_complaints.api.models.jobs import JobError
+from noveintel_complaints.models.jobs import JobError
 from noveintel_complaints.storage import create_document_store
 
 logger = logging.getLogger(__name__)

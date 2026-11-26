@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from noveintel_complaints.api.models import PeriodGranularity
-from noveintel_complaints.api.models.period import Period
+from noveintel_complaints.models import PeriodGranularity
+from noveintel_complaints.models.period import Period
 from noveintel_complaints.storage import LocalDirectoryStore, StorageError, build_key, slugify
 
 
@@ -23,7 +23,7 @@ def period() -> Period:
 class TestKeys:
     def test_layout_is_widest_first(self, entity, period):
         key = build_key(entity, period, "abc123", "report_ar.docx")
-        assert key == "fujairah-police/2025-01-01/abc123/report_ar.docx"
+        assert key == "reference-entity/2025-01-01/abc123/report_ar.docx"
 
     def test_the_period_start_not_today(self, entity, period):
         """Re-running last quarter's analysis tomorrow still files under last quarter."""
@@ -36,7 +36,7 @@ class TestKeys:
 
     def test_slugify_never_returns_empty(self):
         """An Arabic-only name collapses to nothing, which would make an unusable key."""
-        assert slugify("شرطة الفجيرة") == "entity"
+        assert slugify("الجهة المرجعية") == "entity"
 
 
 class TestLocalStore:
@@ -90,7 +90,7 @@ class TestLocalStore:
 
 import re as _re
 
-FLOW = "complaints"
+FLOW = "inquiries"
 
 
 class TestPerServiceDefaults:

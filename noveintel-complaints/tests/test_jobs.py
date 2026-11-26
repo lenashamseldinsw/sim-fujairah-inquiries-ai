@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from noveintel_complaints.api.models import JobState, JobStatus
+from noveintel_complaints.models import JobState, JobStatus
 from noveintel_complaints.jobs import JobNotFound, JobRunner, LocalJobStore
 
 
@@ -299,7 +299,7 @@ class TestQueueWorker:
         # Valid JSON that is not a valid request: the run fails before any stage.
         await save_request(files, "job1", '{"records": []}')
 
-        from noveintel_complaints.api import models
+        from noveintel_complaints import models
         request_type = next(
             getattr(models, n) for n in dir(models) if n.startswith("Generate")
         )
@@ -312,7 +312,7 @@ class TestQueueWorker:
     async def test_the_request_survives_when_the_failure_cannot_be_recorded(self, tmp_path):
         """If the job store is unreachable the queue redelivers, and the retry needs
         the request — so it is deleted only after the outcome is safely written."""
-        from noveintel_complaints.api.models.jobs import JobError
+        from noveintel_complaints.models.jobs import JobError
         from noveintel_complaints.jobs import JobStoreError, fail_job, load_request, save_request
         from noveintel_complaints.storage import LocalDirectoryStore
 
@@ -332,7 +332,7 @@ class TestQueueWorker:
 
     async def test_fail_job_records_a_poison_queue_outcome(self, tmp_path):
         """A message that exhausted its deliveries names a job someone is polling."""
-        from noveintel_complaints.api.models.jobs import JobError
+        from noveintel_complaints.models.jobs import JobError
         from noveintel_complaints.jobs import LocalJobStore, fail_job
 
         store = LocalJobStore(tmp_path)

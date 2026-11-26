@@ -1,34 +1,69 @@
-# NoveIntelligence — Customer Complaints Analytics
+# NoveIntelligence — Complaints Analytics (Domain 02)
 
-A headless FastAPI service that turns a period's customer-complaint cases into an analysed
-report: a six-stage pipeline classifies every case, finds the patterns and friction
-points behind them, checks each against the service guidebook, and produces an Arabic
-and English Word report, the report as structured data, and a per-case Excel workbook.
+A headless FastAPI service that turns a period's recorded complaints into an analysed
+report. It is the Inquiries service's structure with the Business Owner's complaints
+delta — *Complaints Analytics — Differences from the Inquiries Implementation* v1.1
+(2026-11-11) — and everything that document does not list is the Inquiries behaviour.
 
-Ported from the Streamlit application's complaints flow (`real/complaints-flow/` on the
-`main` and `real` branches), following the porting guide. The six stages were
-vendored from it, and everything around them is new: the contract, the job layer,
-storage, configuration and the Azure wrapper. The Streamlit application is no longer
-on the `noveintel` branch, so the stages are maintained here and need not match it.
+It runs in three layers (Prerequisites §0):
+
+1. **Parser + engine** (`engine/`) — cleans the cases, applies the rules D9–D12 (SLA
+   class and timeliness against the tenant's registry, handling outcome, rejection
+   reason, duplicate indicator) and computes **every** number on frozen labels. Pure code.
+2. **Classifier** (`classification/`) — labels each case with its actual contact type
+   (which says whether it is mis-routed) and its complaint category, with a confidence
+   and a provenance; sends the uncertain ones through a deep AI review (a second,
+   higher-effort pass — not a person). With root-cause extraction on (X8), writes a root
+   cause per case and groups them into umbrellas.
+3. **Narrative writer** (`narratives/`) — receives the engine's numbers and writes prose
+   only, in Arabic, checked against those numbers. The English report is a translation
+   of the finished Arabic, made in the background while the Arabic documents are built.
+
+> *The classifier may create labels; the engine alone creates numbers; the narrative
+> writer creates neither.*
+
+Self-contained: nothing here imports from the Inquiries service or the ingestion library.
+
+---
+
+## What differs from Inquiries
+
+- **The scope is inverted.** Recorded complaints are analysed (X4 is fixed). The
+  classifier's contact type decides what is analysed: complaints, incidents and service
+  requests are; inquiries, suggestions and praise that arrived in the complaints queue
+  are **mis-routed** — counted, listed by redacted case id, never analysed (C-5). The
+  hand-over to Domain 03 is not built yet (the BO will settle it in person).
+- **Timeliness is an SLA registry** (X2): one class per severity group, each with its
+  target, unit (calendar hours · working hours · working days) and KPI target, set by the
+  tenant. Default: urgent 24 calendar hours, normal 5 working days, complex 15 working
+  days, 100% each. On-time is always computed from the timestamps over closed cases; the
+  CRM's own flag (U11) is shown beside it as "as recorded by the CRM", over the same
+  closed cases (C-2, re-ruled). Overdue is measured at the end of the period, so a re-run
+  reproduces it. A single-target tenant is a one-class registry.
+- **Section 01 carries the classification map**: categories with their description and
+  digital-transformation potential (O13), channels, the handling outcome — four
+  exclusive outcomes summing to the total (O27) — the formal rejection rate read from the
+  status (O28), the rejection reasons (O29), the duplicate indicator (O30), SLA compliance
+  by class (O32), departments (O14) and the mis-routed contacts (O3).
+- **Section 04 is the digital-transformation plan**: six priority FAQs ranked by volume,
+  questions only (O17, C-18), and the proactive-notification pathway, titled by the
+  number of complaints it would have prevented (O31 — the distinct cases the model
+  assigned to an opportunity, counted by the engine, C-10).
+- **The conclusion** gains the three transformation axes and a KPI summary.
+- **Optional sections** (C-12): the customer journey, the guidebook digital gaps and the
+  AI use cases — the reference tenant has them on. Sections 02–03 need X8, off by
+  default for complaints (C-8).
+- **No client is named** in a prompt, a label, a template or the code (BO v1.1 §0): the
+  reference tenant's values are defaults and fixtures only.
 
 ---
 
 ## The one thing to know
 
-**Runs are asynchronous.** `POST /v1/complaints` does *not* return a report. It answers
-`202` with a `job_id`; you poll `GET /v1/jobs/{job_id}` until `status` is terminal and
-read `result`.
-
-Module 01 (Customer Data Analytics) answers its work route synchronously because a
-report there is two model calls. A complaints run is dozens of sequential calls across six
-stages — minutes on a real export, far past the **230-second ceiling Azure's load
-balancer puts on an HTTP response, which no plan changes**. The porting guide's §5.6
-names this case: when a run cannot fit in about 200 seconds even in the best case, a
-synchronous route is the wrong design.
-
-Everything else is module 01's shape unchanged — same identity model, same error
-envelope, same storage contract, same config conventions — so a caller who has
-integrated that module will find nothing else surprising here.
+**Runs are asynchronous.** `POST /v1/complaints` answers `202` with a `job_id`; poll
+`GET /v1/jobs/{job_id}` until `status` is terminal and read `result`. A run is dozens of
+model calls — minutes on a real export, far past the 230-second ceiling Azure puts on an
+HTTP response (porting guide §5.6).
 
 ---
 
@@ -38,217 +73,205 @@ integrated that module will find nothing else surprising here.
 cd noveintel-complaints
 cp .env.example .env          # put your CORE42_API_KEY in it
 uv sync --extra api --extra serve
-uv run uvicorn noveintel_complaints.api.app:app --reload
-```
+uv run uvicorn noveintel_complaints.api.app:app --reload    # http://localhost:8000/docs
 
-Then open <http://localhost:8000/docs>.
-
-```bash
-# Is it configured?
-curl -s localhost:8000/ready | jq
-
-# Turn a real export into request bodies. This is where the spreadsheet
-# knowledge lives now — the API itself takes structured records.
-uv run python scripts/make_fixtures.py path/to/export.xlsx --out fixtures/
-
-# Check a payload. Free, no model call, answers in milliseconds.
-curl -s -X POST localhost:8000/v1/complaints/validate \
-     -H 'content-type: application/json' -d @fixtures/happy.json | jq
-
-# Start a run. This spends money and takes minutes.
-uv run python scripts/smoke.py fixtures/happy.json
+uv run python scripts/make_fixtures.py path/to/export.xlsx --out fixtures/ --optional   # an export → request bodies
+curl -s -X POST localhost:8000/v1/complaints/validate -H 'content-type: application/json' -d @fixtures/happy.json | jq
+uv run python scripts/smoke.py fixtures/happy.json           # a real run: spends money, takes minutes
+uv run pytest                                                # 414 tests, no network
 ```
 
 ---
 
-## The API
+## The request
 
-| Route | What it does |
+```json
+{
+  "records":   [ { "رقم الطلب": "228344", "تفاصيل الطلب": "…", "الحل": "…", "الخدمة": "أخرى",
+                   "شدة الطلب": "طلب روتينى", "الحالة": "تم الموافقة على الحل", "نوع المكالمة": "شكاوى",
+                   "تاريخ الإنشاء": "2025-04-21 10:22:23", "تاريخ إغلاق الطلب": "2025-04-25 08:10:35",
+                   "إغلاق الطلب خلال الوقت المحدد": "نعم", "قناه تقديم الخدمة": "تطبيق الهاتف" } ],
+  "settings":  { "sla_classes": [ { "key": "urgent", "name_ar": "عاجلة", "severity_values": ["طلب حرج"],
+                                    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
+                 "public_holidays": ["2025-12-02"] },
+  "reference_lists": { "taxonomy": "complaint_categories_v1", "guidebook": { "…": "…" } },
+  "history":   { "previous_period": { "label_ar": "عام 2024", "total_cases": 230, "on_time_pct": 88.1 } },
+  "entity":    { "name_ar": "…", "name_en": "…" },
+  "options":   { "include_english": true, "sections": ["customer_journey", "digital_gaps", "ai_use_cases"] }
+}
+```
+
+- **`records`** — one object per case, keyed by the universal columns U1–U25 or a
+  recognised export header (matched by folded spelling — R4). Records may carry **frozen
+  labels** (`label_category`, `label_contact_type`, …); the classifier never overwrites
+  them. Identity columns — and *resolved by*, which names staff — redact their own row's
+  text and are dropped (R3).
+- **`settings`** — X1–X16, every one with its default (see `docs/schema.md`).
+- **`reference_lists`** — the complaint categories (default: the preset
+  `complaint_categories_v1`, the reference tenant's six), and optionally the published
+  FAQ catalogue, vocabulary overrides, the service guidebook and the confirmed umbrellas.
+- **`history`** — the stored snapshot of an earlier run, for the comparison (R9).
+- **`entity`** — identity and branding.
+- **`options.sections`** — the optional sections to switch on; the core is always shown.
+
+**Required inputs** are the columns U1 `case_id`, U2 `description`, U3 `resolution_text`,
+U5 `crm_service` and U9 `opened_datetime` (BO v1.1 §3). A request missing one is refused
+before a job starts with `missing_required_columns`, naming each. Severity (U7) and
+status (U12) are required in substance: without them timeliness and the handling outcome
+read "not available" (`section_not_available`) and the run goes on.
+
+[`docs/api.md`](docs/api.md) is the route reference; [`docs/schema.md`](docs/schema.md)
+lists every column, setting, reference list, engine key and bundle field.
+
+---
+
+## What a run produces
+
+| Bundle field | Holds |
 |---|---|
-| `GET /health` | Liveness. No settings, no network. |
-| `GET /ready` | Whether the service can accept a run: config resolves and there is a job store. |
-| `POST /v1/complaints/validate` | Runs stage 1 alone. No model call, no cost. |
-| `POST /v1/complaints` | Accepts a run. `202` with a `job_id`. |
-| `GET /v1/jobs/{job_id}` | Polls it. `result` holds the bundle once it has succeeded. |
+| `metrics` | The engine output: `KPI`, `MONTHLY`, `CATEGORY`, `ACTUAL_TYPE`, `MISROUTED`, `SERVICE`, `CHANNEL`, `SEVERITY`, `CLOSED`, `OUTCOME`, `REJECTION`, `REJECTION_REASONS`, `DUPLICATES`, `TIMELINESS`, `SLA_BY_CLASS`, `SLA_BANDS`, `ACKNOWLEDGEMENT`, `SATISFACTION`, `DEPARTMENT`, `SLA_REGISTRY`, `CLASSIFICATION_QUALITY`, `EVENTS`, `COMPARISON`; the analysis: `JOURNEY_MAP`, `NOTIFICATION_OPPORTUNITIES`, `PREVENTABLE`, `VALIDATED_FAQS`, `GAP_TABLE`; with X8 `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_CATEGORY`, `CATEGORY_FOCUS`, `LATE_BY_BUNDLE`; `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` |
+| `narratives` | Per language: `ComplaintsReportNarratives` (the core) and `SectionNarratives` (the optional sections) |
+| `classification` | Categories used, thresholds, provenance split, mean confidence, `deep_review`, the umbrellas |
+| `report` | The report's sections as data, per language — what the Word documents are drawn from |
+| `charts` | Renderer-agnostic specs with stable keys and output ids (O8–O32) |
+| `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
+| `snapshot` | This run's comparable figures, for the next run's `history` |
+| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `section_omitted`, `english_export_unavailable`, … |
 
-[`docs/api.md`](docs/api.md) has the per-route reference, curl examples and every
-error and warning code. [`docs/schema.md`](docs/schema.md) covers every field,
-including what OpenAPI types only as `object`.
+The report: the cover (total complaints · digital share · formal rejection rate · on-time
+closure · top category) · the executive summary · **01** general statistics and the
+complaint classification map · **02–03** with X8 · the optional customer journey and
+digital gaps · **04** the digital-transformation plan · the optional AI use cases · **05**
+the improvement roadmap (horizon · recommendation · source · cases · impact · effort) ·
+the conclusion (findings, recommendations, the three axes, the KPI summary) · the
+appendices (the methodology generated from run data with the SLA registry used — R1 —
+qualitative observations, the friction points). Numbered sections are numbered among
+those shown.
 
-### Validate before you run
-
-The work route is asynchronous, so without the validate route the only way to discover
-a missing column is to start a job and poll until it fails. Validate first — it is
-free and it answers immediately.
-
-### `include_english=false` roughly halves a run
-
-The English report is a full translation of all nine sections and is the single
-largest block of tokens in a run. Turn it off unless an English document is wanted.
-
----
-
-## Configuration
-
-Everything comes from the environment or a `.env` file — never from a Streamlit
-secrets store. [`.env.example`](.env.example) lists every setting with its default;
-only `CORE42_API_KEY` is required.
-
-| Group | Prefix | Holds |
-|---|---|---|
-| `Settings` | `CORE42_` | Gateway: key, base URL, the reasoning and bulk model tiers, timeout |
-| `PricingSettings` | `CORE42_` | `INPUT_COST_PER_1M`, `OUTPUT_COST_PER_1M` — both optional |
-| `StorageSettings` | `NOVECOMP_STORAGE_` | Backend, directory, container, public base URL |
-| `JobSettings` | `NOVECOMP_JOB_` | Backend, directory, TTL, runtime ceiling, concurrency |
-| `ApiSettings` | `NOVECOMP_` | App API key, log level, max records |
-
-Settings are cached and the Core42 client is a module-level singleton, so **editing
-`.env` while the service runs changes nothing.** Restart the process.
-
-### Costs are null rather than zero when unpriced
-
-With `CORE42_INPUT_COST_PER_1M` / `CORE42_OUTPUT_COST_PER_1M` unset, a run reports its
-tokens, a `null` cost, and a `pricing_not_configured` warning. An unpriced run and a
-free one are different facts, and the service will not collapse them into a `0.0` that
-ends up in a finance report.
-
----
-
-## Deployment
-
-**[`docs/deployment.md`](docs/deployment.md) is the full guide**: what to create on
-Azure, every app setting, the timeout that has to be raised, how to check a
-deployment worked, and how to run on an on-prem server with no Azure at all.
-
-The short version: the same code runs either way, and three settings choose where
-things live.
-
-| Setting | On-prem (default) | Azure |
-|---|---|---|
-| `NOVECOMP_STORAGE_BACKEND` — report files | `local` (server disk) | `blob` (Blob Storage) |
-| `NOVECOMP_JOB_BACKEND` — job status | `local` (server memory) | `table` (Table Storage) |
-| `NOVECOMP_JOB_DISPATCH` — where a run executes | `inprocess` | `queue` (worker function) |
-
-On-prem needs no Azure account and installs no Azure package — the Azure SDKs come
-only with the `azure` extra, and the code imports them only when an Azure backend is
-chosen. It runs as one instance, and a restart loses runs in progress.
-
-On Azure, the HTTP function accepts a run, stores the request in Blob Storage, records
-the job in Table Storage and queues it; a queue-triggered function runs it. Any
-instance can answer a poll, and a run whose worker dies is retried **from the start**
-— the stages are not checkpointed, and resuming one process's stage 4 in another's
-stage 5 would produce a report whose figures came from two different runs.
-
-Two things are easy to get wrong, and both are explained in the guide: `host.json`'s
-`functionTimeout` must stay above `NOVECOMP_JOB_MAX_RUNTIME_SEC`, and on Azure
-**every** route needs the `x-functions-key` header — `/health` included.
-
-`function_app.py` and `host.json` are the entire Azure layer. `host.json` sets
-`routePrefix: ""`, which is mandatory: the default prefixes every route with `/api`,
-which FastAPI knows nothing about, so every request would 404.
+The companion workbook keeps the layout the client accepted (C-9): a summary, every
+case, one sheet per category, then the mis-routed contacts, the unclassified and the
+deep-reviewed cases.
 
 ---
 
 ## Layout
 
 ```
-noveintel-complaints/
-├── function_app.py           AZURE ONLY — the ASGI adapter, ~5 lines
-├── host.json                 AZURE ONLY — routePrefix "", timeout, logging
-├── .funcignore               what must never reach wwwroot
-├── requirements.txt          GENERATED by `uv export`; Azure installs from it
-├── docs/                     api.md, schema.md, deployment.md
-├── scripts/                  make_fixtures.py, smoke.py — excluded from deployment
-├── tests/                    contract, API, storage, jobs, period, runs
-└── noveintel_complaints/
-    ├── config.py             five pydantic-settings groups
-    ├── pipeline.py           the entry points: validate_records, generate_report
-    ├── exceptions.py         StageFailure, UpstreamFailure — where the core can see them
-    ├── api/                  app, routes, deps, errors + models/ (the contract)
-    ├── engine/               the deterministic part: period resolution
-    ├── jobs/                 the async job layer: store, runner
-    ├── storage/              DocumentStore protocol, local store, key layout
-    ├── core42/               VENDORED — the shared Core42 gateway integration
-    ├── reporting/            VENDORED — sword_word_builder
-    ├── resources/            VENDORED — the service guidebook the gap analysis reads
-    └── stages/               VENDORED — the six pipeline stages, unchanged
+noveintel_complaints/
+├── pipeline.py            entry points: validate_records, generate_report; the run's stages
+├── sections.py            the section registry: core and optional sections, what each needs and prints
+├── models/                the contract: columns, records, settings (the SLA registry), reference
+│                          lists (the categories), narratives, bundle
+├── api/                   app, routes, deps, errors — the HTTP layer
+├── engine/                LAYER 1 — parse, handling (D9–D12, the working calendar), compute,
+│                          taxonomy (categories), wording, localize, redact
+├── classification/        LAYER 2 — rules (the decision tree), model (batched tool calls),
+│                          rootcause (R1–R7), umbrellas, classify (routing)
+├── analysis/              groups (topic groups by embeddings), analyse (journey, notifications,
+│                          gaps), faqs (the six priority questions)
+├── narratives/            LAYER 3 — prompts, rules, context, writer, translate
+├── report/                assemble, labels, word, workbook; _docx/ — the Word builder
+├── resources/             complaint_categories_v1.json — the default categories
+├── core42/                the Core42 gateway integration
+├── jobs/  storage/        the async job layer and document stores
+fixtures/                  the guidebook; request bodies made locally (git-ignored)
+scripts/                   make_fixtures, make_reference_fixtures, smoke
+tests/                     414 tests; tests/fakes.py answers every model call locally;
+                           tests/fixtures/ the two reference periods with frozen categories
 ```
 
-### Why there is no `engine/` + `narratives/` split
+---
 
-The porting guide's rule 3 asks for a deterministic layer that computes every figure
-and a narrative layer that writes prose around them. Module 01 is built that way. This
-module is not, and forcing it would have been a rewrite rather than a port: its stages
-**interleave** deterministic work with model calls by design — stage 2 classifies by
-rule, stage 3 hands the remainder to the model, stages 4 and 5 reason over both.
+## How the delta was applied
 
-So the rule is honoured in substance rather than in shape. `engine/` holds the part
-that genuinely is pure and is shared with module 01 — resolving the reporting period —
-and everything else the stages compute is surfaced as the bundle's **`metrics`**, which
-is the ground truth a reader checks the prose against. `docs/schema.md` says which
-figures are computed and which are written.
+**Classification.** The four-level decision tree (dissatisfaction, a failure, a formal
+report or objection → complaint; an action asked for → service request; a question →
+inquiry; praise → compliment; an idea with no problem → suggestion; a fault reported
+without a grievance → incident) is the rule chain's and the prompt's, with the reference
+contact-type criteria as the indicator lexicon. The model answers in the short schema
+(batch-local ids, category codes `C1`…, a five-word reason). Provenance, the deep review,
+duplicates and near-duplicates work as in Inquiries.
 
-### Where the bundle departs from the guide's §6.6 skeleton
+**The rules D9–D12** (`engine/handling.py`) run after classification, because D11 reads
+the category: the category's implied reason first (a duplicate or out-of-jurisdiction
+category), then the resolution keywords (X13), else "other" — no model (C-15). Working
+days start the day after the opening, skip the tenant's weekend and holidays, and end at
+the close of the n-th working day.
 
-Three fields differ from the shape the porting guide gives every module's bundle, and
-all three follow from the departures above rather than from preference:
+**Journey and notifications.** A category is too coarse to hold one friction, and the
+recorded service is «أخرى» for 43% of the reference cases, so inside each category the
+complaints are grouped by embedding similarity of their text (`topic_similarity`); the
+model assigns whole groups to at most six frictions (a design constant) and to
+notification opportunities, and each case carries the item's id. The preventable count
+is the number of distinct cases with a notification id.
 
-- **`report` in place of `narratives`.** With no narrative layer there is no
-  `XNarratives` schema to type. The model's prose is written inside the report the
-  stages assemble, so that report — keyed by language, as `narratives` would be — is
-  what is returned. `metrics` stays the ground truth to check it against.
-- **`documents` is `RunDocuments`, not `dict[Language, DocumentRef]`.** A run files a
-  per-case workbook and the report's JSON as well as the Word reports. The Word
-  reports keep the guide's shape, as `documents.report`; the other two sit beside it.
-- **`RunUsage.by_stage`.** Added, with an empty default, so a consumer written for
-  module 01's `RunUsage` reads this one unchanged. A run makes dozens of calls across
-  six stages, and the per-stage figures say which prompt to cut.
+**FAQs.** Embedding groups of the complaints' texts, the six largest phrased as
+questions by the model, merged when two groups ask the same; with a catalogue each is
+judged published / not published. No tool schema asks for an answer.
 
-### What was changed in the vendored stages
+**Narratives.** The Inquiries writer and checklist, with the complaints field set and two
+added hard rules: no rejection or SLA figure except from the engine's outcome, rejection
+and SLA outputs; mis-routed contacts by count and redacted id only.
 
-At the time of the port the analysis was untouched apart from these changes (the parity
-test that enforced the list was retired with the Streamlit application):
+---
 
-| File | Change |
-|---|---|
-| `llm.py` | Relative import in place of a `sys.path` insertion |
-| `orchestrator.py` | Vendored guidebook path; `include_english` |
-| `stage5_gap.py` | Vendored guidebook path |
-| `stage6_artifacts.py` | Branding injection; the `include_english` gate |
-| `stage6_json_report.py` | A stable `key` on each chart |
-| `state.py` | The `branding` field |
-| `translate_report_en.py` | Re-key translated table rows to the English column names (they came out empty); English title |
-| `build_report_{ar,en}.py` | Vendored Word builder; per-run logo |
+## Reproducing the reference periods
+
+`tests/test_engine.py` reproduces the BO's §9 figures on the frozen label set (the
+delivered workbooks' categories) exactly: totals, closed/open, digital share, channels,
+categories, departments, the formal rejection rate (37.3% / 0%), the rejection reasons,
+the duplicate indicator (92 · 36 / 6 · 5) and the raw severity. The v1.1 rules give:
+
+| | 2025 | Q1 2026 |
+|---|---|---|
+| O27 — approved · rejected · completed · open | 133 · 85 · 16 · 7 (= 241) | 151 · 0 · 16 · 7 (= 174) |
+| O4 — on time from the timestamps, over closed | 89.3% (209 / 234) | 94.0% (157 / 167) |
+| The CRM's flag, over the same closed cases | 98.7% | 100% |
+| O32 — urgent · normal · complex compliance | 0% · 96.3% · 100% | 0% · 96.3% · — |
+
+The 85 rejected in O27 against 90 in O28 are the five rejected complaints still open.
+
+The model-dependent figures come from a real run. Measured against Core42 on
+2026-11-16 (`gpt-5.1`):
+
+| | 2025 | Q1 2026 | Delivered (2025) |
+|---|---|---|---|
+| Category agreement with the delivered workbook (in-scope cases) | 89.7% | 87.0% | — |
+| Largest category share gap | 3.7 points | 4.5 points | — |
+| Frictions | 6 — 26 · 13 · 11 · 8 · 8 · 5 | — | 6 — 46 · 45 · 12 · 8 · 5 · 4 |
+| Priority FAQs | 6 — 16 · 15 · 7 · 6 · 5 · 5 | — | 6 — 7 · 6 · 6 · 6 · 5 · 5 |
+| Preventable cases (O31) | 46 (19.1%) | — | 71 (29.5%) |
+| Initiatives · AI use cases | 6 · 4 | — | 6 · 4 |
+
+The proposed tolerance for a fresh classification run is **±5 percentage points of
+share per category**; both periods are inside it. The 6 / 6 / 6 counts are design
+constants. Frictions and the preventable count are model judgements over topic groups
+and vary run to run (an earlier configuration, which pooled the small topics, put 81% of
+the cases behind notifications).
+
+`scripts/make_reference_fixtures.py <3-References>` rebuilds the fixtures: structured
+columns and the delivered category only — no free text.
 
 ---
 
 ## Known limitations
 
-**Chart severity colours are not brandable, deliberately.** `entity.brand` now
-drives the document's chrome — headings, banners, table headers, the cover, the table
-of contents — and the accent slot in every chart. What it does *not* touch is the red
-in the severity palette: red means critical, the same way the platform-locked status
-colours do, and repainting it in a tenant's brand would destroy meaning rather than
-apply an identity. The neutral greys beside it are left alone for the same reason.
-
-**A run sent with no `brand` renders exactly as it always has.** `BrandColors` defaults
-to the NoveAI platform palette because it is a shared contract model and must carry no
-organisation's colours — but those defaults are not what an unbranded report uses. The
-request only carries `brand` when the caller actually set it (`model_fields_set`), and
-the builder falls back to its own design palette when it is absent. Without that
-distinction, every existing report would silently repaint navy.
-
-**No test makes a full run against the gateway.** That would cost a live run on every
-CI build. Use `scripts/smoke.py` for that, deliberately.
+- **No public-holiday list yet.** The default calendar is the UAE working week; the
+  methodology notes when no holiday list was supplied. The BO is adding the reference
+  tenant's 2025–2026 list.
+- **The hand-over to Domain 03 is not built**: mis-routed contacts are counted and listed.
+- **Satisfaction and acknowledgement** read "not measured" until a tenant sends the survey
+  figure (X15) or an accepted date-time (U19).
+- **Escalation is not tracked**: the export has no escalation column (C-11); overdue
+  counts are reported instead.
+- **The English report needs English category names** (Domain 01 ruling).
 
 ---
 
-## Testing
+## Deployment
 
-```bash
-uv run pytest              # 250 tests, no gateway and no network needed
-```
-
-The engine, the contract, the error envelope, storage and the job layer are all real.
-Only the *run* is stubbed — a genuine one is minutes of model calls, and none of the
-promises under test depend on what the model says.
+[`docs/deployment.md`](docs/deployment.md) is the guide. Three settings choose where
+things live — `NOVECOMP_STORAGE_BACKEND` (`local` | `blob`), `NOVECOMP_JOB_BACKEND`
+(`local` | `table`), `NOVECOMP_JOB_DISPATCH` (`inprocess` | `queue`). On-prem installs no
+Azure package. `host.json`'s `functionTimeout` must stay above
+`NOVECOMP_JOB_MAX_RUNTIME_SEC`.

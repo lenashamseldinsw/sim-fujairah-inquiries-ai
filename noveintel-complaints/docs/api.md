@@ -1,12 +1,13 @@
-# API reference — Customer Complaints Analytics
+# API reference — Complaints Analytics
 
 Base URL is the service root. On Azure Functions that is the site root, **not**
 `/api` — `host.json` sets `routePrefix: ""` precisely so the paths here are the paths
 everywhere.
 
-All request and response bodies are JSON. All field names are `snake_case`. Record
-fields additionally accept the normalised Arabic column name, and a payload may mix
-the two.
+All request and response bodies are JSON. All field names are `snake_case`. A record's
+keys are the universal column names (`case_id`, `description`, …); a recognised export
+header (`Case Number`, «رقم الطلب») or a legacy field name (`case_number`) is renamed on
+the way in, matched by folded spelling. [`schema.md`](schema.md) lists every column.
 
 ---
 
@@ -78,11 +79,9 @@ built. The process stays up — a 503 that names the problem beats a crash loop.
 
 ## `POST /v1/complaints/validate`
 
-Runs stage 1 alone: column normalisation, the required-column check, and resolving
-the period. **No model call, no cost, milliseconds.**
-
-This route exists because the work route is asynchronous. Without it, the only way to
-find a missing column is to start a job and poll until it fails.
+Parses the payload alone — header recognition, artefact rows, duplicates, the
+complaints scope, redaction — checks every required column and resolves the period.
+**No model call, no cost, milliseconds.**
 
 ```bash
 curl -s -X POST localhost:8000/v1/complaints/validate \
@@ -90,35 +89,40 @@ curl -s -X POST localhost:8000/v1/complaints/validate \
 ```
 ```json
 {
-  "total_cases": 25,
-  "columns": ["رقم_الطلب", "تفاصيل_الطلب", "..."],
-  "schema": { "...": "stage 1's own validation result" },
-  "period": {
-    "granularity": "quarterly", "index": 1, "year": 2025,
-    "start": "2025-01-05", "end": "2025-03-28",
-    "label_ar": "الربع الأول 2025", "label_en": "Q1 2025"
+  "total_cases": 241,
+  "period": { "granularity": "annual", "index": 1, "year": 2025, "start": "2025-01-01",
+              "end": "2025-12-30", "label_ar": "عام 2025", "label_en": "FY 2025" },
+  "parse_log": {
+    "records_received": 241, "artefact_rows_dropped": 0, "duplicates_removed": 0,
+    "scope_excluded": {}, "in_scope_total": 241,
+    "columns_mapped": ["case_id", "description", "resolution_text", "case_type", "crm_service", "..."],
+    "columns_unmapped": [], "columns_present_but_empty": [],
+    "label_columns_supplied": [], "system_columns_dropped": [],
+    "sensitive_columns_excluded": ["resolved_by"], "scope": "complaints"
   },
-  "period_error": null
+  "taxonomy": "complaint_categories_v1",
+  "root_cause_extraction": false
 }
 ```
 
-A `200` means the run will be **accepted**. It is not a promise that it will succeed:
-stages 3–6 depend on the gateway, and no validation anticipates that.
+A `200` means the run will be **accepted**: every required input arrived and the period
+resolves. It is not a promise the run succeeds — classification and the narrative
+depend on the gateway.
 
-`period` is `null` with `period_error` set when no record carried a readable date. The
-run is still accepted; the report simply carries a weaker period label.
+Refusals are the ones a run would hit: `422 missing_required_columns` naming every
+missing input, and `400 unprocessable_records` when no `opened_datetime` is readable.
 
 ---
 
 ## `POST /v1/complaints`
 
-Accepts a run. Returns `202` immediately — **not a report**.
+Accepts a run. Returns `202` immediately — **not a report**. Required inputs and the
+period are checked first, so a request that cannot run is refused here rather than
+failing as a job minutes later.
 
 ```bash
 curl -s -X POST localhost:8000/v1/complaints \
-     -H 'content-type: application/json' \
-     -H 'X-API-Key: ...' \
-     -d @fixtures/happy.json
+     -H 'content-type: application/json' -H 'X-API-Key: ...' -d @fixtures/happy.json
 ```
 
 ### Request
@@ -127,63 +131,121 @@ curl -s -X POST localhost:8000/v1/complaints \
 {
   "records": [
     {
-      "case_number": "1001",
-      "case_details": "استفسار عن تجديد الرخصة",
-      "resolution": "تمت المعالجة والاعتذار للمتعامل",
-      "service": "تجديد رخصة القيادة",
-      "date_opened": "2025-01-15",
-      "service_channel": "هاتف"
+      "رقم الطلب": "228344",
+      "تاريخ الإنشاء": "2025-04-21 10:22:23",
+      "تاريخ إغلاق الطلب": "2025-04-25 08:10:35",
+      "نوع المكالمة": "شكاوى",
+      "تفاصيل الطلب": "…",
+      "الحل": "…",
+      "الخدمة": "أخرى",
+      "الخدمة الرئيسيه": "خدمات التطبيق الذكي",
+      "شدة الطلب": "طلب حرج",
+      "الحالة": "تم الموافقة على الحل",
+      "إغلاق الطلب خلال الوقت المحدد": "نعم",
+      "قناه تقديم الخدمة": "تطبيق الهاتف",
+      "الإداره العامة": "الإدارة العامة للعمليات"
     }
   ],
-  "options": {
-    "language": "ar",
-    "include_english": true,
-    "granularity": null
+  "settings": {
+    "source_system": "CRM",
+    "sla_classes": [
+      { "key": "urgent",  "name_ar": "عاجلة",  "name_en": "Urgent",  "severity_values": ["طلب حرج"],    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 },
+      { "key": "normal",  "name_ar": "عادية",  "name_en": "Normal",  "severity_values": ["طلب روتيني"], "target": 5,  "unit": "working_days",   "kpi_target_pct": 100 },
+      { "key": "complex", "name_ar": "معقدة",  "name_en": "Complex", "severity_values": ["طلب معقد"],   "target": 15, "unit": "working_days",   "kpi_target_pct": 100 }
+    ],
+    "working_calendar": "Mon–Fri 07:30–15:30",
+    "public_holidays": ["2025-12-02", "2025-12-03"],
+    "status_vocabulary": { "approved": ["تم الموافقة على الحل"], "rejected": ["طلب مرفوض"], "completed": ["طلب منجز"] },
+    "duplicate_keywords": ["مكرر"],
+    "root_cause_extraction": false
   },
+  "reference_lists": {
+    "taxonomy": "complaint_categories_v1",
+    "faq_catalogue": [{ "question_ar": "كيف أتابع بلاغاً قدمته سابقاً؟" }],
+    "guidebook": { "title": "دليل الخدمات", "pages": 160, "year": "2025", "entries": [{ "title": "…", "text": "…" }] }
+  },
+  "history": {
+    "previous_period": { "label_ar": "عام 2024", "label_en": "FY 2024", "total_cases": 230,
+                         "on_time_pct": 88.1, "digital_share_pct": 93.5, "formal_rejection_rate": 31.0 }
+  },
+  "options": { "language": "ar", "include_english": true, "granularity": null,
+               "sections": ["customer_journey", "digital_gaps", "ai_use_cases"] },
   "entity": {
-    "name_ar": "شرطة الفجيرة",
-    "name_en": "Fujairah Police",
-    "name_short": "Fujairah Police",
+    "name_ar": "…", "name_en": "…",
     "logo_base64": "data:image/png;base64,...",
     "brand": { "primary": "#201853", "secondary": "#7E2362" },
-    "center_name_ar": "مركز الاتصال",
-    "center_name_en": "Contact Centre"
+    "closing_statement": "رؤية الجهة …"
   }
 }
 ```
 
-**Required record fields:** `case_number`, `case_details`, `resolution`, `service`. Everything else is optional — a missing
-closure date means the case is open, a missing department means the workload map has
-one fewer dimension, and neither is a reason to refuse the run.
+Every setting and the categories have their documented default, so the smallest valid
+body is `records` and `entity`.
 
-**Required means the column, not the value.** Every record must carry these keys, but `case_details`, `resolution`, `service` may be `null` for a blank cell — the pipeline keeps such rows and routes them down its fallback path, and refusing them would sink a whole export over one blank resolution. `case_number` is the exception: it must have a value, or the case cannot be traced back to its row in the workbook. Send `null` for a blank cell rather than leaving the key out; a missing key means the column is missing.
+**Required inputs** — the columns `case_id` (U1), `description` (U2), `resolution_text`
+(U3), `crm_service` (U5), `opened_datetime` (U9) (BO v1.1 §3). A column is present when
+any record carries it. A blank cell in a present column is not a refusal: a blank
+`case_id` marks an export artefact row (dropped and counted in the parse log); a blank
+description or resolution degrades that case to «لم يُزوَّد».
 
-**`entity` is required and has no defaults.** A report must never carry another
-tenant's name, logo or colours.
+**Required in substance** — `severity` (U7) and `status` (U12). Without severity (or the
+closure date) the SLA subsection reads "not available"; without status the handling
+outcome and the formal rejection rate do. The run goes on, with a
+`section_not_available` warning.
 
-**Send the logo as `logo_base64`.** `logo_path` is read from the *server's*
-filesystem, which is almost never what a caller means over HTTP. It fails soft: the
-cover renders without a logo.
+**Optional inputs are graceful.** Without the guidebook the gap table is omitted with a
+data note; without the satisfaction figure (X15) or an accepted date-time (U19) those
+lines read "not measured"; each missing field becomes a fixed-wording recommendation in
+the report, never a zero. Without a public-holiday list working days are counted on the
+working week alone, and the methodology says so.
 
-**`options.include_english=false` roughly halves the run.** The English report is a
-full translation of all nine sections and is the largest block of tokens in a run.
+**`entity` is required and has no tenant defaults.** Without `brand` the report uses the
+documented NoveAI palette. Send the logo as `logo_base64`.
+
+**`include_english=false`** skips the English translation and document. The narrative
+is written once, in Arabic, in three groups side by side; each group's English
+translation starts the moment that group is final. It needs English names for the
+categories (the preset has them).
+
+**`sections`** switches on the optional sections (Module 06) by name: the key or its
+printed title in Arabic or English — case, spacing, hyphens and Arabic diacritics do not
+matter. The core is always produced (BO ruling C-12); naming a core section is accepted
+and changes nothing.
+
+| Key | Title | |
+|---|---|---|
+| `executive_summary` | الملخص التنفيذي · Executive summary | core |
+| `statistics` | الإحصاءات العامة وخريطة تصنيف الشكاوى · General statistics and complaint classification map | core |
+| `category_focus` | تركيز فئات الشكاوى ذات الأولوية · Priority category focus | core, X8 |
+| `root_causes` | الأسباب الجذرية وارتباطها بفئات الشكاوى · Root causes and their link to complaint categories | core, X8 |
+| `customer_journey` | التحديات في رحلة المتعامل · Challenges in the customer journey | **optional** |
+| `digital_gaps` | تحليل الفجوات الرقمية · Digital gap analysis | **optional** |
+| `digital_transformation` | خطة التحويل الرقمي · Digital transformation plan | core |
+| `ai_use_cases` | حالات الاستخدام المدعومة بالذكاء الاصطناعي · AI-powered use cases | **optional** |
+| `improvement_roadmap` | خارطة الطريق التحسينية المقترحة · Proposed improvement roadmap | core |
+| `conclusion` | الخلاصة — من البيانات إلى القرار · Conclusion — from data to decision | core |
+| `appendices` | الملاحق · Appendices | core |
+
+The report keeps its own order and numbers the numbered sections among those shown.
+`category_focus` and `root_causes` need `settings.root_cause_extraction`; asked for
+without it they are left out with a `section_omitted` warning. An unknown name is a `422`.
+
+A section that is off costs nothing in the narrative: its fields are left out of the
+writing and translation tools, the data only it reads is left out of the prompt. The
+qualitative analysis always runs, because the core needs it: the journey analysis (the
+frictions, the notification opportunities and so the preventable count) for Section 04,
+the roadmap, the conclusion and the appendices; FAQ detection for Section 04 and the
+roadmap; the guidebook gaps only when `digital_gaps` is on.
 
 ### Response — `202`
 
 ```json
-{
-  "job_id": "a35ca2b3339a",
-  "status": "queued",
-  "poll_url": "/v1/jobs/a35ca2b3339a",
-  "created_at": "2026-09-28T13:20:28.889833Z",
-  "estimated_seconds": 190
-}
+{ "job_id": "a35ca2b3339a", "status": "queued", "poll_url": "/v1/jobs/a35ca2b3339a",
+  "created_at": "2026-11-16T13:20:28.889833Z", "estimated_seconds": 240 }
 ```
 
-`job_id` is also the run id: it appears in every log line the run produces and in
-every stored artefact's key. Quote it when reporting a problem.
-
-`estimated_seconds` is for pacing a poll loop, not a promise.
+`job_id` is also the run id: it is in every log line and every stored artefact's key.
+`estimated_seconds` paces a poll loop; root-cause extraction roughly doubles it.
 
 ---
 
@@ -201,24 +263,26 @@ While running:
   "created_at": "2026-09-28T13:20:28Z",
   "started_at": "2026-09-28T13:20:28Z",
   "finished_at": null,
-  "stage": "stage3",
-  "progress": 0.4,
-  "message": "Stage 3: AI Classification",
+  "stage": "stage2",
+  "progress": 0.31,
+  "message": "Stage 2: Model classification 18/40",
   "result": null,
   "error": null
 }
 ```
 
-Once succeeded, `result` holds the full bundle — see [`schema.md`](schema.md).
+While running, `stage` is the step number the progress message names — six steps:
+parse, classify, analyse, compute, narrate, build the documents. Once succeeded,
+`result` holds the full bundle — see [`schema.md`](schema.md).
 
 On failure:
 ```json
 {
   "status": "failed",
   "error": {
-    "code": "stage_failed",
-    "message": "Stage 5 gap analysis produced no gaps after 3 LLM attempts…",
-    "stage": "stage5"
+    "code": "upstream_error",
+    "message": "The model gateway failed during classification, so the run could not finish. …",
+    "stage": "classification"
   },
   "result": null
 }
@@ -240,8 +304,9 @@ Every code a failed job can carry:
 
 | `code` | Meaning |
 |---|---|
-| `unprocessable_records` | The pipeline refused the data. The message says why; fix the export |
-| `stage_failed` | A stage could not complete. `stage` names it |
+| `unprocessable_records` | The pipeline refused the data — no case left after the scope, say. The message says why |
+| `missing_required_columns` | A required input was missing. Normally refused at the route instead |
+| `stage_failed` | A step could not complete. `stage` names it: `parsing`, `classification`, `analysis`, `computing`, `narratives` or `documents` |
 | `upstream_error` | The model gateway failed during the run — an outage, rate limiting, a refused call. `stage` names where. Usually worth retrying later |
 | `internal_error` | Unhandled. The message names the exception type only |
 | `runtime_exceeded` | The run passed `NOVECOMP_JOB_MAX_RUNTIME_SEC` and was abandoned. Applies on both the in-process and the queue path |
@@ -254,8 +319,8 @@ Every code a failed job can carry:
 exception, the message says so and gives the run id; the exception itself is in the
 service log under that id. Exception text can carry a fragment of a record or of a
 model reply, and anyone who can poll the job can read the message. Messages the
-pipeline writes itself — stage 1's column checks, "Could not find guidebook JSON" —
-come through as they are.
+pipeline writes itself — "no case remained after the case-type scope" — come through
+as they are.
 
 ---
 
@@ -271,10 +336,10 @@ Branch on `code`, never on `message`.
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 400 | `unprocessable_records` | Validated, but cannot be analysed — no resolvable period, say |
+| 400 | `unprocessable_records` | Validated, but cannot be analysed — no readable opening date, say |
 | 401 | `unauthorized` | Missing or wrong `X-API-Key` |
 | 404 | `job_not_found` | No such job, or it has expired |
-| 422 | `missing_required_columns` | Records omit a required key. `detail` names the columns and the offending record indices |
+| 422 | `missing_required_columns` | A required column (U1, U2, U3, U5, U9) did not arrive. `detail.fields` names each |
 | 422 | `too_many_records` | The export exceeds `NOVECOMP_MAX_RECORDS` |
 | 422 | `invalid_request` | The body failed schema validation |
 | 404, 405 | `http_error` | No such route, or the wrong method for it. `message` is the framework's own — `Not Found`, `Method Not Allowed` |
@@ -286,25 +351,25 @@ happens inside a run and is reported on the job, as `upstream_error`.
 
 ### `missing_required_columns`
 
-A required column absent from every row is the commonest way a real export is wrong,
-and pydantic reports it per record. A hundred thousand rows with no resolution column
-would otherwise produce a hundred thousand identical errors. They are folded into one:
+Every missing required column, in one answer:
 
 ```json
 {
   "error": {
     "code": "missing_required_columns",
-    "message": "5 record(s) are missing the required column resolution. …",
+    "message": "The following input field(s) were missing or unmapped: case_id (U1 · رقم الطلب / Case ID), crm_service (U5 · الخدمة / Recorded service).",
     "detail": {
-      "columns": ["resolution"],
-      "records": [0, 1, 2, 3, 4],
-      "records_total": 5
+      "fields": [
+        { "field": "case_id", "id": "U1", "label": "رقم الطلب / Case ID" },
+        { "field": "crm_service", "id": "U5", "label": "الخدمة / Recorded service" }
+      ]
     }
   }
 }
 ```
 
-At most 20 indices are named; `records_total` is the true count.
+"Unmapped" covers a column the platform did not map onto its universal name and that
+no recognised header spelling matched.
 
 ### Records are never echoed
 
@@ -323,10 +388,15 @@ something that went wrong without costing the run.
 | `code` | Meaning |
 |---|---|
 | `document_storage_failed` | An artefact was built but could not be stored, and is absent from `documents`. The analysis is unaffected |
-| `english_export_unavailable` | The English translation did not complete. Arabic is unaffected. Not emitted when `include_english` was `false` — it was not wanted, so it is not missing |
+| `english_export_unavailable` | No English report: the categories have no English names (Domain 01 ruling — `detail` lists them), or the English translation failed. Not emitted when `include_english` was `false` |
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
-| `human_review_required` | Some cases could not be classified with confidence. They are counted; their category is the model's best guess, and they are flagged in the workbook |
-| `partial_analysis` | A stage produced less than usual — an empty friction map, say — so the affected report sections are thinner. Expected on a small or very uniform export |
+| `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
+| `umbrellas_pending_confirmation` | Umbrellas were proposed this run. The Domain Admin confirms, renames, merges or splits them; send the confirmed set back as `reference_lists.umbrellas` |
+| `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output. `detail.figures` lists them — check before publishing |
+| `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them |
+| `section_omitted` | An optional input was absent (the guidebook), or a root-cause section was asked for without X8, so it was left out with a data note |
+| `section_not_available` | Severity (U7) / the closure date, or status (U12), is missing: timeliness, or the handling outcome and the rejection rate, read "not available". `detail` names the outputs and inputs |
+| `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |
 
 **Check `warnings` before assuming every artefact is present.**
 

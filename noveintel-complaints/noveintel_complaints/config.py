@@ -1,5 +1,5 @@
 """
-Runtime configuration for the Customer Complaints Analytics service.
+Runtime configuration for the Complaints Analytics service.
 
 Five settings groups, deliberately separate, each with its own prefix and its own
 cached getter.
@@ -39,7 +39,7 @@ secrets file: this package is standalone by design.
 
 **There is no HTTP budget here**, and its absence is the one real departure from
 module 01's config. That service runs synchronously and needs a wall-clock budget
-under Azure's 230-second response ceiling. A complaints run is minutes of sequential
+under Azure's 230-second response ceiling. a complaints run is minutes of sequential
 model calls, so the work route hands back a job id instead and no request is ever
 held open — the ceiling stops being something to budget against. ``JobSettings.
 max_runtime_sec`` bounds the *run* rather than the response.

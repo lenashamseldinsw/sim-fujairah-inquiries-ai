@@ -1,173 +1,154 @@
 """
-The entry points: records in, a bundle out.
+The entry points: a request in, a bundle out.
 
-Two of them, and the difference matters to a caller deciding what to spend.
+``validate_records`` parses only — no model call, no cost — and answers "will this be
+accepted, and what will the run see?" before a caller commits to minutes of work.
 
-``validate_records`` runs stage 1 alone. No model call, no cost, a fraction of a
-second — it answers "will this export be accepted?" before a caller commits to a run
-that takes minutes. An async API needs this: without it the only way to discover a
-missing column is to start a job and poll until it fails.
+``generate_report`` runs the three layers (Prerequisites §0):
 
-``generate_report`` runs all six stages and is the real work.
+    parse ─► classify (rules → model → review; X8: root causes → umbrellas)
+          ─► the rules D9–D12 (SLA class and timeliness, handling outcome, rejection
+             reason, duplicate indicator — on the tenant's registry and vocabulary)
+          ─► analyse (frictions, notifications, guidebook gaps) + detect FAQs, beside
+             each other (as labels on the cases)
+          ─► compute (every number, on frozen labels); the preventable cases (O31) are
+             summed from the notification labels once the analysis is in
+          ─► narrate (AR, prose only, checked against the numbers; EN translated)
+          ─► assemble the shown sections ─► Word ×2, report JSON ×2, workbook, per-case labels
 
-Both are thin. The analysis itself is the vendored pipeline in ``stages/``, unchanged
-from the application this was ported from, and that is deliberate: the stages are the
-thing under parity test, and rewriting them to fit a new shape would have thrown the
-parity away. What lives here is what the port added — a run id, per-stage logging,
-the tenant identity pack, usage accounting, and storing the artefacts softly.
+What lives here besides the wiring: the run id, per-step logging, the tenant identity
+pack, usage accounting, failure classification, and storing artefacts softly.
 """
 from __future__ import annotations
 
 import asyncio
-import base64
 import binascii
-import functools
 import json
 import logging
 import re
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from .api.models import (
+from .models import (
     DOCX_CONTENT_TYPE,
     JSON_CONTENT_TYPE,
     XLSX_CONTENT_TYPE,
     BundleWarning,
+    ChartKey,
     ChartSeries,
     ChartSpec,
+    ClassificationSummary,
+    DeepReview,
     EntityInfo,
+    GenerateComplaintsReportRequest,
+    ComplaintsBundle,
     Language,
     Period,
+    ReportNarratives,
     RunDocuments,
     RunUsage,
     StageUsage,
-    ComplaintsBundle,
-    GenerateComplaintsReportRequest,
-    records_to_frame,
+    UmbrellaProposal,
+    missing_required_fields,
 )
-from .exceptions import StageFailure, UpstreamFailure
+from .models.enums import ReportSection
+from . import sections
 from .config import get_pricing_settings
-from .engine import period_from_datetimes
+from .engine.period import period_from_datetimes
+from .exceptions import MissingInputs, RunAbandoned, StageFailure, UpstreamFailure
 from .storage import DocumentStore, StorageError, build_key
 
-__all__ = ["generate_report", "new_run_id", "validate_records"]
+__all__ = ["generate_report", "new_run_id", "validate_records", "check_inputs", "resolve_period"]
 
 logger = logging.getLogger(__name__)
 
-# The artefacts a run files, and what each is stored as.
-_ARTEFACT_TYPES = {
-    ".docx": DOCX_CONTENT_TYPE,
-    ".xlsx": XLSX_CONTENT_TYPE,
-    ".json": JSON_CONTENT_TYPE,
-}
+_ARTEFACT_TYPES = {".docx": DOCX_CONTENT_TYPE, ".xlsx": XLSX_CONTENT_TYPE, ".json": JSON_CONTENT_TYPE}
+_REVIEW_IDS_INLINE = 500
 
 
 def new_run_id() -> str:
-    """A fresh id for one run.
-
-    Twelve hex characters: short enough to paste into a support ticket, wide enough
-    that two runs starting in the same second do not collide. It is the job id, the
-    log correlation id and part of every stored artefact's key, so one string ties a
-    response, a log trail and a file on disk together.
-    """
+    """Twelve hex characters: the job id, the log correlation id and part of every key."""
     return uuid.uuid4().hex[:12]
 
 
 @contextmanager
 def _step(run_id: str, description: str) -> Iterator[None]:
-    """Log one step's start, end and duration, and tell cancellation from failure.
-
-    Cancellation is separated out because it is not a fault: a job cancelled on
-    shutdown would otherwise log a stack trace per stage and read like six errors.
-    """
     logger.info("[%s] %s…", run_id, description)
     started = time.monotonic()
     try:
         yield
     except asyncio.CancelledError:
-        logger.info(
-            "[%s] %s cancelled after %.1fs.", run_id, description,
-            time.monotonic() - started,
-        )
+        logger.info("[%s] %s cancelled after %.1fs.", run_id, description, time.monotonic() - started)
         raise
     except Exception as exc:
-        logger.error(
-            "[%s] %s failed after %.1fs: %s",
-            run_id, description, time.monotonic() - started, exc,
-        )
+        logger.error("[%s] %s failed after %.1fs: %s", run_id, description, time.monotonic() - started, exc)
         raise
     else:
-        logger.info(
-            "[%s] %s done in %.1fs.", run_id, description,
-            time.monotonic() - started,
-        )
+        logger.info("[%s] %s done in %.1fs.", run_id, description, time.monotonic() - started)
+
+
+# ── Inputs ────────────────────────────────────────────────────────────────────
+
+
+def check_inputs(request: GenerateComplaintsReportRequest) -> None:
+    """Refuse a request missing a required column, setting or the taxonomy."""
+    missing = missing_required_fields(request)
+    if missing:
+        raise MissingInputs(missing)
+
+
+def resolve_period(request: GenerateComplaintsReportRequest) -> Period:
+    """The reporting window from the opening dates. ``ValueError`` when none is readable."""
+    values = [r.opened_datetime for r in request.records if r.opened_datetime]
+    return period_from_datetimes(values, request.options.granularity)
+
+
+def _vocabulary(request: GenerateComplaintsReportRequest) -> dict[str, dict[str, str]]:
+    from .engine.wording import DEFAULT_VOCABULARY
+
+    supplied = request.reference_lists.vocabulary
+    if supplied is None:
+        return {k: dict(v) for k, v in DEFAULT_VOCABULARY.items()}
+    return {"ar": dict(supplied.ar), "en": dict(supplied.en)}
 
 
 # ── Tenant identity ───────────────────────────────────────────────────────────
 
 
 def _materialise_branding(entity: EntityInfo, workdir: Path) -> dict[str, Any]:
-    """Flatten the request's identity pack into what the document builders read.
-
-    The logo is the awkward part. It arrives as base64 over HTTP, and the Word builder
-    wants a path, so it is written into this run's own temporary directory — not a
-    shared one — and torn down with it. A run therefore cannot see another run's logo
-    even if both are in flight on the same worker.
-
-    A logo that will not decode is dropped with a warning rather than failing the run.
-    A cover without a logo is a cosmetic shortcoming; six stages of analysis thrown
-    away over a malformed data URI is not a trade anyone would choose.
-    """
+    """The identity pack as the renderers read it. A bad logo is dropped, not fatal."""
     branding: dict[str, Any] = {
         "name_ar": entity.name_ar,
         "name_en": entity.name_en,
         "name_short": entity.name_short,
         "center_name_ar": entity.center_name_ar,
         "center_name_en": entity.center_name_en,
-        "closing_statement": entity.closing_statement,
+        "brand": {"primary": entity.brand.primary, "secondary": entity.brand.secondary},
         "logo_path": None,
     }
-
-    # ``brand`` is passed on ONLY when the caller actually set it, and the difference
-    # matters. ``BrandColors`` defaults to the NoveAI platform palette — it is a
-    # shared contract model and must not carry any one organisation's colours — but
-    # the report's own design palette is neither NoveAI's nor a tenant's. So an
-    # absent ``brand`` has to stay absent all the way to the builder, which then
-    # renders in the design the report has always used. Sending the defaults here
-    # instead would repaint every existing report in NoveAI navy.
-    if "brand" in entity.model_fields_set:
-        branding["brand"] = {
-            "primary": entity.brand.primary,
-            "secondary": entity.brand.secondary,
-        }
-
     try:
         data = entity.logo_bytes()
     except (ValueError, OSError, binascii.Error) as exc:
         logger.warning("Ignoring an unreadable tenant logo: %s", exc)
         return branding
-
     if not data:
         return branding
-
     if entity.logo_path:
-        # Already a path on this machine; the builder can read it where it is.
         branding["logo_path"] = entity.logo_path
         return branding
-
     logo = workdir / "logo.png"
     try:
         logo.write_bytes(data)
+        branding["logo_path"] = str(logo)
     except OSError as exc:
         logger.warning("Could not write the tenant logo to %s: %s", logo, exc)
-        return branding
-
-    branding["logo_path"] = str(logo)
     return branding
 
 
@@ -175,19 +156,9 @@ def _materialise_branding(entity: EntityInfo, workdir: Path) -> dict[str, Any]:
 
 
 def _summarise_usage(ledger: dict[str, Any]) -> tuple[RunUsage, list[BundleWarning]]:
-    """Turn the pipeline's token ledger into the contract's usage figures.
-
-    The ledger comes from ``core42.tokens``, scoped to this run so that overlapping
-    runs on one worker do not count each other's calls. Its own ``cost_usd`` is computed from
-    the Core42 layer's built-in default rates; it is deliberately *not* used here.
-    Cost on the contract is computed from the rates this deployment was configured
-    with, and is null when there are none — an unpriced run and a free one are
-    different facts, and a default rate quietly reported as truth is the way a bad
-    number reaches a finance report.
-    """
+    """Tokens and cost, priced from this deployment's configured rates (or null)."""
     pricing = get_pricing_settings()
     warnings: list[BundleWarning] = []
-
     input_tokens = int(ledger.get("input_tokens") or 0)
     output_tokens = int(ledger.get("output_tokens") or 0)
     calls = int(ledger.get("calls") or 0)
@@ -195,248 +166,92 @@ def _summarise_usage(ledger: dict[str, Any]) -> tuple[RunUsage, list[BundleWarni
     def price(inp: int, out: int) -> float | None:
         if not pricing.configured:
             return None
-        return (
-            inp / 1_000_000 * (pricing.input_cost_per_1m or 0.0)
-            + out / 1_000_000 * (pricing.output_cost_per_1m or 0.0)
-        )
+        return inp / 1_000_000 * (pricing.input_cost_per_1m or 0.0) + out / 1_000_000 * (pricing.output_cost_per_1m or 0.0)
 
     if calls and not pricing.configured:
-        warnings.append(
-            BundleWarning(
-                code="pricing_not_configured",
-                message=(
-                    "The run's tokens were counted but could not be priced: set "
-                    "CORE42_INPUT_COST_PER_1M and CORE42_OUTPUT_COST_PER_1M. The "
-                    "token figures are unaffected."
-                ),
-            )
+        warnings.append(BundleWarning(
+            code="pricing_not_configured",
+            message="The run's tokens were counted but could not be priced: set CORE42_INPUT_COST_PER_1M "
+                    "and CORE42_OUTPUT_COST_PER_1M. The token figures are unaffected.",
+        ))
+    by_stage = {
+        str(stage): StageUsage(
+            calls=int(f.get("calls") or 0),
+            input_tokens=int(f.get("input_tokens") or 0),
+            output_tokens=int(f.get("output_tokens") or 0),
+            cost=price(int(f.get("input_tokens") or 0), int(f.get("output_tokens") or 0)),
         )
-
-    by_stage: dict[str, StageUsage] = {}
-    for stage, figures in (ledger.get("by_stage") or {}).items():
-        stage_in = int(figures.get("input_tokens") or 0)
-        stage_out = int(figures.get("output_tokens") or 0)
-        by_stage[str(stage)] = StageUsage(
-            calls=int(figures.get("calls") or 0),
-            input_tokens=stage_in,
-            output_tokens=stage_out,
-            cost=price(stage_in, stage_out),
-        )
-
-    usage = RunUsage(
-        tokens=input_tokens + output_tokens,
-        cost=price(input_tokens, output_tokens),
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        calls=calls,
-        model=ledger.get("model"),
-        by_stage=by_stage,
-    )
-    return usage, warnings
+        for stage, f in (ledger.get("by_stage") or {}).items()
+    }
+    return RunUsage(
+        tokens=input_tokens + output_tokens, cost=price(input_tokens, output_tokens),
+        input_tokens=input_tokens, output_tokens=output_tokens, calls=calls,
+        model=ledger.get("model"), by_stage=by_stage,
+    ), warnings
 
 
 # ── Charts ────────────────────────────────────────────────────────────────────
 
 
 def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
-    """Pull the chart definitions out of the generated report, keyed and typed.
-
-    The pipeline attaches charts to the subsections that print them, so they are
-    gathered by walking the report rather than read from one list. Each carries the
-    ``key`` its builder stamped on it; one without a key is a chart added to a stage
-    without a ``ChartKey`` member, and it is skipped rather than guessed at — a
-    mislabelled chart is worse than a missing one, because a consumer renders it
-    under the wrong heading.
-
-    English titles and categories fall back to the Arabic. A chart the translation
-    did not reach still renders in an English document, in Arabic, which is what the
-    Word builder does too — better a legible chart than an empty frame.
-    """
-    from .api.models import ChartKey
-
-    known = {key.value for key in ChartKey}
+    """Every chart the report places, as renderer-agnostic specs, by key."""
+    known = {k.value for k in ChartKey}
     specs: list[ChartSpec] = []
     seen: set[str] = set()
 
     def visit(node: Any) -> None:
         if isinstance(node, dict):
             for chart in node.get("charts") or []:
-                if isinstance(chart, dict):
-                    take(chart)
+                key = chart.get("key")
+                if key in known and key not in seen:
+                    seen.add(key)
+                    specs.append(ChartSpec(
+                        key=key,
+                        kind=chart.get("type", "bar"),
+                        output_id=chart.get("output_id"),
+                        title_ar=chart.get("title_ar", ""),
+                        title_en=chart.get("title_en", ""),
+                        categories_ar=chart.get("categories_ar", []),
+                        categories_en=chart.get("categories_en", []),
+                        series=[ChartSeries(name_ar=s.get("name_ar", ""), name_en=s.get("name_en", ""),
+                                            values=[float(v or 0) for v in s.get("data", [])]) for s in chart.get("series", [])],
+                        colors=chart.get("colors", []),
+                    ))
             for value in node.values():
                 visit(value)
         elif isinstance(node, list):
             for item in node:
                 visit(item)
 
-    def take(chart: dict[str, Any]) -> None:
-        key = chart.get("key")
-        if key not in known or key in seen:
-            return
-        seen.add(key)
-
-        categories = [str(c) for c in (chart.get("categories") or [])]
-        series = [
-            ChartSeries(
-                name_ar=str(s.get("name") or ""),
-                name_en=str(s.get("name_en") or s.get("name") or ""),
-                values=[float(v or 0) for v in (s.get("data") or [])],
-            )
-            for s in (chart.get("series") or [])
-            if isinstance(s, dict)
-        ]
-        kind = str(chart.get("type") or "bar").lower()
-        specs.append(
-            ChartSpec(
-                key=key,
-                kind=kind if kind in _CHART_KINDS else "bar",
-                title_ar=str(chart.get("title") or ""),
-                title_en=str(chart.get("title_en") or chart.get("title") or ""),
-                categories_ar=categories,
-                categories_en=[
-                    str(c) for c in (chart.get("categories_en") or categories)
-                ],
-                series=series,
-                colors=[str(c) for c in (chart.get("colors") or [])],
-            )
-        )
-
     visit(report)
     return specs
-
-
-_CHART_KINDS = {"bar", "column", "pie", "doughnut", "line", "stacked_bar"}
-
-
-# ── Metrics ───────────────────────────────────────────────────────────────────
-
-
-def _collect_metrics(state: Any) -> dict[str, Any]:
-    """The deterministic ground truth, lifted off the finished pipeline state.
-
-    This is what the porting guide's rule 3 asks for in a pipeline whose layers do not
-    cleanly separate: the figures the stages computed, carried in the response so a
-    reader can check the model's prose against them rather than take it on trust.
-
-    Everything here is a count, a rate or a table the stages produced. Nothing is
-    recomputed — recomputing would create a second source of truth that could
-    disagree with the document, which is the problem this is meant to solve.
-    """
-
-    def dump(items: Any) -> list[dict[str, Any]]:
-        """Pydantic rows to plain dicts; anything else through unchanged."""
-        out: list[dict[str, Any]] = []
-        for item in items or []:
-            out.append(item.model_dump() if hasattr(item, "model_dump") else item)
-        return out
-
-    total = int(getattr(state, "total_cases", 0) or 0)
-    classified = getattr(state, "all_classified", None) or []
-
-    contact_types: dict[str, int] = {}
-    original_types: dict[str, int] = {}
-    channels: dict[str, int] = {}
-    departments: dict[str, int] = {}
-    for case in classified:
-        actual = getattr(case, "actual_contact_type", None)
-        if actual:
-            contact_types[actual] = contact_types.get(actual, 0) + 1
-        original = getattr(case, "case_type", None)
-        if original and str(original).strip():
-            original_types[original] = original_types.get(original, 0) + 1
-        channel = getattr(case, "case_channel", None)
-        if channel:
-            channels[channel] = channels.get(channel, 0) + 1
-        admin = getattr(case, "admin", None)
-        if admin:
-            departments[admin] = departments.get(admin, 0) + 1
-
-    return {
-        "total_cases": total,
-        "classified_cases": len(classified),
-        "rule_classified_count": int(getattr(state, "rule_classified_count", 0) or 0),
-        "llm_queue_count": int(getattr(state, "llm_queue_count", 0) or 0),
-        "human_review_count": int(getattr(state, "human_review_count", 0) or 0),
-        "reclassified_count": int(getattr(state, "reclassified_count", 0) or 0),
-        "reclassification_rate": float(
-            getattr(state, "reclassification_rate", 0.0) or 0.0
-        ),
-        "contact_type_counts": contact_types,
-        "original_contact_type_counts": original_types,
-        "channel_counts": channels,
-        "department_counts": departments,
-        "patterns": dump(getattr(state, "patterns", None)),
-        "journey_map": dump(getattr(state, "journey_map", None)),
-        "validated_faqs": dump(getattr(state, "validated_faqs", None)),
-        "gap_table": dump(getattr(state, "gap_table", None)),
-        "notification_opportunities": list(
-            getattr(state, "notification_opportunities", None) or []
-        ),
-        "proactive_notification_case_count": int(
-            getattr(state, "proactive_notification_case_count", 0) or 0
-        ),
-        "month_year": getattr(state, "month_year", None),
-        "guidebook": {
-            "pages": getattr(state, "guidebook_pages", None),
-            "faq_count": getattr(state, "guidebook_faq_count", None),
-            "year": getattr(state, "guidebook_year", None),
-            "topics": list(getattr(state, "guidebook_topics", None) or []),
-        },
-    }
 
 
 # ── Storage ───────────────────────────────────────────────────────────────────
 
 
-async def _store_artefacts(
-    run_id: str,
-    entity: EntityInfo,
-    period: Period,
-    files: dict[str, Path],
-    store: DocumentStore | None,
-) -> tuple[RunDocuments, list[BundleWarning]]:
-    """Upload what the run produced, and survive not being able to.
-
-    Storage is the one part of a run that can fail on its own without the rest being
-    worthless — six stages of analysis are still six stages of analysis — so a failure
-    here is a warning inside a successful result, never an exception. The porting
-    guide's rule 4, and the reason ``documents`` can come back partial.
-
-    Uploads run concurrently: there are up to five files and they are independent.
-    """
+async def _store_artefacts(run_id: str, entity: EntityInfo, period: Period, files: dict[str, Path],
+                           store: DocumentStore | None) -> tuple[RunDocuments, list[BundleWarning]]:
+    """Upload what the run produced. A storage failure is a warning, never a lost run."""
     documents = RunDocuments()
     warnings: list[BundleWarning] = []
-
     if store is None:
-        warnings.append(
-            BundleWarning(
-                code="document_storage_failed",
-                message=(
-                    "No document store is configured, so the run's artefacts were not "
-                    "kept. The analysis is complete and is in this result; the files "
-                    "are not retrievable. Check the service log from startup."
-                ),
-                detail={"artefacts": sorted(files)},
-            )
-        )
+        warnings.append(BundleWarning(
+            code="document_storage_failed",
+            message="No document store is configured, so the run's artefacts were not kept. The analysis "
+                    "is complete and is in this result; the files are not retrievable.",
+            detail={"artefacts": sorted(files)},
+        ))
         return documents, warnings
 
-    async def upload(slot: str, path: Path) -> tuple[str, Any]:
+    async def upload(slot: str, path: Path):
         data = await asyncio.to_thread(path.read_bytes)
         key = build_key(entity, period, run_id, path.name)
-        return slot, await store.put(
-            key, data, _ARTEFACT_TYPES.get(path.suffix, "application/octet-stream")
-        )
+        return slot, await store.put(key, data, _ARTEFACT_TYPES.get(path.suffix, "application/octet-stream"))
 
-    pending = [
-        upload(slot, path)
-        for slot, path in files.items()
-        if path.exists() and path.stat().st_size > 0
-    ]
-    results = await asyncio.gather(*pending, return_exceptions=True)
-
+    pending = [upload(slot, p) for slot, p in files.items() if p.exists() and p.stat().st_size > 0]
     failed: list[str] = []
-    for outcome in results:
+    for outcome in await asyncio.gather(*pending, return_exceptions=True):
         if isinstance(outcome, BaseException):
             if isinstance(outcome, (StorageError, OSError)):
                 logger.error("[%s] Could not store an artefact: %s", run_id, outcome)
@@ -446,71 +261,62 @@ async def _store_artefacts(
         slot, ref = outcome
         if slot == "workbook":
             documents.workbook = ref
+        elif slot == "labels":
+            documents.labels = ref
         elif slot.startswith("report_data_"):
             documents.report_data[Language(slot.rsplit("_", 1)[1])] = ref
         elif slot.startswith("report_"):
             documents.report[Language(slot.rsplit("_", 1)[1])] = ref
-
     if failed:
-        warnings.append(
-            BundleWarning(
-                code="document_storage_failed",
-                message=(
-                    f"{len(failed)} artefact(s) were built but could not be stored "
-                    "and are absent from ``documents``. The analysis in this result "
-                    "is complete and unaffected."
-                ),
-                detail={"failures": failed},
-            )
-        )
+        warnings.append(BundleWarning(
+            code="document_storage_failed",
+            message=f"{len(failed)} artefact(s) were built but could not be stored and are absent from "
+                    "``documents``. The analysis in this result is complete and unaffected.",
+            detail={"failures": failed},
+        ))
     return documents, warnings
 
 
-# ── Entry points ──────────────────────────────────────────────────────────────
+# ── Validation ────────────────────────────────────────────────────────────────
 
 
 def validate_records(request: GenerateComplaintsReportRequest) -> dict[str, Any]:
-    """Run stage 1 alone and report what it found. No model call, no cost.
+    """Parse only. No model call, no cost.
 
-    This exists because the work route is asynchronous. Without it, the only way for a
-    caller to learn that its export is missing a column is to start a job, wait, and
-    read the failure off a poll — which is a poor way to discover a typo. This answers
-    the same question in milliseconds.
-
-    Raises ``ValueError`` when stage 1 rejects the data, which the route renders as
-    ``400 unprocessable_records``.
+    Raises ``MissingInputs`` for a missing required field and ``ValueError`` when no
+    opening date is readable — the same refusals a run would hit, found in milliseconds.
     """
-    from .stages.stage1_validator import run_stage1
-    from .stages.state import PipelineState
+    from .engine.parse import parse_records
 
     _tolerate_arabic_output()
-    frame = records_to_frame(request.records)
-    state = run_stage1(PipelineState(), frame)
-
-    period: Period | None = None
-    period_error: str | None = None
-    try:
-        period = _resolve_period(request)
-    except ValueError as exc:
-        period_error = str(exc)
-
+    check_inputs(request)
+    period = resolve_period(request)
+    parsed = parse_records(request.records, request.settings,
+                           (request.entity.name_ar, request.entity.name_en, request.entity.name_short or ""))
     return {
-        "total_cases": int(getattr(state, "total_cases", 0) or 0),
-        "columns": list(getattr(state, "original_columns", None) or frame.columns),
-        "schema": getattr(state, "validated_schema", None) or {},
+        "total_cases": parsed.log.in_scope_total,
         "period": period,
-        "period_error": period_error,
+        "parse_log": parsed.log.as_dict(),
+        "taxonomy": request.reference_lists.taxonomy if isinstance(request.reference_lists.taxonomy, str)
+        else ((request.reference_lists.taxonomy.id or "tenant categories") if request.reference_lists.taxonomy
+              else "complaint_categories_v1"),
+        "root_cause_extraction": request.settings.root_cause_extraction,
     }
 
 
-def _resolve_period(request: GenerateComplaintsReportRequest) -> Period:
-    """The reporting window, from whichever date field this flow records."""
-    values = [
-        getattr(record, "date_opened", None) for record in request.records
-    ]
-    return period_from_datetimes(
-        [v for v in values if v], request.options.granularity
-    )
+# ── The run ───────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _RunOutput:
+    metrics: dict[str, Any]
+    narratives: dict[Language, ReportNarratives]
+    reports: dict[Language, dict[str, Any]]
+    classification: ClassificationSummary
+    snapshot: dict[str, Any]
+    files: dict[str, Path]
+    warnings: list[BundleWarning] = field(default_factory=list)
+    total_cases: int = 0
 
 
 async def generate_report(
@@ -520,162 +326,64 @@ async def generate_report(
     progress: Callable[..., None] | None = None,
     run_id: str | None = None,
 ) -> ComplaintsBundle:
-    """Run all six stages and return the bundle.
+    """Run the analysis and return the bundle.
 
-    Synchronous work on a thread: the stages are ordinary blocking code that fans out
-    with ``ThreadPoolExecutor`` internally, so running them inline on the event loop
-    would stall every other request this worker is serving.
-
-    ``progress`` is the orchestrator's own callback signature — ``(fraction,
-    message_ar, message_en)`` — and is called from that worker thread. The job layer
-    bridges it back onto the loop; a library caller can pass anything callable, or
-    nothing.
-
-    Raises ``StageFailure`` when a stage reports it could not finish, and ``ValueError``
-    when the data itself is unusable. Everything else — storage, pricing, a missing
-    English translation — is a warning in the returned bundle.
+    Raises ``MissingInputs`` / ``ValueError`` when the request cannot be analysed,
+    ``UpstreamFailure`` when the model gateway failed the run, and ``StageFailure`` when
+    a step could not finish for another reason. Everything else — storage, pricing, an
+    English report that could not be written — is a warning in the bundle.
     """
+    check_inputs(request)
     run_id = run_id or new_run_id()
-    period = _resolve_period(request)
+    period = resolve_period(request)
     language = request.options.language
-
-    logger.info(
-        "[%s] Starting a complaints run: %d records, %s, english=%s.",
-        run_id, len(request.records), period.label_en,
-        request.options.include_english,
-    )
+    logger.info("[%s] Starting a complaints run: %d records, %s, english=%s, root causes=%s.",
+                run_id, len(request.records), period.label_en, request.options.include_english,
+                request.settings.root_cause_extraction)
 
     with tempfile.TemporaryDirectory(prefix=f"complaints-{run_id}-") as tmp:
         workdir = Path(tmp)
         branding = _materialise_branding(request.entity, workdir)
+        output, ledger = await asyncio.to_thread(_run_scoped, request, run_id, period, workdir, branding, progress)
+        documents, store_warnings = await _store_artefacts(run_id, request.entity, period, output.files, store)
 
-        state, warnings, ledger = await asyncio.to_thread(
-            _run_stages, request, run_id, workdir, branding, progress
-        )
-
-        report: dict[Language, dict[str, Any]] = {}
-        if getattr(state, "report_json", None):
-            report[Language.AR] = state.report_json
-        if getattr(state, "report_json_en", None):
-            report[Language.EN] = state.report_json_en
-        elif request.options.include_english:
-            warnings.append(
-                BundleWarning(
-                    code="english_export_unavailable",
-                    message=(
-                        "The English translation did not complete, so no English "
-                        "report or document was produced. The Arabic report is "
-                        "unaffected. This is usually a gateway failure during the "
-                        "translation pass; retrying the run is safe."
-                    ),
-                )
-            )
-
-        documents, store_warnings = await _store_artefacts(
-            run_id, request.entity, period, _artefact_paths(workdir, report), store
-        )
-        warnings.extend(store_warnings)
-
+    warnings = output.warnings + store_warnings
     usage, usage_warnings = _summarise_usage(ledger)
-    warnings.extend(usage_warnings)
+    warnings += usage_warnings
+    charts = _collect_charts(output.reports.get(Language.AR) or {})
+    from .models import PeriodSnapshot
 
-    human_review = int(getattr(state, "human_review_count", 0) or 0)
-    if human_review:
-        warnings.append(
-            BundleWarning(
-                code="human_review_required",
-                message=(
-                    f"{human_review} case(s) could not be classified with confidence "
-                    "and are flagged for review in the workbook. They are counted in "
-                    "the totals; their category is the model's best guess."
-                ),
-                detail={"count": human_review},
-            )
-        )
-
-    charts = _collect_charts(report.get(Language.AR) or {})
-
-    logger.info(
-        "[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s), %s.",
-        run_id,
-        int(getattr(state, "total_cases", 0) or 0),
-        len(charts),
-        usage.tokens,
-        usage.calls,
-        "unpriced" if usage.cost is None else f"${usage.cost:.4f}",
-    )
-
+    logger.info("[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s).",
+                run_id, output.total_cases, len(charts), usage.tokens, usage.calls)
     return ComplaintsBundle(
         run_id=run_id,
         period=period,
-        total_cases=int(getattr(state, "total_cases", 0) or 0),
-        metrics=_collect_metrics(state),
+        total_cases=output.total_cases,
+        metrics=output.metrics,
+        narratives=output.narratives,
+        classification=output.classification,
         charts=charts,
-        report=report,
+        report=output.reports,
         documents=documents,
+        snapshot=PeriodSnapshot.model_validate(output.snapshot),
         usage=usage,
         warnings=warnings,
         primary_language=language,
     )
 
 
-def _artefact_paths(workdir: Path, report: dict[Language, dict]) -> dict[str, Path]:
-    """Which files the run produced, by the slot each occupies in ``RunDocuments``."""
-    files = {
-        "report_ar": workdir / "report_ar.docx",
-        "workbook": workdir / "cases.xlsx",
-        "report_data_ar": workdir / "report_ar_data.json",
-    }
-    if Language.EN in report:
-        files["report_en"] = workdir / "report_ar_en.docx"
-        files["report_data_en"] = workdir / "report_ar_data_en.json"
-    return files
-
-
 def _read_ledger() -> dict[str, Any]:
-    """The token ledger of the run in progress. Call inside its ``run_scope``."""
     from .core42 import token_summary
 
     try:
         return token_summary()
-    except Exception as exc:  # the ledger is diagnostics; never fail a run for it
+    except Exception as exc:
         logger.warning("Could not read the token ledger: %s", exc)
         return {}
 
 
-@functools.cache
-def _scope_stage_executors() -> None:
-    """Make the stages' thread pools carry the run's ledger into their workers.
-
-    The ledger is a context variable, and a stdlib ``ThreadPoolExecutor`` runs each
-    task in a context of its own, so the calls stage 3 and stage 6 fan out would be
-    counted against no run at all. The stages are vendored unchanged and cannot be
-    edited to use another executor, so the name each one imported is rebound here,
-    once. A stage that reaches for threads some other way is caught by a test.
-    """
-    import concurrent.futures
-    import importlib
-    import pkgutil
-
-    from . import stages
-    from .core42.tokens import ScopedThreadPoolExecutor
-
-    for info in pkgutil.iter_modules(stages.__path__):
-        module = importlib.import_module(f"{stages.__name__}.{info.name}")
-        if getattr(module, "ThreadPoolExecutor", None) is concurrent.futures.ThreadPoolExecutor:
-            module.ThreadPoolExecutor = ScopedThreadPoolExecutor
-
-
 def _tolerate_arabic_output() -> None:
-    """Make stdout and stderr able to print Arabic.
-
-    The vendored stages ``print`` progress with Arabic in it. On Windows a stream
-    redirected to a file or a pipe — which is what a service manager does with it —
-    is encoded in the ANSI code page, cp1252 on an English install, and ``print``
-    raises ``UnicodeEncodeError`` on the first Arabic character. That fails stage 1,
-    and with it every run. Switched to UTF-8 rather than told to drop characters, so
-    the log stays readable.
-    """
+    """Let stdout/stderr carry Arabic on a cp1252 Windows stream."""
     for stream in (sys.stdout, sys.stderr):
         encoding = (getattr(stream, "encoding", None) or "").lower()
         if encoding.replace("-", "").replace("_", "") == "utf8":
@@ -683,171 +391,778 @@ def _tolerate_arabic_output() -> None:
         try:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
-            # Not a TextIOWrapper: a test capture or a host's own stream. Leave it.
             pass
 
 
-def _run_stages(
-    request: GenerateComplaintsReportRequest,
-    run_id: str,
-    workdir: Path,
-    branding: dict[str, Any],
-    progress: Callable[..., None] | None,
-) -> tuple[Any, list[BundleWarning], dict[str, Any]]:
-    """Drive the six stages to completion. Blocking — always called on a thread.
-
-    Returns the final state, the warnings, and this run's token ledger. The ledger
-    is read here, inside the run's own scope, because outside it there is only the
-    process ledger, which no run writes to.
-    """
+def _run_scoped(request, run_id, period, workdir, branding, progress):
+    """The blocking run, inside its own token ledger."""
     from .core42.tokens import run_scope
 
+
     _tolerate_arabic_output()
-    _scope_stage_executors()
     with run_scope():
-        state, warnings = _run_orchestrator(request, run_id, workdir, branding, progress)
-        return state, warnings, _read_ledger()
+        try:
+            output = _run(request, run_id, period, workdir, branding, progress)
+        except (StageFailure, MissingInputs, ValueError, RunAbandoned):
+            raise
+        except Exception as exc:
+            stage = getattr(exc, "_stage", "pipeline")
+            logger.exception("[%s] %s failed", run_id, stage)
+            if int(_read_ledger().get("gateway_failures") or 0):
+                raise UpstreamFailure(stage) from exc
+            raise StageFailure(stage, _caller_safe(stage, run_id)) from exc
+        return output, _read_ledger()
 
 
-def _run_orchestrator(
-    request: GenerateComplaintsReportRequest,
-    run_id: str,
-    workdir: Path,
-    branding: dict[str, Any],
-    progress: Callable[..., None] | None,
-) -> tuple[Any, list[BundleWarning]]:
-    """The body of ``_run_stages``, run inside the run's ledger scope.
+def _caller_safe(stage: str, run_id: str) -> str:
+    """Exception text can carry a fragment of a record; the caller gets the run id instead."""
+    return f"{stage} failed with an internal error. The detail is in the service log under run id {run_id}."
 
-    The orchestrator reports each stage as ``(success, message)`` rather than raising,
-    so a failure has to be turned into one. ``StageFailure`` carries the stage name,
-    which is what an operator asks for first and what the job record surfaces as
-    ``error.stage``.
 
-    ``initialize_state`` is called before the run and not after: it clears any state
-    file left behind by a previous run under the same id. Stale state carried into
-    stage 6 was a real defect in the application this was ported from — a failed
-    stage 4 left an empty friction map that the next run then reported as fact.
+@contextmanager
+def _named(stage: str) -> Iterator[None]:
+    try:
+        yield
+    except (StageFailure, MissingInputs):
+        raise
+    except Exception as exc:
+        try:
+            exc._stage = stage  # type: ignore[attr-defined]
+        except AttributeError:
+            pass
+        raise
+
+
+def _run(request: GenerateComplaintsReportRequest, run_id: str, period: Period, workdir: Path,
+         branding: dict[str, Any], progress: Callable[..., None] | None) -> _RunOutput:
+    """The stages in order. The analysis and FAQ detection run beside umbrella discovery,
+    the figures and the early narrative; the English translation runs beside the Arabic
+    documents."""
+    from .core42.tokens import ScopedThreadPoolExecutor
+
+    run = _Run(request, run_id, period, workdir, branding, progress)
+    run.parse()
+    run.classify()
+    run.apply_rules()
+    run.choose_sections()
+
+    # Two workers: the journey analysis and FAQ detection, both from stage 3.
+    analysis_pool = ScopedThreadPoolExecutor(max_workers=2)
+    translation_pool = ScopedThreadPoolExecutor(max_workers=4)
+    try:
+        analysis_job = run.start_analysis(analysis_pool)
+        faq_job = run.start_faqs(analysis_pool)
+        run.discover_umbrellas()
+        run.compute()
+        run.settle_sections()
+        outcome_ar = run.narrate(analysis_job, faq_job, translation_pool)
+    except BaseException:
+        run._stop_umbrellas()
+        analysis_pool.shutdown(wait=False, cancel_futures=True)
+        translation_pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    analysis_pool.shutdown(wait=False)
+
+    if outcome_ar.narratives is None:
+        translation_pool.shutdown(wait=False, cancel_futures=True)
+        if int(_read_ledger().get("gateway_failures") or 0):
+            raise UpstreamFailure("narratives")
+        raise StageFailure("narratives", "The Arabic narrative could not be written. The detail is in the service log under run id " + run_id + ".")
+    try:
+        run.render(outcome_ar)
+    finally:
+        translation_pool.shutdown(wait=True, cancel_futures=True)
+    return run.output()
+
+
+class _Run:
+    """One run's state, handed from stage to stage.
+
+    Each method is a stage of ``_run`` and sets what the later ones read. Two stages
+    report at once from stage 3 on (umbrellas beside the analysis, the translation
+    beside the documents), so progress only ever moves forward.
     """
-    from .stages.orchestrator import PipelineOrchestrator
 
-    warnings: list[BundleWarning] = []
+    def __init__(self, request: GenerateComplaintsReportRequest, run_id: str, period: Period, workdir: Path,
+                 branding: dict[str, Any], progress: Callable[..., None] | None) -> None:
+        self.request, self.run_id, self.period, self.workdir, self.branding = request, run_id, period, workdir, branding
+        self.settings = request.settings
+        self.refs = request.reference_lists
+        self.entity = request.entity
+        self.vocab = _vocabulary(request)
+        self.warnings: list[BundleWarning] = []
+        self._progress = progress
+        self._progress_lock = threading.Lock()
+        self._reached = 0.0
 
-    with _step(run_id, "Building the input frame"):
-        frame = records_to_frame(request.records)
+    def report(self, fraction: float, ar: str, en: str) -> None:
+        if not self._progress:
+            return
+        with self._progress_lock:
+            if fraction < self._reached:
+                return
+            self._reached = fraction
+        self._progress(fraction, ar, en)
 
-    orchestrator = PipelineOrchestrator(
-        api_key=_core42_key(), temp_dir=str(workdir / "state")
-    )
-    orchestrator.initialize_state(run_id)
+    # ── Layer 1a: parse ───────────────────────────────────────────────────────
 
-    # Set after initialisation, which replaces the state object wholesale.
-    orchestrator.state.branding = branding
+    def parse(self) -> None:
+        from .engine.parse import parse_records
+        from .engine.taxonomy import load_taxonomy
 
-    with _step(run_id, "Running stages 1-6"):
-        results = orchestrator.run_full_pipeline(
-            df=frame,
-            excel_path=str(workdir / "cases.xlsx"),
-            word_path=str(workdir / "report_ar.docx"),
-            language="ar",
-            progress_callback=progress,
-            include_english=request.options.include_english,
-            methodology_path=_methodology_path(),
+        entity = self.entity
+        self.report(0.05, "التحقق من البيانات وتنقيتها", "Stage 1: Parsing and cleansing the cases")
+        with _step(self.run_id, "Parsing"), _named("parsing"):
+            self.parsed = parse_records(self.request.records, self.settings, (entity.name_ar, entity.name_en, entity.name_short or ""))
+            self.cases = self.parsed.cases
+            if not self.cases:
+                raise ValueError(
+                    "No complaint remained after removing rows without a case id, duplicates and recorded types "
+                    f"other than complaints. The parse log: {json.dumps(self.parsed.log.as_dict(), ensure_ascii=False)[:600]}"
+                )
+            self.tax = load_taxonomy(self.refs.taxonomy)
+
+    # ── Layer 2: classify ─────────────────────────────────────────────────────
+
+    def classify(self) -> None:
+        from .classification.classify import classify_cases
+        from .engine.compute import Umbrella
+
+        carried = [
+            Umbrella(id=u.id, name_ar=u.name_ar, name_en=u.name_en or "", meaning_ar=u.meaning_ar or "",
+                     meaning_en=u.meaning_en or "", carried=True)
+            for u in (self.refs.umbrellas.umbrellas if self.refs.umbrellas else [])
+        ]
+        self.report(0.1, "تصنيف الحالات", "Stage 2: Classifying the cases")
+        with _step(self.run_id, "Classification"), _named("classification"):
+            try:
+                classified = classify_cases(self.cases, self.tax, self.settings, entity_name=self.entity.name_en,
+                                            carried_umbrellas=carried, progress=self.report,
+                                            before_review=self._start_umbrellas)
+            except BaseException:
+                self._stop_umbrellas()
+                raise
+            if classified.routed_to_model and classified.model_unavailable == classified.routed_to_model:
+                self._stop_umbrellas()
+                if int(_read_ledger().get("gateway_failures") or 0):
+                    raise UpstreamFailure("classification")
+                raise StageFailure("classification", "The model returned no usable classification for any routed case.")
+        self.classified = classified
+
+    # ── Layer 1: the rules over the columns (D9–D12) ──────────────────────────
+
+    def apply_rules(self) -> None:
+        """SLA class, deadline, on time and overdue (as of the period end), the handling
+        outcome, the rejection reason and the duplicate indicator. D11 reads the category,
+        so this follows classification."""
+        from .engine.handling import apply_handling, period_close
+
+        with _step(self.run_id, "Handling rules"), _named("computing"):
+            apply_handling(self.cases, self.settings, self.tax, period_close(self.period))
+
+    # Umbrella discovery starts on the first pass's root causes and runs beside the deep
+    # review; ``discover_umbrellas`` files what the review rewrote and bundles every case.
+    _umbrella_pool = None
+    _umbrella_job = None
+    _discovery = None
+
+    def _start_umbrellas(self, registry, counts) -> None:
+        from .classification.umbrellas import UmbrellaDiscovery
+        from .core42.tokens import ScopedThreadPoolExecutor
+
+        self._discovery = UmbrellaDiscovery(registry, self.settings.umbrella_range(),
+                                            service_names=list(self.tax.names))
+        self._umbrella_pool = ScopedThreadPoolExecutor(max_workers=1)
+        self._umbrella_job = self._umbrella_pool.submit(self._discovery.file, counts)
+
+    def _stop_umbrellas(self) -> None:
+        if self._umbrella_pool is not None:
+            self._umbrella_pool.shutdown(wait=False, cancel_futures=True)
+
+    def choose_sections(self) -> None:
+        """Which sections the tenant asked for, and what they need from the analysis."""
+        self.shown = sections.resolve(self.request.options.sections, self.settings, self.warnings)
+        self.needs = sections.analysis_needed(self.shown)
+
+    # ── Stage 3: the qualitative analysis, in the background ──────────────────
+    # Only the sections in ``sections.SECTIONS`` that declare an analysis item use it.
+    # Everything else — umbrella grouping, the figures, and the narrative of the sections
+    # that do not need it — goes ahead without waiting.
+
+    def start_analysis(self, pool) -> Any:
+        from .analysis.analyse import analyse
+
+        self.report(0.44, "تحليل رحلة المتعامل وتجميع الحزم", "Stage 3: Analysis and umbrella discovery")
+        return pool.submit(
+            _staged, "analysis", analyse, self.cases, settings=self.settings, entity=self.entity.name_en,
+            vocabulary=self.vocab, guidebook=self.refs.guidebook, progress=self.report,
+            journey=self.needs["journey"], gaps=self.needs["gaps"],
         )
 
-    if not results.get("success"):
-        stage, message = _first_failure(results)
-        logger.error("[%s] %s failed: %s", run_id, stage, message)
-        if message.startswith(_GATEWAY_ERROR) or int(
-            _read_ledger().get("gateway_failures") or 0
-        ):
-            # The stages swallow a gateway error into "the stage failed". Two things
-            # still know it was the gateway: the orchestrator's own label for an
-            # ``APIError`` it caught, and the ledger, which counts every call that
-            # failed for good — including ones a stage caught and re-raised as
-            # something else.
-            raise UpstreamFailure(stage)
-        raise StageFailure(stage, _caller_safe(stage, message, run_id))
+    # ── Stage 3b: FAQ detection, beside the analysis ──────────────────────────
 
-    # A stage that succeeded but produced less than it should have is reported rather
-    # than hidden: the affected report sections are thinner, and a reader comparing
-    # the document against the metrics deserves to know why.
-    state = orchestrator.state
-    if not getattr(state, "journey_map", None):
-        warnings.append(
-            BundleWarning(
-                code="partial_analysis",
-                message=(
-                    "Stage 4 found no friction points, so the customer-journey "
-                    "section is thinner than usual. This is expected on a small or "
-                    "very uniform export and is not a failure."
-                ),
-                detail={"missing": "journey_map"},
+    def start_faqs(self, pool) -> Any:
+        """The priority FAQs (O17), beside compute and the early narrative. Its labels are
+        written on the cases; ``narrate`` reads them once the job is in."""
+        from .analysis.faqs import detect_faqs
+
+        if not self.needs["faqs"]:
+            return None
+        return pool.submit(
+            _staged, "analysis", detect_faqs, self.cases, settings=self.settings,
+            catalogue=self.refs.faq_catalogue, entity=self.entity.name_en,
+            vocabulary=self.vocab, progress=self.report,
+        )
+
+    def discover_umbrellas(self) -> None:
+        from .classification.classify import group_umbrellas
+
+        with _step(self.run_id, "Umbrella discovery"):
+            try:
+                if self._umbrella_job is not None:
+                    _staged("classification", self._umbrella_job.result)
+            finally:
+                self._stop_umbrellas()
+            _staged("classification", group_umbrellas, self.cases, self.classified, self.tax, self.settings,
+                    progress=self.report, discovery=self._discovery)
+        self.umbrellas = self.classified.umbrellas
+
+    # ── Layer 1b: compute — needs the umbrellas, never the analysis ───────────
+
+    def compute(self) -> None:
+        from .analysis.analyse import recurring_patterns
+        from .engine.compute import ComputeInputs, compute
+
+        refs, log = self.refs, self.parsed.log
+        self.report(0.62, "احتساب المؤشرات", "Stage 4: Computing the figures")
+        with _step(self.run_id, "Computing"), _named("computing"):
+            metrics = compute(ComputeInputs(
+                cases=self.cases, settings=self.settings, taxonomy=self.tax, period=self.period, parse_log=log,
+                reference=refs, history=self.request.history, umbrellas=self.umbrellas,
+                umbrella_set_version=(refs.umbrellas.version if refs.umbrellas else None),
+                entity_name_ar=self.entity.name_ar, entity_name_en=self.entity.name_en,
+            ))
+            metrics["PATTERNS"] = recurring_patterns(self.cases)
+            metrics["CLASSIFICATION_QUALITY"]["routed_to_model"] = self.classified.routed_to_model
+            metrics["CLASSIFICATION_QUALITY"]["model_unavailable"] = self.classified.model_unavailable
+            self.snapshot = metrics.pop("_SNAPSHOT")
+        # The figures without the analysis: frozen from here on, so the early narrative
+        # and its translation read a dict nothing else writes to.
+        self.metrics_early = metrics
+        self.metrics = metrics
+
+    def settle_sections(self) -> None:
+        """English availability, and the sections this run can actually produce."""
+        from .engine.localize import Localizer, missing_catalogue_english
+
+        metrics = self.metrics_early
+        # English availability (Domain 01 ruling).
+        printed = list(metrics["CATEGORY"]["labels"])
+        missing_en = missing_catalogue_english(self.tax, printed)
+        self.english_on = False
+        if self.request.options.include_english:
+            if missing_en:
+                self.warnings.append(BundleWarning(
+                    code="english_export_unavailable",
+                    message="The categories have no English name for some the report prints, so the English "
+                            "report is unavailable (Domain 01 ruling). Add name_en to the reference list.",
+                    detail={"missing_english_names": missing_en[:50]},
+                ))
+            else:
+                self.english_on = True
+
+        self.shown = sections.present(self.shown, metrics)
+        body = [k for k in self.shown if k != ReportSection.COVER]
+        self.titles = {lang: [sections.section(k).title[lang] for k in body] for lang in ("ar", "en")}
+        self.root_causes = bool(metrics.get("BUNDLE")) and any(sections.section(k).needs_bundles for k in self.shown)
+        self.ar_loc = Localizer("ar", self.tax, self.umbrellas, {}, self.settings.sla_classes)
+
+    # ── Layer 3: the Arabic narrative ─────────────────────────────────────────
+
+    def narrate(self, analysis_job, faq_job, translation_pool) -> Any:
+        """The Arabic narrative in three calls, each translated the moment it is final.
+
+        Groups A and B need no analysis and start at once; group C (``sections.LATE_GROUP``)
+        waits for it. ``self.metrics`` becomes the full figures once the analysis is in.
+        """
+        from .core42.tokens import ScopedThreadPoolExecutor
+        from .narratives.translate import translate_labels
+        from .narratives.writer import combine, write_narratives
+
+        vocab = self.vocab
+        calls = sections.narrative_calls(self.shown)
+        english = _English(self, translation_pool)
+        english.add_stage("early", self.metrics_early, [])
+
+        self.report(0.68, "كتابة التحليلات السردية", "Stage 5: Writing the narrative")
+        with _step(self.run_id, "Arabic narrative"), ScopedThreadPoolExecutor(max_workers=3) as pool:
+            to_translate = _labels_to_translate(self.metrics_early, self.umbrellas, self.tax, self.shown)
+            if self.english_on and to_translate:
+                english.labels_job = pool.submit(_staged, "narratives", translate_labels, to_translate)
+            early_job = pool.submit(
+                _staged, "narratives", write_narratives, self.arabic_context(self.metrics_early, []),
+                root_causes=self.root_causes, vocabulary=vocab["ar"], sources=[], hidden=calls["early_hidden"],
+                groups=calls["early_groups"], on_part=english.translator("early"),
             )
+
+            with _step(self.run_id, "Waiting for the analysis"):
+                analysis = analysis_job.result()
+                faqs = self._faq_result(faq_job)
+            self.analysis, self.faqs = analysis, faqs
+            for message in analysis.warnings + faqs.warnings + self.classified.warnings:
+                self.warnings.append(BundleWarning(code="partial_analysis", message=message))
+            # The full figures: a new dict, so the early narrative's never changes under it.
+            from .engine.compute import preventable
+
+            prevented = preventable(self.cases, analysis.notifications) if analysis.notifications else None
+            self.metrics = {
+                **self.metrics_early,
+                "JOURNEY_MAP": analysis.frictions,
+                "NOTIFICATION_OPPORTUNITIES": analysis.notifications,
+                "VALIDATED_FAQS": [q | {"evidence_case_ids": q["evidence_case_ids"][:20]} for q in faqs.priority],
+                "GAP_TABLE": analysis.gaps,
+                "PATTERNS": analysis.patterns,
+                **({"PREVENTABLE": prevented} if prevented else {}),
+                **({"GUIDEBOOK": analysis.guidebook} if analysis.guidebook else {}),
+            }
+            if prevented:
+                self.snapshot["preventable_cases"] = prevented["count"]
+            self.sources = _initiative_sources(self.metrics, self.umbrellas)
+            english.add_stage("late", self.metrics, self.sources)
+            late_job = pool.submit(
+                _staged, "narratives", write_narratives, self.arabic_context(self.metrics, self.sources),
+                root_causes=self.root_causes, vocabulary=vocab["ar"],
+                sources=[{**x, "name": x["name_ar"]} for x in self.sources], hidden=calls["late_hidden"],
+                on_part=english.translator("late"),
+            )
+            early, late = early_job.result(), late_job.result()
+        self.english = english
+        self.en_loc = english.side("late")["loc"]
+        return combine(early.units + late.units)
+
+    def _faq_result(self, faq_job) -> Any:
+        """The FAQ job's result; a failure leaves the plan without FAQs, with a warning."""
+        from .analysis.faqs import FaqResult
+
+        if faq_job is None:
+            return FaqResult()
+        try:
+            return faq_job.result()
+        except RunAbandoned:
+            raise
+        except Exception as exc:
+            logger.warning("[%s] FAQ detection failed: %s", self.run_id, exc)
+            for case in self.cases:
+                case.faq_id = case.faq_status = case.faq_match = None
+            return FaqResult(warnings=[f"FAQ detection failed ({type(exc).__name__}); the transformation plan has no FAQs."])
+
+    def arabic_context(self, metrics: dict[str, Any], sources: list[dict[str, Any]]) -> dict[str, Any]:
+        from .narratives.context import build_context
+
+        return sections.prune_context(build_context(
+            metrics, "ar", self.ar_loc, entity_name=self.entity.name_ar, vision=self.entity.closing_statement,
+            sections=self.titles["ar"], vocabulary=self.vocab["ar"], initiative_sources=sources,
+            initiatives_count=self.settings.initiatives_count,
+        ), self.shown)
+
+    # ── Assemble and render — the Arabic side while the translation runs ──────
+
+    def render(self, outcome_ar) -> None:
+        from .analysis.analyse import guidebook_meta
+        from .narratives.writer import combine
+        from .report.workbook import write_workbook
+
+        _narrative_warnings(self.warnings, "ar", outcome_ar)
+        self.narratives: dict[Language, ReportNarratives] = {Language.AR: outcome_ar.narratives}
+        self.reports: dict[Language, dict[str, Any]] = {}
+        self.files: dict[str, Path] = {}
+        refs, tax, umbrellas, classified = self.refs, self.tax, self.umbrellas, self.classified
+
+        self.report(0.82, "إعداد التقارير والملفات", "Stage 6: Building the documents")
+        with _step(self.run_id, "Assembling the documents"), _named("documents"):
+            gb_meta = guidebook_meta(refs.guidebook) if refs.guidebook else None
+            self.sources_meta = {
+                "taxonomy": {"label": tax.label, "categories": len(tax.names)},
+                "guidebook": gb_meta,
+                "faq_catalogue": len(refs.faq_catalogue or []),
+                "umbrella_set": {"count": len(refs.umbrellas.umbrellas), "version": refs.umbrellas.version} if refs.umbrellas and refs.umbrellas.umbrellas else None,
+            }
+            self.new_umbrellas = [u for u in umbrellas if u.new]
+            self.method = {
+                "frozen": classified.frozen.cases_with_frozen_labels, "routed": classified.routed_to_model,
+                "corrected": classified.corrected + classified.root_cause_fixes,
+                "duplicates": classified.duplicates_reused, "deep_reviewed": classified.deep_reviewed,
+                "low_confidence": classified.low_confidence,
+                "root_causes": bool(self.metrics.get("BUNDLE")), "umbrellas": len(umbrellas), "new_umbrellas": len(self.new_umbrellas),
+            }
+            self.umbrella_meta = [
+                {"id": u.id, "order": i, "meaning_ar": u.meaning_ar, "meaning_en": u.meaning_en}
+                for i, u in enumerate(umbrellas)
+            ]
+
+            self._render(Language.AR, outcome_ar.narratives, self.ar_loc)
+            names = {u.id: u.name_ar for u in umbrellas}
+            workbook_path = self.workdir / "cases.xlsx"
+            # Owner names are staff names: carried only when agent-level reporting (X9) is on.
+            workbook_columns = [
+                c for c in self.parsed.log.columns_mapped
+                if c != "owner" or self.settings.agent_level_reporting
+            ]
+            write_workbook(workbook_path, self.cases, workbook_columns, self.metrics, names, self.entity.brand.primary)
+            self.files["workbook"] = workbook_path
+            labels_path = self.workdir / "labels.json"
+            labels_path.write_text(json.dumps(_labels_document(self.run_id, self.cases, tax, self.settings, umbrellas, refs),
+                                              ensure_ascii=False, default=str), encoding="utf-8")
+            self.files["labels"] = labels_path
+
+            if self.english_on:
+                with _step(self.run_id, "Waiting for the English translation"):
+                    translated = [job.result() for job in self.english.jobs]
+                # Complete only when every Arabic unit came back translated.
+                outcome_en = combine(translated) if len(translated) == len(outcome_ar.units) else None
+                if outcome_en is None or outcome_en.narratives is None:
+                    self.warnings.append(BundleWarning(
+                        code="english_export_unavailable",
+                        message="The English translation did not complete, so no English report was produced. "
+                                "The Arabic report is unaffected; retrying the run is safe.",
+                    ))
+                else:
+                    self.narratives[Language.EN] = outcome_en.narratives
+                    _narrative_warnings(self.warnings, "en", outcome_en)
+                    self._render(Language.EN, outcome_en.narratives, self.en_loc)
+
+    def _render(self, lang: Language, narr: ReportNarratives, loc) -> None:
+        from .report.assemble import assemble_report
+        from .report.word import build_document
+
+        data = assemble_report(
+            lang=lang.value, metrics=self.metrics, narratives=narr, loc=loc, en_loc=self.en_loc,
+            entity=self.entity, period=self.period, settings=self.settings, method=self.method,
+            sources_meta=self.sources_meta, initiative_sources=self.sources, umbrella_meta=self.umbrella_meta,
+            primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
+            branding=self.branding, shown=self.shown,
         )
+        self.reports[lang] = data
+        json_path = self.workdir / f"report_{lang.value}_data.json"
+        json_path.write_text(json.dumps({k: v for k, v in data.items() if k != "branding"}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        docx_path = self.workdir / f"report_{lang.value}.docx"
+        build_document(data, docx_path)
+        self.files[f"report_{lang.value}"] = docx_path
+        self.files[f"report_data_{lang.value}"] = json_path
 
-    return state, warnings
+    # ── The result ────────────────────────────────────────────────────────────
+
+    def output(self) -> _RunOutput:
+        from .engine.wording import PROVENANCE
+
+        cases, settings, refs, warnings = self.cases, self.settings, self.refs, self.warnings
+        classified, umbrellas, metrics = self.classified, self.umbrellas, self.metrics
+        queue = [c for c in cases if c.low_confidence]
+
+        # Warnings worth surfacing.
+        if queue:
+            warnings.append(BundleWarning(
+                code="low_confidence_after_review",
+                message=f"{len(queue)} case(s) stayed below the review threshold ({settings.review_threshold}) even "
+                        "after the deep AI review. They are counted with their best available labels, the methodology "
+                        "states how many, and the per-case labels document flags each one.",
+                detail={"count": len(queue)},
+            ))
+        if self.new_umbrellas:
+            warnings.append(BundleWarning(
+                code="umbrellas_pending_confirmation",
+                message=f"{len(self.new_umbrellas)} umbrella(s) were proposed this run and await the Domain Admin's "
+                        "confirmation; send the confirmed set back as reference_lists.umbrellas next period.",
+                detail={"umbrellas": [u.name_ar for u in self.new_umbrellas]},
+            ))
+        if "digital_gaps" in self.shown and not refs.guidebook:
+            warnings.append(BundleWarning(
+                code="section_omitted",
+                message="No service guidebook was provided, so the digital-gap table is omitted.",
+                detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
+            ))
+        if not metrics["TIMELINESS"]["available"]:
+            warnings.append(BundleWarning(
+                code="section_not_available",
+                message="Severity (U7) or the closure date (U10) is missing, so SLA classes and timeliness read "
+                        "'not available'. The run is otherwise complete.",
+                detail={"outputs": ["O4", "O10", "O32"], "inputs": ["severity", "closed_datetime"]},
+            ))
+        if not metrics["OUTCOME"]["available"]:
+            warnings.append(BundleWarning(
+                code="section_not_available",
+                message="Status (U12) is missing, so the handling outcome and the formal rejection rate read "
+                        "'not available'. The run is otherwise complete.",
+                detail={"outputs": ["O27", "O28", "O29"], "inputs": ["status"]},
+            ))
+
+        classification = ClassificationSummary(
+            taxonomy=self.tax.label, llm_threshold=settings.llm_threshold, review_threshold=settings.review_threshold,
+            provenance={PROVENANCE.get(k, k): v for k, v in _count(c.provenance for c in cases).items() if k},
+            mean_confidence=metrics["CLASSIFICATION_QUALITY"]["mean_confidence"],
+            deep_review=DeepReview(
+                reviewed=classified.deep_reviewed, low_confidence=len(queue),
+                duplicates_reused=classified.duplicates_reused,
+                low_confidence_case_ids=[c.case_id for c in queue[:_REVIEW_IDS_INLINE]],
+                truncated=len(queue) > _REVIEW_IDS_INLINE,
+            ),
+            umbrella_set_version=refs.umbrellas.version if refs.umbrellas else None,
+            umbrellas=[
+                UmbrellaProposal(
+                    id=u.id, name_ar=u.name_ar, name_en=u.name_en or u.name_ar, meaning_ar=u.meaning_ar,
+                    meaning_en=u.meaning_en, cases=sum(1 for c in cases if c.bundle == u.id), new=u.new,
+                    member_root_causes=[rc for rc, _ in _count(c.root_cause for c in cases if c.bundle == u.id and c.root_cause).most_common(5)],
+                )
+                for u in umbrellas
+            ] if metrics.get("BUNDLE") else [],
+        )
+        self.report(1.0, "اكتمل التحليل", "Stage 6: Analysis complete")
+        return _RunOutput(metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
+                          snapshot=self.snapshot, files=self.files, warnings=warnings, total_cases=len(cases))
 
 
-def _first_failure(results: dict[str, Any]) -> tuple[str, str]:
-    """Name the stage that failed and what it said.
+class _English:
+    """The English side of the narrative: each finished Arabic unit is translated at once.
 
-    The orchestrator returns every stage it attempted, so the first unsuccessful one
-    is the cause and anything after it never ran. Falling back to the errors list
-    covers a failure recorded before any stage was entered.
+    Built lazily and once — the localizer when the first unit needs it (it waits for
+    the label translations), and per stage ("early", "late") its context and glossary.
+    Units finish on the writer's threads, hence the lock.
     """
-    for stage, outcome in (results.get("stages") or {}).items():
-        if not outcome.get("success"):
-            return str(stage), str(outcome.get("message") or "The stage failed.")
-    errors = results.get("errors") or ["The pipeline failed before any stage ran."]
-    return "unknown", str(errors[0])
+
+    def __init__(self, run: _Run, pool) -> None:
+        self.run = run
+        self.pool = pool
+        self.labels_job: Any = None
+        self.jobs: list[Any] = []
+        self._stages: dict[str, dict[str, Any]] = {}
+        self._side: dict[str, Any] = {}
+        self._lock = threading.Lock()
+
+    def add_stage(self, stage: str, metrics: dict[str, Any], sources: list[dict[str, Any]]) -> None:
+        self._stages[stage] = {"metrics": metrics, "sources": sources}
+
+    def side(self, stage: str) -> dict[str, Any]:
+        """The English localizer, and per stage its context and glossary — built once."""
+        from .engine.localize import Localizer
+        from .narratives.context import build_context
+
+        run = self.run
+        with self._lock:
+            if "loc" not in self._side:
+                translations = self.labels_job.result() if self.labels_job else {}
+                for u in run.umbrellas:
+                    if not u.name_en and u.name_ar in translations:
+                        u.name_en = translations[u.name_ar]
+                self._side.update(translations=translations,
+                                  loc=Localizer("en", run.tax, run.umbrellas, translations, run.settings.sla_classes))
+            if run.english_on and stage not in self._side:
+                m, src, en_loc = self._stages[stage]["metrics"], self._stages[stage]["sources"], self._side["loc"]
+                self._side[stage] = {
+                    "context": sections.prune_context(build_context(
+                        m, "en", en_loc, entity_name=run.entity.name_en, vision=run.entity.closing_statement,
+                        sections=run.titles["en"], vocabulary=run.vocab["en"], initiative_sources=src,
+                        initiatives_count=run.settings.initiatives_count,
+                    ), run.shown),
+                    "glossary": _glossary(m, run.tax, run.umbrellas, self._side["translations"], run.entity, run.period,
+                                          run.ar_loc, en_loc),
+                    "sources": [{**x, "name": x["name_en"] or x["name_ar"]} for x in src],
+                }
+            return self._side
+
+    def translator(self, stage: str) -> Callable[[Any], None] | None:
+        """The writer's ``on_part`` hook for this stage: queue the unit's translation."""
+        if not self.run.english_on:
+            return None
+        from .narratives.writer import translate_part
+
+        def start(unit) -> None:
+            side = self.side(stage)[stage]
+            self.run.report(0.78, "ترجمة التقرير إلى الإنجليزية", "Stage 5: Writing the narrative; translating the finished parts")
+            self.jobs.append(self.pool.submit(
+                _staged, "translation", translate_part, unit.part, unit.data, context=side["context"],
+                glossary=side["glossary"], vocabulary=self.run.vocab["en"], sources=side["sources"], unit=unit.unit,
+            ))
+        return start
 
 
-def _methodology_path() -> str | None:
-    """The complaints methodology document the orchestrator loads before stage 1.
+def _staged(stage: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run ``fn`` on a worker thread, tagging any failure with its stage name."""
+    with _named(stage):
+        return fn(*args, **kwargs)
 
-    Vendored into the package at ``resources/`` so it ships with the deployment
-    rather than being looked up relative to a checkout. Returns ``None`` when it is
-    absent: the orchestrator treats the methodology as optional and logs a warning,
-    and a run without it produces a report whose methodology section is thinner —
-    which is better than refusing to run at all.
+
+def _narrative_warnings(warnings: list[BundleWarning], lang: str, outcome) -> None:
+    """What the narrative checks left standing, as caller-facing warnings."""
+    if outcome.unverified:
+        warnings.append(BundleWarning(
+            code="narrative_unverified_figures",
+            message=f"The {'Arabic' if lang == 'ar' else 'English'} narrative still carries figure(s) that are not in "
+                    "the engine output after a corrective retry. Check them before publishing.",
+            detail={"language": lang, "figures": outcome.unverified[:50]},
+        ))
+    if outcome.incomplete:
+        warnings.append(BundleWarning(
+            code="narrative_incomplete",
+            message=f"The model left {len(outcome.incomplete)} {'Arabic' if lang == 'ar' else 'English'} narrative "
+                    "field(s) unwritten even after a retry; they are empty in the report.",
+            detail={"language": lang, "fields": outcome.incomplete},
+        ))
+
+
+def _glossary(metrics: dict[str, Any], tax, umbrellas, translations: dict[str, str], entity: EntityInfo,
+              period: Period, ar_loc, en_loc) -> dict[str, str]:
+    """Arabic term → the English the report already prints for it.
+
+    The translation is told to use these exactly, so a service, umbrella, friction or
+    table label reads the same in the English prose as in the English tables beside it.
+    The translator receives only the entries its text contains.
     """
-    candidate = (
-        Path(__file__).parent / "resources" / "complaints-management-methodology-v4.json"
+    from .engine.wording import (
+        CONTACT_TYPE_AR, CONTACT_TYPE_EN, OUTCOME_LABELS, PROVENANCE, PROVENANCE_EN, REJECTION_REASON_LABELS, SLA_LABELS,
     )
-    return str(candidate) if candidate.exists() else None
+    from .narratives.prompts import FIXED_TERMS_EN
+
+    glossary: dict[str, str] = dict(FIXED_TERMS_EN)
+    glossary.update({CONTACT_TYPE_AR[k]: CONTACT_TYPE_EN[k] for k in CONTACT_TYPE_AR})
+    glossary.update({PROVENANCE[k]: PROVENANCE_EN[k] for k in PROVENANCE})
+    for table in (OUTCOME_LABELS, REJECTION_REASON_LABELS, SLA_LABELS):
+        glossary.update({v["ar"]: v["en"] for v in table.values()})
+    for cls in metrics.get("SLA_REGISTRY", {}).get("classes", []):
+        glossary[cls["name_ar"]] = cls["name_en"]
+        glossary[cls["target_ar"]] = cls["target_en"]
+    for name in tax.names:
+        if tax.en(name):
+            glossary[name] = tax.en(name)
+    for u in umbrellas:
+        if u.name_en:
+            glossary[u.name_ar] = u.name_en
+    glossary.update({k: v for k, v in translations.items() if v})
+    pairs = (
+        ("JOURNEY_MAP", "name_ar", "name_en"),
+        ("GAP_TABLE", "topic_ar", "topic_en"),
+        ("NOTIFICATION_OPPORTUNITIES", "type_ar", "type_en"),
+        ("VALIDATED_FAQS", "question_ar", "question_en"),
+    )
+    for key, ar_field, en_field in pairs:
+        for row in metrics.get(key) or []:
+            if row.get(ar_field) and row.get(en_field):
+                glossary[row[ar_field]] = row[en_field]
+    for key in ("CHANNEL", "DEPARTMENT", "SEVERITY", "SERVICE"):
+        for label in (metrics.get(key) or {}).get("labels", []):
+            english = en_loc.name(label)
+            if label and english and english != label:
+                glossary[str(label)] = english
+    if entity.name_ar and entity.name_en:
+        glossary[entity.name_ar] = entity.name_en
+    glossary[period.label_ar] = period.label_en
+    return {k: v for k, v in glossary.items() if k and v and k != v}
 
 
-# The orchestrator's catch-alls wrap an exception's text into the stage's message —
-# "API error: …", "Stage 4 error: …", "Validation failed: …". That text can carry a
-# fragment of a record or of a model reply, and a failed job's message is readable by
-# whoever polls it. Its own authored messages ("Could not find guidebook JSON", stage
-# 1's column checks) carry no data and stay as they are.
-_WRAPPED_EXCEPTION = re.compile(r"^(API error|Stage \d+ error|Validation failed):")
+def _count(values):
+    from collections import Counter
 
-# How the orchestrator labels an ``APIError`` it caught in stages 3 to 5.
-_GATEWAY_ERROR = "API error:"
+    return Counter(values)
 
 
-def _caller_safe(stage: str, message: str, run_id: str) -> str:
-    """The stage's message, or a stand-in when it carries an exception's text."""
-    if _WRAPPED_EXCEPTION.match(message):
-        return (
-            f"{stage} failed with an internal error. The detail is in the service log "
-            f"under run id {run_id}."
-        )
-    return message
+def _initiative_sources(metrics: dict[str, Any], umbrellas) -> list[dict[str, Any]]:
+    """What an initiative or a use case may cite, each with its engine count."""
+    sources: list[dict[str, Any]] = []
+    if metrics.get("BUNDLE"):
+        names = {u.id: u for u in umbrellas}
+        for uid, count in zip(metrics["BUNDLE"]["ids"], metrics["BUNDLE"]["values"]):
+            u = names.get(uid)
+            sources.append({"id": uid, "kind": "bundle", "name_ar": u.name_ar if u else uid, "name_en": (u.name_en if u else "") or "", "cases": count})
+    for f in metrics.get("JOURNEY_MAP", []):
+        sources.append({"id": f["id"], "kind": "friction", "name_ar": f.get("name_ar", ""), "name_en": f.get("name_en", ""), "cases": f["case_count"]})
+    for g in metrics.get("GAP_TABLE", []):
+        sources.append({"id": g["id"], "kind": "gap", "name_ar": g.get("topic_ar", ""), "name_en": g.get("topic_en", ""), "cases": g["case_count"]})
+    for n in metrics.get("NOTIFICATION_OPPORTUNITIES", []):
+        sources.append({"id": n["id"], "kind": "notification", "name_ar": n.get("type_ar", ""), "name_en": n.get("type_en", ""), "cases": n["cases_eliminated"]})
+    for q in metrics.get("VALIDATED_FAQS", [])[:10]:
+        sources.append({"id": q["id"], "kind": "faq", "name_ar": q.get("question_ar", ""), "name_en": q.get("question_en", ""), "cases": q["frequency"]})
+    dup = metrics.get("DUPLICATES", {})
+    if dup.get("category_count"):
+        sources.append({"id": "DUPLICATES", "kind": "duplicates", "name_ar": "الشكاوى المكررة",
+                        "name_en": "Duplicate complaints", "cases": dup["category_count"]})
+    for i, event in enumerate(metrics.get("EVENTS", []), 1):
+        sources.append({"id": f"E{i}", "kind": "event", "name_ar": f"{event['cluster']} — {event['month']}",
+                        "name_en": f"{event['cluster']} — {event['month_en']}", "cases": event["to"]})
+    return sources
 
 
-def _core42_key() -> str:
-    """The gateway credential the stages expect to be handed.
+def _labels_to_translate(metrics: dict[str, Any], umbrellas, tax, shown=None) -> list[str]:
+    """AI-generated or recorded labels the English report prints — only for shown sections."""
+    shown = set(shown) if shown is not None else {k for k, s in sections.SECTIONS.items() if s.enabled}
+    labels: list[str] = []
+    if metrics.get("ROOT_CAUSE_TOP") and ReportSection.ROOT_CAUSES in shown:
+        labels += metrics["ROOT_CAUSE_TOP"]["labels"]
+        for block in metrics["ROOT_CAUSE_TOP"]["per_bundle"].values():
+            labels += block["labels"]
+    # Umbrella names appear wherever bundles do: Sections 02 and 03, the roadmap's
+    # sources and the executive summary's motives.
+    if shown & {ReportSection.ROOT_CAUSES, ReportSection.CATEGORY_FOCUS, ReportSection.EXECUTIVE_SUMMARY,
+                ReportSection.IMPROVEMENT_ROADMAP}:
+        labels += [u.name_ar for u in umbrellas if not u.name_en]
+    # Event clusters name the appendix's observations and the roadmap's event sources.
+    if shown & {ReportSection.APPENDICES, ReportSection.IMPROVEMENT_ROADMAP}:
+        for event in metrics.get("EVENTS", []):
+            labels.append(event["cluster"])
+    # Recorded values Section 01 prints: services, the CRM's main services, departments, severities.
+    if ReportSection.STATISTICS in shown:
+        for key, cap in (("SERVICE", 12), ("CRM_MAIN_SERVICE", 12), ("DEPARTMENT", 15), ("SEVERITY", None)):
+            if metrics.get(key):
+                labels += metrics[key]["labels"][:cap]
+    catalogue = set(tax.names)
+    return [x for x in labels if x and x not in catalogue and re.search(r"[؀-ۿ]", x)]
 
-    The vendored Core42 client reads its own configuration from the environment and
-    ignores what it is given, but the orchestrator's stages still take an ``api_key``
-    argument and several check it for emptiness before doing work. Reading it from
-    the same settings keeps that check honest rather than passing a placeholder that
-    would let a misconfigured deployment fail deep inside stage 6 instead of at
-    startup.
-    """
-    from .core42 import get_settings as core42_settings
 
-    return core42_settings().api_key
+def _labels_document(run_id, cases, tax, settings, umbrellas, refs) -> dict[str, Any]:
+    """Per-case labels — what the platform stores, and sends back frozen next period
+    (D1–D8). D9–D12 and the analysis labels are recomputed every run; they are here for
+    the platform's case views."""
+    from .analysis.faqs import faq_entries
+    from .engine.wording import PROVENANCE
+
+    names = {u.id: u for u in umbrellas}
+    # ``faq_match`` indexes the catalogue entries FAQ detection judged against, in this order.
+    faq_questions = [e["question_ar"] for e in faq_entries(refs.faq_catalogue)]
+    return {
+        "run_id": run_id,
+        "taxonomy": tax.label,
+        "llm_threshold": settings.llm_threshold,
+        "review_threshold": settings.review_threshold,
+        "umbrella_set_version": refs.umbrellas.version if refs.umbrellas else None,
+        "umbrellas": [{"id": u.id, "name_ar": u.name_ar, "name_en": u.name_en, "new": u.new} for u in umbrellas],
+        "cases": [
+            {
+                "case_id": c.case_id,
+                "label_contact_type": c.contact_type,
+                "label_category": c.category,
+                "label_reason": c.reason or c.evidence,
+                "misrouted": c.misrouted,
+                "label_confidence": c.confidence,
+                "label_provenance": PROVENANCE.get(c.provenance or "", c.provenance),
+                "label_root_cause": c.root_cause,
+                "label_bundle": names[c.bundle].name_ar if c.bundle in names else c.bundle,
+                "bundle_id": c.bundle,
+                "sla_class": c.sla_class,
+                "deadline": c.deadline,
+                "on_time": c.on_time,
+                "overdue": c.overdue,
+                "outcome": c.outcome,
+                "status_rejected": c.status_rejected,
+                "rejection_reason": c.rejection_reason,
+                "duplicate_flag": c.duplicate_flag,
+                "friction_id": c.friction_id,
+                "notification_id": c.notification_id,
+                "deep_reviewed": c.deep_reviewed,
+                "low_confidence": c.low_confidence,
+                "duplicate_of": c.duplicate_of,
+                "faq_id": c.faq_id,
+                "faq_status": c.faq_status,
+                "faq_catalogue_question": faq_questions[c.faq_match] if c.faq_match is not None else None,
+                "corrections": c.corrections,
+            }
+            for c in cases
+        ],
+    }

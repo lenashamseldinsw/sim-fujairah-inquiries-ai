@@ -1,4 +1,4 @@
-# Deployment — Customer Complaints Analytics
+# Deployment — Complaints Analytics
 
 How to run this service on **Azure Functions** or on an **on-prem server**. The code
 is the same in both cases; only the settings differ.
@@ -71,6 +71,27 @@ again, and finally marked `delivery_failed` — paying for the run several times
 The Consumption plan cannot go past 10 minutes, which is too short for a real
 export, and it shuts down idle workers. That is why it is not supported.
 
+#### Sizing the ceiling for a tenant's volume
+
+Every complaint goes to the model once: the keyword rules settle about seven in ten
+(the reference list's statuses, markers and mapped services), and those are asked only
+for their subject — the short, general phrase the journey and FAQ grouping read; the
+rest are classified in batches of 40, `LLM_MAX_CONCURRENCY` (default 5) at a time, and
+the uncertain ones get a deep review in batches of 10. Then, side by side: the journey
+analysis (one embedding call and one model call over at most 60 topic groups), FAQ
+detection (one embedding call, one or two judging calls, one merge call) and, when
+`digital_gaps` is on, one guidebook call. The narrative is three parallel calls, each
+translated the moment it is final.
+
+Measured against Core42 (`gpt-5.1`) on the reference tenant's 2025 export (241
+complaints, the optional sections on, English included): about 2 minutes, 19–22 calls,
+≈ 280–300 k tokens, when the gateway is healthy. One run took 11.8 minutes: an
+embeddings call was refused as overloaded (429, retried after 30 s) and one translation
+request hung until its 240-second timeout before the retry answered — the gateway's
+latency, not the volume, sets the worst case. Classification and the deep review grow
+with the volume (≈ 20 s per 250 cases at the default cap); the analysis and the
+narrative barely do. A few thousand complaints finish well inside the default hour.
+
 The 230-second limit on HTTP responses does not apply here: the API answers
 immediately and the work runs in the queue worker.
 
@@ -100,7 +121,7 @@ keep that sum in check:
 | `CORE42_BASE_URL` | `https://api.core42.ai/v1` |
 | `CORE42_MODEL` | e.g. `gpt-5.1` |
 | `CORE42_MODEL_FAST` | e.g. `gpt-5.1` (may equal `CORE42_MODEL`) |
-| `CORE42_MODEL_DEEP` / `LLM_DEEP_REASONING_EFFORT` | Shared Core42 layer settings used by the inquiries deep review; unused by this service |
+| `CORE42_MODEL_DEEP` | Optional. The deep review's model; defaults to `CORE42_MODEL` |
 | `NOVECOMP_STORAGE_BACKEND` | `blob` |
 | `NOVECOMP_STORAGE_CONNECTION_STRING` | The storage account's connection string, **including `AccountKey`** — without it callers get links they cannot open (see below) |
 | `NOVECOMP_JOB_BACKEND` | `table` |
@@ -118,7 +139,8 @@ keep that sum in check:
 | `NOVECOMP_JOB_TTL_SEC` | `86400` | How long a finished job can still be polled. Report files outlive this |
 | `NOVECOMP_JOB_MAX_CONCURRENT` | `2` | Runs at once per worker. Each holds its whole export in memory |
 | `NOVECOMP_MAX_RECORDS` | `100000` | Larger exports are refused up front |
-| `LLM_MAX_CONCURRENCY` | `5` | Model calls in flight per worker. Raising it usually makes runs *slower* (more 429s) |
+| `LLM_DEEP_REASONING_EFFORT` | `low` | How hard the deep review reasons (`none` · `minimal` · `low` · `medium` · `high` · `xhigh`). gpt-5.1 does not reason without it |
+| `LLM_MAX_CONCURRENCY` | `5` | Model calls in flight per worker; the classifier's batch fan-out follows it. Raising it rarely pays: Core42 meters throughput per key (10 on a full Q2 run: −6% classification time, 7× the 502s and timeouts) |
 | `LLM_ADAPTIVE_CONCURRENCY` | `true` | Halve the in-flight cap on a 429 and grow it back on clean calls; `false` keeps it fixed. See *Several instances share one gateway* |
 | `NOVECOMP_LOG_LEVEL` | `INFO` | |
 

@@ -21,7 +21,7 @@ import asyncio
 import os
 from pathlib import Path, PurePosixPath
 
-from ..api.models.documents import DocumentRef
+from ..models.documents import DocumentRef
 from .base import StorageError
 
 __all__ = ["LocalDirectoryStore"]

@@ -1,0 +1,188 @@
+{
+  "id": "complaint_categories",
+  "version": "v1",
+  "other_category": "شكاوى بلا تصنيف خدمي (\"أخرى\")",
+  "edge_cases": [
+    "A complaint the entity rejected because the same matter was already submitted — the recorded status is a rejection, or the resolution refers to the earlier complaint or report — is a duplicate, whatever its subject.",
+    "A complaint the resolution refers to another entity, or rejects as outside the remit, is out of jurisdiction whatever its subject.",
+    "Classify by what was actually handled: when the description and the resolution disagree, the resolution decides."
+  ],
+  "categories": [
+    {
+      "code": "C1",
+      "name_ar": "شكاوى أمنية وجنائية",
+      "name_en": "Security and criminal complaints",
+      "guidance": "The customer reports a security incident or a crime, or complains about how a criminal or security report was handled.",
+      "signals": [
+        "بلاغ",
+        "البلاغ",
+        "سرقة",
+        "اعتداء",
+        "تهديد",
+        "احتيال",
+        "ابتزاز",
+        "السب",
+        "الضرب",
+        "جنائي",
+        "جنائية",
+        "قضية",
+        "النيابة",
+        "مركز الشرطة",
+        "المخفر",
+        "إزعاج",
+        "مشاجرة",
+        "تحرش",
+        "مفقودات"
+      ],
+      "description_ar": "أفراد يبلغون عن حوادث أمنية أو جرائم يشهدونها أو يتضررون منها، كالاعتداءات والسرقات والانتهاكات التي يرون أنها تستوجب تدخلاً شرطياً فورياً",
+      "description_en": "Individuals reporting security incidents or crimes they witnessed or were harmed by, such as assaults, thefts and violations they consider to require immediate police intervention",
+      "transformability_ar": "نموذج إبلاغ آمن — مع التشفير والخصوصية",
+      "transformability_en": "Secure reporting form — with encryption and privacy protection",
+      "crm_service_aliases": [
+        "فتح البلاغات الجنائية",
+        "الاستعلام عن شكوى",
+        "تنظيم الزيارات بأنواعها لذوي النزلاء والمحاميين والسفارات",
+        "فتح بلاغ لإثبات حالة",
+        "استقبال الحالات الاجتماعية"
+      ]
+    },
+    {
+      "code": "C2",
+      "name_ar": "شكاوى على الخدمات المرورية",
+      "name_en": "Traffic services complaints",
+      "guidance": "The customer objects to a traffic procedure or violation, or asks to correct vehicle or licence data.",
+      "signals": [
+        "مخالفة",
+        "مخالفات",
+        "المخالفات المرورية",
+        "رادار",
+        "مركبة",
+        "المركبة",
+        "رخصة القيادة",
+        "لوحة",
+        "الرمز المروري",
+        "حادث مروري",
+        "ترخيص",
+        "حجز المركبة",
+        "النقاط المرورية",
+        "الغرامة"
+      ],
+      "description_ar": "سائقون ومواطنون يعترضون على إجراءات مرورية أو يطعنون في مخالفات يرون أنها صدرت بالخطأ أو يطالبون بتصحيح بيانات مركباتهم ورخصهم",
+      "description_en": "Drivers and citizens objecting to traffic procedures, contesting violations they believe were issued in error, or asking to correct their vehicle and licence data",
+      "transformability_ar": "بوابة مرورية متكاملة — تقديم وتتبع أونلاين",
+      "transformability_en": "Integrated traffic portal — online submission and tracking",
+      "crm_service_aliases": [
+        "فتح البلاغات المرورية",
+        "إعتراض على المخالفات المرورية",
+        "دفع المخالفات المرورية",
+        "تحديث الرمز المروري",
+        "طلب تحويل المخالفات إلى رخصة القيادة",
+        "تحديث بيانات الملف المروري",
+        "توصيل رخصة القيادة",
+        "تجديد ملكية مركبة",
+        "عرقلة حركة السير",
+        "التحقق من المخالفات المرورية",
+        "تغيير بيان في بطاقة ملكية المركبة"
+      ]
+    },
+    {
+      "code": "C3",
+      "name_ar": "شكاوى خارج الاختصاص والأخرى",
+      "name_en": "Out-of-jurisdiction and other complaints",
+      "guidance": "The complaint concerns another government entity or a matter outside the entity's remit, as the resolution usually says (not our jurisdiction, another authority) — or, filed under no mapped service, the administration of the correctional facilities (inmates, visits, money transfers to inmates).",
+      "rejection_reason": "out_of_jurisdiction",
+      "signals": [
+        "إمارة أخرى",
+        "البلدية",
+        "السجن",
+        "المؤسسة العقابية",
+        "المحكمة",
+        "المنشآت العقابية",
+        "المنشأة العقابية",
+        "النزلاء",
+        "النزيل",
+        "جهة أخرى",
+        "جهة الاختصاص",
+        "خارج الاختصاص",
+        "ليس من اختصاص",
+        "وزارة العمل"
+      ],
+      "description_ar": "متعاملون تقدموا بشكاوى تتعلق بجهات حكومية أو خدمات لا تندرج ضمن صلاحيات الجهة، وإن كانوا يرون أنها الجهة المعنية بتلقيها وتحويلها",
+      "description_en": "Customers who complained about government entities or services outside the entity's remit, although they consider it the right place to receive and refer them",
+      "transformability_ar": "نموذج تحويل ذكي — مع إعادة التوجيه التلقائية",
+      "transformability_en": "Smart referral form — with automatic redirection",
+      "crm_service_aliases": []
+    },
+    {
+      "code": "C4",
+      "name_ar": "شكاوى شهادات وتصاريح",
+      "name_en": "Certificates and permits complaints",
+      "guidance": "The customer asks for, or complains about the delay or refusal of, an official certificate or permit.",
+      "signals": [
+        "شهادة",
+        "شهادات",
+        "حسن سيرة",
+        "تصريح",
+        "تصاريح",
+        "لمن يهمه الأمر",
+        "إصدار الشهادة",
+        "حسن السيرة والسلوك"
+      ],
+      "description_ar": "أفراد يطالبون باستخراج شهادات أو تصاريح رسمية أو يشكون من تأخر إصدارها أو رفضها دون مسوّغ واضح من وجهة نظرهم",
+      "description_en": "Individuals asking for official certificates or permits, or complaining that they were delayed or refused without a clear reason in their view",
+      "transformability_ar": "نظام طلبات موحد — متكامل مع قاعدة البيانات",
+      "transformability_en": "Unified request system — integrated with the database",
+      "crm_service_aliases": [
+        "شهادة حسن سيرة وسلوك - بحث الحالة الجنائية",
+        "طلب ترخيص سلاح",
+        "طلب الموافقة على ترخيص سلاح (سلاح جديد)"
+      ]
+    },
+    {
+      "code": "C5",
+      "name_ar": "شكاوى بلا تصنيف خدمي (\"أخرى\")",
+      "name_en": "Complaints without a service classification (\"Other\")",
+      "guidance": "The recorded service is «أخرى» or unrelated, and the complaint gives no clear sign of a traffic, security, certificate or out-of-remit matter.",
+      "signals": [],
+      "description_ar": "شكاوى لا تشير إلى خدمة محددة من خدمات الجهة",
+      "description_en": "Complaints that name no specific service of the entity",
+      "transformability_ar": "إعادة تصنيف ذكي — بتحليل النصوص",
+      "transformability_en": "Smart reclassification — using text analysis",
+      "crm_service_aliases": [
+        "التحقق من المعاملات المالية",
+        "تحديث البيانات الشخصية - ICP",
+        "التحقق من حالة الطلب"
+      ]
+    },
+    {
+      "code": "C6",
+      "name_ar": "شكاوى مكررة (مرفوضة)",
+      "name_en": "Duplicate complaints (rejected)",
+      "guidance": "The same matter was already submitted and is being or was handled; this complaint was registered again and rejected as a duplicate (its recorded status is usually a rejection).",
+      "rejection_reason": "duplicate",
+      "signals": [
+        "مكرر",
+        "مكررة",
+        "سبق تقديم",
+        "سبق وأن",
+        "نفس الشكوى",
+        "شكوى سابقة",
+        "تم تقديمها سابقا",
+        "الطلب مكرر"
+      ],
+      "description_ar": "متعاملون تقدموا بشكاوى سبق أن رُفعت بشأنها طلبات مماثلة، فأُعيد تسجيلها في النظام وصُنِّفت رسمياً كمكررة ورُفضت دون معالجة موضوعية جديدة",
+      "description_en": "Customers who submitted complaints that had already been raised, re-registered in the system, formally classified as duplicates and rejected without new substantive handling",
+      "transformability_ar": "نظام تصفية آلي — لتجنب الازدواجية",
+      "transformability_en": "Automated filtering system — to prevent duplication",
+      "crm_service_aliases": [],
+      "status_values": [
+        "طلب مرفوض"
+      ],
+      "markers": [
+        "مكرر",
+        "مكررة"
+      ]
+    }
+  ],
+  "examples": []
+}

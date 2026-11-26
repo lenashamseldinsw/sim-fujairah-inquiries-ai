@@ -1,7 +1,10 @@
-# Schema reference — Customer Complaints Analytics
+# Schema reference — Complaints Analytics
 
-Every field of the request and the result, including the parts OpenAPI can only type
-as `object`.
+Every field of the request and the result. The OpenAPI document at `/docs` has the
+same models; this adds what it cannot say — which inputs are required, what each
+engine key is computed from, and what the model writes versus what the engine counts.
+The ids (U, X, D, O, S) are the BO's, from *Differences from the Inquiries
+Implementation* v1.1.
 
 ---
 
@@ -11,144 +14,187 @@ as `object`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `records` | `ComplaintRecord[]` | ✔ | At least one. |
-| `options` | `AnalysisOptions` | | Defaults apply when omitted. |
-| `entity` | `EntityInfo` | ✔ | No defaults of its own. |
+| `records` | `ComplaintRecord[]` | yes, ≥ 1 | One per case. |
+| `settings` | `TenantSettings` | no | X1–X16, each with its default. |
+| `reference_lists` | `ReferenceLists` | no | The categories default to the preset `complaint_categories_v1`. |
+| `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
+| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (the optional sections to switch on). |
+| `entity` | `EntityInfo` | yes | Identity and branding. |
 
-### `AnalysisOptions`
+A request missing a required column is refused with `422 missing_required_columns`
+and the message *"The following input field(s) were missing or unmapped: …"*, naming
+each with its U-id ([`api.md`](api.md)).
 
-| Field | Type | Default | Notes |
+### `ComplaintRecord` — the universal columns
+
+Records are keyed by the canonical names below. A key spelled like any listed alias, or
+the Arabic or English label, is renamed on the way in; matching folds ه/ة, the hamza
+forms of alef, ى/ي, diacritics, tatweel, spaces/underscores/hyphens and case (R4).
+`(Do Not Modify) …` system columns are dropped and listed in the parse log. Unknown keys
+are kept as unmapped pass-throughs and never read by a section.
+
+**Required means the column, not the value.** The required set is U1 · U2 · U3 · U5 ·
+U9 (BO v1.1 §3). A required column is present when any record carries it. A blank
+`case_id` marks an export artefact row — dropped and counted. A blank description or
+resolution is kept and degrades to «لم يُزوَّد». Severity (U7) and status (U12) are
+required in substance: without them timeliness and the handling outcome read "not
+available" and the run goes on (`section_not_available`).
+
+| Id | Field | Arabic / English | Kind | Required | Also recognised as | Role |
+|---|---|---|---|---|---|---|
+| U1 | `case_id` | رقم الطلب / Case ID | text | **yes** | `Case Number`, `case_number`, رقم الحالة | Dedup key; evidence ids. A row without one is an export artefact: dropped and counted. |
+| U2 | `description` | تفاصيل الطلب / Description | long_text | **yes** | `case_details`, وصف الحالة | What the customer complained about. Classification input H; redacted before any model sees it. |
+| U3 | `resolution_text` | الحل / Resolution | long_text | **yes** | `Resolution Response`, `resolution`, رد المعالجة | What the entity did. Classification input I — outranks the description. Also the source of the duplicate marker (X14) and the rejection-reason keywords (D11). |
+| U4 | `case_type` | نوع المكالمة / Recorded type | text |  | `Case Type`, `contact_type`, نوع الحالة | The CRM's own type label. Read only to confirm the scope: recorded complaints (X4 is fixed). |
+| U5 | `crm_service` | الخدمة / Recorded service | text | **yes** | `Service Name`, `service` | The CRM's service tag. The service distribution and the gap table key on it. |
+| U6 | `crm_service_group` | الخدمة الرئيسية / Recorded main service | text |  | `Service Category`, `main_service` | The CRM's service grouping. Classifier context and the main-service chart. |
+| U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, شدة الشكوى | Severity distribution, and the SLA class (D9) through the registry (X2). |
+| U8 | `channel` | قناة تقديم الخدمة / Channel | text |  | `Case Channel`, `service_channel`, قناه تقديم الخدمة, القناة | Channel mix and the digital-channel share. |
+| U9 | `opened_datetime` | تاريخ الإنشاء / Opened date-time | datetime | **yes** | `Date Opened`, `date_opened`, `Created On` | Period anchor and the monthly distribution. |
+| U10 | `closed_datetime` | تاريخ إغلاق الطلب / Closed date-time | datetime |  | `date_closed`, تاريخ الإغلاق, `Date Closed` | Closed-cases count and the on-time computation. Blank means open. |
+| U11 | `sla_status` | إغلاق الطلب خلال الوقت المحدد / SLA status | text |  | `SLA Color`, `sla_compliance`, سلا امتثال, `SLA Status` | The CRM's own on-time flag. Shown beside the computed on-time rate, never instead of it (BO ruling C-2, re-ruled 2026-11-11). |
+| U12 | `status` | الحالة / Status | text |  | `Status`, الحالة SLA, `Case Status` | The handling outcome (D10) through the status vocabulary (X13) and the formal rejection rate. |
+| U13 | `department` | الإدارة العامة / Department | text |  | `general_administration`, إدارة عامة, `Department` | Department distribution (§3.4), with each department's dominant category. |
+| U14 | `owner` | المالك / Owner | text |  | `Owner` | A queue or a person; read only for agent-level reporting (X9). |
+| U16 | `sub_classification_hint` | التصنيف الفرعي / Sub-classification hint | text |  | `sub_classification` | A hint for the rule chain when it names a complaint category. |
+| U17 | `escalation_datetime` | موعد التصعيد / Escalation date-time | datetime |  | `Next Escalation Date` | Carried. Escalation tracking needs a column the CRM does not export (C-11). |
+| U18 | `entity` | الإمارة / Entity / emirate | text |  | `Entity`, الجهة | Scoping a multi-entity export. |
+| U19 | `accepted_datetime` | تاريخ القبول / Accepted date-time | datetime |  | — | Acknowledgement time (X16): accepted − opened. |
+| U20 | `classified_datetime` | تاريخ التصنيف / Classified date-time | datetime |  | — | Carried. |
+| U21 | `first_response_datetime` | تاريخ أول رد / First-response date-time | datetime |  | — | Carried. |
+| U22 | `resolved_datetime` | تاريخ الحل / Resolved date-time | datetime |  | `Resolved On` | Carried. |
+| U23 | `customer_verdict` | رأي المتعامل / Customer verdict | text |  | — | Carried. |
+| U24 | `reopen_flag` | إعادة فتح / Reopen flag | flag |  | — | Carried. |
+| U25 | `fcr_flag` | الحل من أول اتصال / First-contact resolution flag | flag |  | `FCR` | Carried. |
+| U25b | `closure_reason` | سبب الإغلاق / Closure reason | text |  | — | Carried. |
+| U25c | `satisfaction_score` | درجة الرضا / Satisfaction score | number |  | — | Carried. Satisfaction (O33) is reported from the survey figure (X15). |
+| U-title | `crm_title` | عنوان الحالة / Case title | text |  | `Case Title` | The CRM's auto-title. Never used as truth (codebook golden rule). |
+| U-updated | `updated_datetime` | تاريخ التحديث / Updated date-time | datetime |  | `Updated Date` | Last touch. Not a closure proxy unless the tenant says so. |
+
+#### Frozen labels (D1–D8)
+
+Labels an earlier run settled and the platform stored — or, for the reference fixtures,
+the delivered classification workbook's category («نوع الشكوى»). The classifier fills
+only what is missing and never overwrites one. `label_provenance` accepts the Arabic or
+English provenance names; labels supplied without one are treated as reviewed
+(`deep_review`). D9–D12 are rules over the columns, recomputed every run, never frozen.
+
+`label_contact_type` takes the keys `complaint` · `incident` · `service_request` ·
+`suggestion` · `compliment` · `inquiry`, or the Arabic «شكوى · بلاغ · طلب خدمة · اقتراح ·
+ثناء · استفسار».
+
+| Id | Field | Recognised as |
+|---|---|---|
+| D1 | `label_contact_type` | التصنيف الفعلي, `actual_contact_type`, نوع التواصل الفعلي |
+| D2 | `label_category` | نوع الشكوى, `complaint_category`, `category`, فئة الشكوى, تصنيف الشكوى |
+| D3 | `label_reason` | سبب التصنيف, `classification_reason` |
+| D5 | `label_confidence` | ثقة النموذج, ثقة التصنيف, `confidence` |
+| D6 | `label_provenance` | مصدر التصنيف, مصدر السبب الجذري, `provenance` |
+| D7 | `label_root_cause` | السبب الجذري للشكوى, `root_cause`, السبب الجذري |
+| D8 | `label_bundle` | حزمة السبب الجذري, الحزمة الموضوعية, `bundle`, `umbrella` |
+
+#### Sensitive columns — excluded at ingest (R3)
+
+Accepted only so their values can redact the same row's free text; then dropped. They
+are never stored, sent to a model, logged or written to an artefact. *Resolved by*
+names a member of staff, so it is excluded here too (X9).
+
+| Field | Recognised as |
+|---|---|
+| `customer_name` | اسم مقدم الطلب, Customer, `applicant_name`, اسم المتعامل, `Customer Name` |
+| `nationality` | الجنسية, Nationality |
+| `national_id` | رقم الهوية, ID number, `emirates_id`, `id_number`, `Emirates ID` |
+| `mobile` | الهاتف الجوال, Mobile, `mobile_number`, `phone`, رقم الهاتف, `Phone` |
+| `employee_number` | الرقم الوظيفي, Employee number, الرقم الوظيفى |
+| `created_by` | انشاء بواسطة, Created by, إنشاء بواسطة |
+| `email` | البريد الإلكتروني, Email, `e-mail` |
+| `resolved_by` | تم الحل بواسطة, Resolved by, `resolved_by_name` |
+
+#### How values are read
+
+`""`, `"-"`, `"--"`, `"nan"`, `"none"`, `"null"`, `"n/a"`, `"na"`, `"#n/a"`, `"#null!"` and a
+float `NaN` are blank. Whitespace inside a value is collapsed. A number, date or
+boolean in a text column is stringified; a dict or list is rejected.
+
+- **Dates** — ISO 8601 first, then day-first (`03/04/2026` is 3 April). The same rule
+  reads the period and every per-case date.
+- **The CRM's on-time flag** — `sla_status` is read as yes / no: `نعم`/`لا`, yes/no,
+  booleans, SLA colours (green = on time). Anything else is "not flagged".
+- **Recorded type** — `case_type` is read to `complaint` · `incident` · `inquiry` ·
+  `service_request` · `suggestion` · `compliment`; only recorded complaints — and rows
+  whose type is blank or unknown — are in scope (X4 is fixed). `settings.case_type_map`
+  covers a tenant's own values.
+- **Invisible marks** — direction and zero-width marks a CRM leaves in a value
+  («\u200fتم الموافقة على الحل») are removed before any comparison.
+- **Bilingual labels** — "English - عربي" values are split; either half matches.
+- **Free text** is redacted before anything reads it: names → `[الاسم]`, Emirates ID →
+  `[الهوية الإماراتية]`, case and tracking references → `[رقم التتبع]`, dates →
+  `[تاريخ]`, amounts → `[مبلغ]`, employer names → `[جهة العمل]`, phone / e-mail →
+  `[بيانات اتصال]`. Links are kept.
+
+### `TenantSettings` — X1–X16
+
+| Id | Field | Default | Notes |
 |---|---|---|---|
-| `language` | `"ar"` \| `"en"` | `"ar"` | Which report the caller asked for. Echoed back as `primary_language`. The **Arabic report is always produced** — the analysis runs in Arabic. To decide whether English exists at all, use `include_english`. |
-| `include_english` | `bool` | `true` | Produce the English report. A full translation of all nine sections and the largest block of tokens in a run; `false` roughly halves cost and wall clock. |
-| `granularity` | `"monthly"` \| `"quarterly"` \| `"semi_annual"` \| `"annual"` \| `null` | `null` | How to label the period. Omit to derive it from the case dates. **Setting it does not filter the data** — every record sent is analysed; only the label changes. |
+| X1 | `source_system` | — | Printed in the introduction and the sources table. |
+| X2 | `sla_classes` | urgent · normal · complex | The SLA registry: `[{ key, name_ar, name_en?, severity_values[], target, unit, kpi_target_pct }]`. `unit` is `calendar_hours` · `working_hours` · `working_days`. Default — urgent («طلب حرج») 24 calendar hours, normal («طلب روتيني») 5 working days, complex («طلب معقد») 15 working days, 100% each. A severity no class lists is «unspecified», reported, never dropped. One class is the single-target case. |
+| X3 | `timeliness_framework` | `entity_methodology` | Or `tamm` · `gsr` · `other`: names where the registry comes from, in the methodology. |
+| X4 | — | recorded complaints | Fixed; not a setting. |
+| X5 | `llm_threshold` | 0.75 | Rule-chain confidence below this → the model. |
+| X6 | `review_threshold` | 0.65 | Below this, or still breaking a root-cause rule → the deep AI review. Still below after it → `low_confidence`, counted with its best labels. ≤ X5. |
+| X7 | `digital_channel_definition` | `all_non_phone` | Or `live_chat_and_self_service`. `digital_channels` overrides with an explicit list. NCRM is digital by default (C-6). |
+| X8 | `root_cause_extraction` | `false` | Root causes, umbrellas, Sections 02–03 (C-8). |
+| X8a | `umbrella_count_range` | `"6–10"` | The discovery step's target. |
+| X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
+| X10 | `focus_categories_count` | 2 | Section 02 (1–5). |
+| X11 | `working_calendar`, `public_holidays` | `"Mon–Fri 07:30–15:30"`, `[]` | The working week and hours for the working-day and working-hour classes; holidays maintained by the Client Admin. Without a holiday list the methodology says so. |
+| X12 | `comparison_basis` | `previous_period` | Or `same_period_last_year`. |
+| X13 | `status_vocabulary` | approved «تم الموافقة على الحل» · rejected «طلب مرفوض» · completed «طلب منجز» | Lists per outcome; `rejection_keywords` — `duplicate` and `out_of_jurisdiction` keyword lists over the resolution, D11's second step. |
+| X14 | `duplicate_keywords` | `["مكرر"]` | The duplicate marker in the resolution (D12). |
+| X15 | `satisfaction_target_pct`, `satisfaction_result_pct` | — | O33: reported only with the survey result; otherwise "not measured this period". |
+| X16 | `acknowledgement_target_hours` | 24 | Computed only when the export carries `accepted_datetime` (U19). |
+| — | `frictions_count` / `priority_faqs` / `initiatives_count` | 6 / 6 / 6 | Design constants (BO §9), not model output. |
+| — | `topic_similarity` | 0.80 | Journey analysis: complaints of one category whose texts embed at least this similar form one topic group. |
+| — | `faq_group_similarity` / `faq_min_cases` | 0.85 / 3 | FAQ detection: texts at least this similar are one question; the smallest group that can be a priority FAQ. |
+| — | `near_duplicate_similarity` | 0.95 | A case whose description + resolution embed at least this close to an earlier case's copies its labels. 1.0 turns it off. |
+| — | `event_threshold_pct` / `event_min_cases` | 50 / 10 | EVENTS. |
+| — | `top_root_causes` / `root_causes_per_bundle` | 12 / 5 | ROOT_CAUSE_TOP. |
+| — | `queue_owner_pattern` | `SM-ND\|queue\|قائمة\|فريق\|إدارة` | Regex telling queues from people. |
+| — | `case_type_map` | — | Recorded value → canonical type. |
 
-Deliberately short: the knobs here are the ones the pipeline honours. An option the
-six stages ignored would be a lie in the OpenAPI document.
+### `ReferenceLists`
 
-### `ComplaintRecord`
+| Field | Required | Shape |
+|---|---|---|
+| `taxonomy` | no | `"complaint_categories_v1"` (the default), or `{ categories: [{ name_ar, name_en?, code?, signals[], guidance?, rejection_reason?, description_ar/en?, transformability_ar/en?, crm_service_aliases[] }], edge_cases[], other_category?, examples[] }`. `rejection_reason` is `duplicate` or `out_of_jurisdiction` — D11's first step. |
+| `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, category?, keywords[] }]` — the published FAQs; with it each priority FAQ is marked published / not published (C-18). |
+| `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the platform's default list; `{}`: none. |
+| `guidebook` | no | `{ title, pages, year, topics[], entries: [{title, text}] }`, or the extracted-guidebook shape unchanged — the gap analysis's reference (O16). |
+| `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set (X8). |
 
-Every field accepts two names — the `snake_case` one and the normalised Arabic column
-— and a payload may mix them. Unknown keys are **kept** and passed through to the
-dataframe, so a tenant recording an extra column has it counted in the "structured
-fields" figure the methodology section prints.
+**The `complaint_categories_v1` preset** is the reference tenant's six categories (C-4):
+security and criminal · traffic services · out of jurisdiction and other
+(`out_of_jurisdiction`) · certificates and permits · without a service classification
+(«أخرى», the catch-all) · duplicate (`duplicate`) — each with its signals, guidance,
+description and digital-transformation potential, in Arabic and English.
 
-| JSON name | Arabic column | Required | Notes |
-|---|---|---|---|
-| `case_number` | `رقم_الطلب` | ✔ | A string, not a number: leading zeros are meaningful. |
-| `case_details` | `تفاصيل_الطلب` | ✔ | What the customer complained about. A free-text field the classification reads. |
-| `resolution` | `الحل` | ✔ | How it was answered. The second free-text field, and what the gap analysis compares against the guidebook. |
-| `service` | `الخدمة` | ✔ | **Required here, unlike the inquiries module** — it is the primary signal the complaint classification runs on. |
-| `main_service` | `الخدمة_الرئيسية` | | The parent service, where a two-level tree is recorded. |
-| `severity` | `شدة_الطلب` | | As assigned by the source system; not re-derived from the text. |
-| `contact_type` | `نوع_المكالمة` | | Where present, what the reclassification rate is measured against. |
-| `status` | `الحالة` | | Feeds closure reporting alongside the closure date. |
-| `service_channel` | `قناة_تقديم_الخدمة` | | Open vocabulary; drives the digital-submission analysis. |
-| `date_opened` | `تاريخ_الإنشاء` | | The reporting period is derived from these. |
-| `date_closed` | `تاريخ_الإغلاق` | | Null or empty means still open. |
-| `closed_within_sla` | `إغلاق_الطلب_خلال_الوقت_المحدد` | | Yes/no. See below. |
-| `resolved_by` | `تم_الحل_بواسطة` | | Feeds the per-handler workload view. |
-| `general_administration` | `الإدارة_العامة` | | Drives the workload map's per-department view. |
-| `created_by` | `انشاء_بواسطة` | | Who entered it into the source system. |
-| `owner` | `المالك` | | Current owner. |
-| `emirate` | `الإمارة` | | Where recorded. |
-| `applicant_name` | `اسم_مقدم_الطلب` | | ⚠️ **Personal data.** |
-| `nationality` | `الجنسية` | | ⚠️ **Personal data.** Open vocabulary. |
-| `national_id` | `رقم_الهوية` | | ⚠️ **Personal data.** |
-| `mobile` | `الهاتف_الجوال` | | ⚠️ **Personal data.** |
-| `employee_number` | `الرقم_الوظيفي` | | ⚠️ **Personal data.** Where the complaint concerns an employee. |
+### `History`
 
-> ⚠️ **The five fields marked above identify a real person, and everything sent is
-> written into the stored workbook.** Send them only if the report needs them. The
-> error handler never echoes a rejected record back, for exactly this reason.
-> `PERSONAL_DATA_FIELDS` is exported from `api.models` so a caller can strip them in
-> one step.
-
-#### How blank values are read
-
-A spreadsheet export carries several spellings of "empty", and all of them mean the
-same thing. `""`, `"  "`, `"-"`, `"--"`, `"nan"`, `"none"`, `"null"`, `"n/a"`, `"na"`,
-`"#n/a"`, `"#null!"` and a float `NaN` are all read as no value — case-insensitively,
-after collapsing whitespace.
-
-Any of these means `null`, and a `null` reaches the pipeline as an empty cell — exactly as the
-original app read it from Excel. That holds for the required columns too, except
-`case_number`, where a blank value is a validation error.
-
-**Required means the column, not the value.** Every record must carry these keys, but `case_details`, `resolution`, `service` may be `null` for a blank cell — the pipeline keeps such rows and routes them down its fallback path, and refusing them would sink a whole export over one blank resolution. `case_number` is the exception: it must have a value, or the case cannot be traced back to its row in the workbook. Send `null` for a blank cell rather than leaving the key out; a missing key means the column is missing.
-
-Whitespace inside a value is *collapsed*, not merely stripped: Arabic pasted out of a
-web form carries newlines and runs of spaces mid-string, and the pipeline compares
-these values against each other.
-
-A number, date or boolean in a text column is stringified — an ordinary export
-artefact. A **dict or list is rejected**: that cannot come from a cell, and `str()`
-would turn a caller's structural mistake into a plausible-looking value that survives
-into the report.
-
-#### Yes/no fields
-
-`closed_within_sla` accepts `"نعم"`/`"لا"`, `"yes"`/`"no"`, `"y"`/`"n"`, `"true"`/`"false"`,
-`1`/`0` and real booleans. Anything unrecognised becomes `null` rather than being
-guessed — a cell reading "partially" is not a no, and treating it as one would move a
-case into the compliant column.
-
-#### Dates
-
-Any format pandas can read; ISO 8601 is safest. **ISO is tried first**, because
-`2025-01-05` is unambiguously 5 January and a day-first reading turns it into 1 May.
-Only what ISO cannot read is retried day-first, which is right for the ambiguous slash
-formats the regional source systems produce — there `03/04/2025` is 3 April.
-
-An unreadable date is dropped rather than raised on. A run whose period is weakly
-labelled is still a run worth doing.
+`{ previous_period?: PeriodSnapshot, same_period_last_year?: PeriodSnapshot }`. A
+`PeriodSnapshot` is what every bundle returns as `snapshot`: `label_ar`, `label_en`,
+`total_cases`, `closed_cases`, `on_time_pct`, `digital_share_pct`,
+`formal_rejection_rate`, `misrouted_rate`, `preventable_cases`, `channel_pct`,
+`category_counts`, `outcome_counts`, `bundle_counts`.
 
 ### `EntityInfo`
 
-| Field | Type | Required | Notes |
-|---|---|---|---|
-| `name_ar` | `string` | ✔ | Used when the report language is `ar`. |
-| `name_en` | `string` | ✔ | Used for `en`, and slugified into every storage key. |
-| `name_short` | `string` | | Identity line under the name on the cover. |
-| `logo_base64` | `string` | | With or without a `data:image/...;base64,` prefix. **The HTTP form.** |
-| `logo_path` | `string` | | A path on the *server's* filesystem — library use only. Mutually exclusive with `logo_base64`. |
-| `brand.primary` | hex colour | | Defaults to NoveAI Navy `#201853`. **Carried but not yet applied** — see below. |
-| `brand.secondary` | hex colour | | Defaults to NoveAI Magenta `#7E2362`. Likewise. |
-| `closing_statement` | `string` | | Replaces the model-written closing when present. |
-| `center_name_ar` / `_en` | `string` | | Sub-unit shown on the cover. |
+`name_ar`, `name_en` (required); `name_short`, `center_name_ar`, `center_name_en`,
+`logo_base64` (or `logo_path`, server-side), `brand: { primary, secondary }`,
+`closing_statement` (the vision statement the closing ties to).
 
-**No tenant defaults, ever.** Names are required; everything else is simply absent
-when not given. Defaulting any of it would mean a tenant that supplies a name but no
-logo silently prints someone else's.
-
-A logo that will not decode is **dropped with a log warning**, not raised on: a cover
-without a logo is cosmetic, and throwing away six stages of analysis over a malformed
-data URI is not a trade anyone would choose.
-
-**`brand` drives the document's look.** Headings, section banners, table headers, the
-cover and the table of contents take `primary`; accents take `secondary`. Charts take
-`primary` for their accent series.
-
-Two deliberate exceptions:
-
-* **Semantic colours are not brandable.** The red in the severity palette means
-  critical, and the neutral greys beside it carry no identity. Repainting them in a
-  tenant's brand would destroy meaning. This is the same reasoning that makes
-  `STATUS_COLORS` platform-locked.
-* **Omitting `brand` is not the same as sending its defaults.** `BrandColors` defaults
-  to the NoveAI palette because it is a shared contract model that must carry no
-  organisation's colours — but a request that leaves `brand` out renders in the
-  report's own design palette instead, which is what every report looked like before
-  theming existed. Send `brand` explicitly to override it, including if you genuinely
-  want the NoveAI palette.
-
-A malformed colour (`"navy"`, `"#12345"`, a non-string) falls back to the design
-palette rather than reaching the document, where a bad value produces a file Word
-offers to repair. `#abc` shorthand and a missing `#` are both accepted.
-
-`STATUS_COLORS` — `compliant` `#2E8B6B`, `watch` `#C68A2E`, `breach` `#B5393F` — is
-**platform-locked** and not tenant-configurable: a compliant cell must read the same
-across every tenant.
+**Colours (Prerequisites §5).** Without `brand`: NoveAI Navy `#201853` and Magenta
+`#7E2362`. The on time / open / late colours `#2E8B6B` / `#C68A2E` / `#B5393F` are
+platform-locked.
 
 ---
 
@@ -156,126 +202,152 @@ across every tenant.
 
 ### `ComplaintsBundle`
 
-| Field | Type | Notes |
+| Field | Notes |
+|---|---|
+| `run_id` | Job id, log correlation id, part of every artefact key. |
+| `period` | The reporting window, from the opening dates. |
+| `total_cases` | `\|S\|` — recorded complaints after artefact rows and duplicates. The one denominator (R2); mis-routed contacts are inside it. |
+| `metrics` | The engine output — below. |
+| `narratives` | `{ ar, en? }` — `ReportNarratives`: `report` and `sections`. |
+| `classification` | `ClassificationSummary` — below. |
+| `charts` | `ChartSpec[]` — select by `key`. |
+| `report` | `{ ar, en? }` — the report's sections as data. |
+| `documents` | `RunDocuments`. |
+| `snapshot` | `PeriodSnapshot` — store it; send it back as `history`. |
+| `usage` | `RunUsage`. |
+| `warnings` | `BundleWarning[]` — [`api.md`](api.md) lists the codes. |
+| `primary_language` | As requested. |
+
+### `metrics` — the engine output
+
+Every number the report prints is here; the prose is checked against it. `S` is the
+case set; the *in-scope* cases are those whose contact type is not mis-routed
+(complaints, incidents, service requests, and cases without a type).
+
+| Key | Output | Computed as |
 |---|---|---|
-| `run_id` | `string` | 12 hex chars. Also the job id, the log correlation id, and part of every storage key. |
-| `period` | `Period` | The window the run covers. |
-| `total_cases` | `int` | Cases analysed after validation — the denominator for every percentage. |
-| `metrics` | `object` | The deterministic ground truth. **Detailed below.** |
-| `charts` | `ChartSpec[]` | Select by `key`, never by position. |
-| `report` | `{ "ar": object, "en"?: object }` | The report as structured data. **Detailed below.** |
-| `documents` | `RunDocuments` | Where the artefacts were filed. |
-| `usage` | `RunUsage` | Tokens and cost, in total and per stage. |
-| `warnings` | `BundleWarning[]` | Non-fatal problems. Empty on a clean run. |
-| `primary_language` | `"ar"` \| `"en"` | What was **asked for**, not what was produced. |
+| `KPI` | O1–O6, O28 | `total_cases` = \|S\|; `in_scope_cases`; `classified` (in scope with a category); `misrouted`, `misrouted_rate`; `closed_cases`, `open_cases`, `closure_rate`; `on_time_pct`, `crm_on_time_pct`; `formal_rejection_rate`, `rejected`, `not_rejected_pct`; `digital_share_pct`; `top_category` {name, count, pct of in scope}; period label and range; `deep_reviewed`; `low_confidence_after_review` |
+| `MONTHLY` | O19 | counts of S by opening month, % of S, month-over-month change |
+| `CATEGORY` | O13 | D2 over the in-scope cases, % of them, a «غير مصنَّف» row; each category's description and transformation potential from the reference list |
+| `ACTUAL_TYPE` | O8 | D1 over S |
+| `MISROUTED` | O3 | inquiries, suggestions and praise: count, % of S, by type, every case id |
+| `SERVICE`, `CRM_MAIN_SERVICE` | O9 | U5 and U6 over S |
+| `CHANNEL` | O12, O5 | counts and % of S by channel as recorded, with the digital flag |
+| `SEVERITY` | O11 | U7 over S |
+| `CLOSED` | O2 | closed (a closure date) and open |
+| `OUTCOME` | O27 | D10 over S — approved · rejected · completed · open, exclusive and summing to \|S\|; an open case counts only as open (C-13); «unspecified» only when a closed case's status matches no list |
+| `REJECTION` | O28 | the rejected *status* ÷ \|S\|, open ones included (C-1); `rejected_open`; the duplicate category beside it |
+| `REJECTION_REASONS` | O29 | D11 over the rejected-status cases: reason, count, % of rejected |
+| `DUPLICATES` | O30 | the duplicate-category count beside the D12 keyword count |
+| `TIMELINESS` | O4 | on time from the timestamps against the registry, over closed cases; `open`, `overdue` (open and past the deadline at the period end); `crm_flag` — the CRM's figure over the same closed cases, and how many it flags on time that the timestamps show late |
+| `SLA_BY_CLASS` | O32 | per class: cases, closed, on time, late, open, overdue, compliance %, KPI target, met |
+| `SLA_BANDS` | O10 | on time · late · open per class, for the stacked chart |
+| `ACKNOWLEDGEMENT` | X16 | accepted − opened within the target, when U19 is sent |
+| `SATISFACTION` | O33 | the supplied result against X15, or not measured |
+| `DEPARTMENT` | O14 | U13 over S, with each department's dominant category |
+| `LATE_BY_CATEGORY` | — | late share per category (≥ 5 measured cases) |
+| `JOURNEY_MAP` | O15 | frictions: name, root-cause category, remedy, `case_count` = the cases of the topic groups assigned to it |
+| `NOTIFICATION_OPPORTUNITIES` | O18 | type, trigger, message, channel, impact, `cases_eliminated` |
+| `PREVENTABLE` | O31 | the distinct cases carrying a notification id, % of S (C-10) |
+| `VALIDATED_FAQS` | O17 | up to six: question (AR/EN), `frequency` = cases carrying its id, `published` (with a catalogue), category |
+| `GAP_TABLE` | O16 | per friction against the guidebook: topic, cases, status, excerpt, gap type, recommendation |
+| `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_CATEGORY`, `LATE_BY_BUNDLE`, `CATEGORY_FOCUS` | O22–O26 | X8 only |
+| `EVENTS` | — | a category's (or umbrella's) month-over-month rise ≥ `event_threshold_pct` and ≥ `event_min_cases` |
+| `CLASSIFICATION_QUALITY` | O21 | provenance split, mean confidence, share ≥ X5, deep-reviewed, duplicates reused, low-confidence, unclassified |
+| `SLA_REGISTRY` | S2 | the classes, targets, units, calendar and vocabulary this run used — stamped in the methodology |
+| `COMPARISON` | O20 | against `history`: totals, on-time, digital share, rejection rate, mis-routed rate, channels, categories |
+| `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` | R2 | what was dropped and why; fixed-wording recommendations for missing fields; data-quality notes (no holiday list, CRM flag disagreeing with the timestamps) |
 
-### `Period`
+**What the model decides, and what it never does.** It writes labels (contact type,
+category, root cause, a published verdict per FAQ group), names umbrellas, frictions,
+priority FAQ questions, notification opportunities and gap assessments, and writes
+prose. It never writes a count — nor an FAQ answer: every figure above is computed from
+labels and group assignments, and D9–D12 are rules.
 
-`granularity`, `index` (1-12 / 1-4 / 1-2 / 1), `year`, `start`, `end` (ISO dates),
-`label_ar`, `label_en`.
+### `ClassificationSummary`
 
-Named off the **end** of the span: a run lapping into a new quarter is still a report
-about the quarter that closed. Identical in shape to module 01's, so one parser reads
-both.
+`taxonomy`, `llm_threshold`, `review_threshold`, `provenance` (D6 split), `mean_confidence`,
+`deep_review` (`reviewed`, `low_confidence`, `duplicates_reused`, up to 500
+`low_confidence_case_ids`, `truncated`), `umbrella_set_version`, `umbrellas` (X8).
 
-### `metrics` — the ground truth
+### `narratives` — `ReportNarratives`
 
-OpenAPI types this as `object` because its contents follow the data. Every figure the
-report prints comes from here, and **this is what to check the prose against.**
-Nothing in it is recomputed — recomputing would create a second source of truth that
-could disagree with the document.
+`report` is `ComplaintsReportNarratives`: `intro_statement`, `executive_summary`,
+`comparative_analysis`, `statistics_intro`, `monthly_narrative`, `category_narrative`,
+`channel_narrative`, `handling_outcome_narrative`, `rejection_reasons_narrative`,
+`timeliness_narrative`, `departments_narrative`, `misrouted_narrative`,
+`category_focus_narratives[]`, `root_causes_intro`, `bundle_distribution_narrative`,
+`bundle_by_category_narrative`, `bundle_narratives[]`, `top_root_causes_narrative`,
+`timeliness_by_bundle_narrative`, `digital_transformation_narrative`,
+`notifications_narrative`, `roadmap_intro`, `initiatives[]` (`title`, `horizon`,
+`bundle_ref`, `addresses_cases`, `description`, `expected_impact`, `effort`),
+`key_findings[]`, `recommendations[]`, `closing_statement`, `transformation_axes[]`
+(`axis`: accuracy · availability · intelligence, `items[]`), `kpi_summary[]` (volume
+reduction · handling quality · preventable), `methodology_note`, `event_narratives[]`,
+`friction_points[]`, `top_category_short`. Conditional fields are empty when their
+input is absent. `addresses_cases` is the referenced item's engine count.
 
-| Key | Type | Meaning |
+`sections` is `SectionNarratives`, the optional sections' prose: `journey_narrative`,
+`digital_gaps_narrative`, `gap_root_causes_narrative`, `ai_use_cases_intro`,
+`ai_use_cases[]` (`title`, `function`, `source_ref`, `effort`, `impact_cases`).
+
+### `report` — the sections as data
+
+`{ document_name, language, rtl, entity, period, cover, metadata, sections[] }`. `cover`
+has `tiles` — O1, O5, O28, O4, O6 — and `extra_tiles` (O2, O31, the CRM figure, O3).
+Each section has `id`, `key` (`ReportSection`), `title`, and any of `content`, `bullets`,
+`tables` (`columns`, `rows`), `charts`, `notes`, `subsections`.
+
+| `key` | Title (AR · EN) | Present |
 |---|---|---|
-| `total_cases` | `int` | Cases after validation. |
-| `classified_cases` | `int` | Cases carrying a final classification. Equals `total_cases` on a complete run. |
-| `rule_classified_count` | `int` | Settled by stage 2's rules, with no model call. |
-| `llm_queue_count` | `int` | Handed to stage 3 because the rules were not confident. |
-| `human_review_count` | `int` | Stage 3 was not confident either. Counted in the totals; flagged in the workbook. |
-| `reclassified_count` | `int` | Cases whose true type differs from what was recorded. |
-| `reclassification_rate` | `float` | The above as a percentage of `total_cases`. |
-| `contact_type_counts` | `{string: int}` | Final classification distribution. |
-| `original_contact_type_counts` | `{string: int}` | As originally recorded. The pair is what the reclassification chart shows. |
-| `channel_counts` | `{string: int}` | Cases per submission channel. |
-| `department_counts` | `{string: int}` | Cases per owning department. |
-| `patterns` | `object[]` | Stage 4 clusters: `cluster`, `sub_theme`, `case_count`, `example_case_ids`, Arabic variants. |
-| `journey_map` | `object[]` | Friction points: `cluster`, `friction_point`, `root_cause_category`, `case_count`. |
-| `validated_faqs` | `object[]` | Stage 5-validated FAQs: `question`, `answer`, `frequency`, `validation_status`. |
-| `gap_table` | `object[]` | Guidebook gaps: `topic`, `case_count`, `guidebook_status`, `severity`, `recommendation`, coverage and clarity assessments. |
-| `notification_opportunities` | `object[]` | Cases a proactive message would have prevented. |
-| `proactive_notification_case_count` | `int` | The reconciled total for the above. |
-| `month_year` | `string \| null` | The period as the pipeline labelled it internally. |
-| `guidebook` | `object` | `pages`, `faq_count`, `year`, `topics` — what the gap analysis was checked against. |
+| `executive_summary` | الملخص التنفيذي · Executive summary | always; the comparison with `history` as a subsection |
+| `statistics` | الإحصاءات العامة وخريطة تصنيف الشكاوى · General statistics and complaint classification map | always — monthly · categories (3.1) · channels (3.2) · handling outcome with the rejection reasons (3.3) · SLA compliance by class with severity · departments (3.4) · mis-routed contacts (3.5) |
+| `category_focus` | تركيز فئات الشكاوى ذات الأولوية · Priority category focus | X8 |
+| `root_causes` | الأسباب الجذرية وارتباطها بفئات الشكاوى · Root causes and their link to complaint categories | X8 |
+| `customer_journey` | التحديات في رحلة المتعامل · Challenges in the customer journey | optional |
+| `digital_gaps` | تحليل الفجوات الرقمية · Digital gap analysis | optional; the gap table needs a guidebook |
+| `digital_transformation` | خطة التحويل الرقمي · Digital transformation plan | always — the priority FAQs; the notification pathway titled by the preventable count |
+| `ai_use_cases` | حالات الاستخدام المدعومة بالذكاء الاصطناعي · AI-powered use cases | optional; the period comparison with `history` |
+| `improvement_roadmap` | خارطة الطريق التحسينية المقترحة · Proposed improvement roadmap | always — one table: horizon · # · recommendation · source · cases · impact · effort |
+| `conclusion` | الخلاصة — من البيانات إلى القرار · Conclusion — from data to decision | always — findings, recommendations, the three axes, the KPI summary |
+| `appendices` | الملاحق · Appendices | always — methodology (sources, parse log, method, the SLA registry used, fields with the duplicate-indicator line, quality — R1), qualitative observations, friction points |
 
-`root_cause_category` is one of `missing_info`, `inaccessible_info`,
-`no_proactive_notification`, `platform_bug`, `policy_complexity`.
-
-`guidebook_status` is one of `Covered`, `Partially Covered`, `Missing`; `severity` is
-`Critical`, `Medium` or `Adequate`.
-
-### `report` — the document as data
-
-Also typed `object`. Keyed by language; each value is the structure the Word document
-was rendered from, so a consumer can render its own instead of handing a reader a
-`.docx`.
-
-Nine sections: `executive_summary`, `methodology`, `workload_map`,
-`customer_journey`, `digital_gaps`, `digital_transformation`, `ai_use_cases`,
-`improvement_roadmap`, `conclusion`.
-
-Each carries an `id`, a `title`, a `level`, prose `content`, and lists of `tables` and
-`charts`. A table has `columns`, `rows`, `row_count` and `col_count`.
-
-`"en"` is absent when `include_english` was `false`, or when the translation did not
-complete — in which case `warnings` carries `english_export_unavailable`.
+Numbered sections are numbered among those shown («القسم 01 — …», "Section 01 — …").
 
 ### `charts` — `ChartSpec[]`
 
-| Field | Type | Notes |
-|---|---|---|
-| `key` | `ChartKey` | Stable identifier. **Select on this.** |
-| `kind` | `bar` \| `column` \| `pie` \| `doughnut` \| `line` \| `stacked_bar` | |
-| `title_ar` / `title_en` | `string` | English falls back to Arabic when untranslated. |
-| `categories_ar` / `categories_en` | `string[]` | Same order. |
-| `series` | `{ name_ar, name_en, values[] }[]` | One value per category. |
-| `colors` | `string[]` | One per series, or per category for a pie. Empty means the consumer picks. |
+`key`, `kind` (`bar` · `column` · `pie` · `doughnut` · `line` · `stacked_bar` · `heatmap`),
+`output_id`, `title_ar/en`, `categories_ar/en`, `series[]` (`name_ar`, `name_en`, `values`),
+`colors`.
 
-`ChartKey` for this module: `classification_mix`, `service_distribution`, `resolution_status`, `severity_mix`, `sla_closure`.
-
-**The number of charts varies with the data** — a tenant that records no severity gets
-no severity chart — so a key absent from `charts` is not an error, and indexing by
-position renders the wrong chart under the right heading. This is the cross-module
-contract the BO adopted on 2026-08-27.
+Keys: `monthly_bar` (O19), `category_bar` (O13), `actual_type_mix` (O8),
+`service_distribution` (O9), `crm_main_service_bar`, `channel_donut` (O12),
+`channel_comparison_bar` / `period_comparison` (O20), `outcome_donut` (O27),
+`sla_by_class_stacked` (O10, locked colours), `severity_mix` (O11),
+`department_distribution` (O14), `frictions_bar` (O15), `preventable_bar` (O18),
+`classification_quality` (O21), `bundle_bar` (O22), `bundle_category_heatmap` (O23, data
+only), `top_root_causes_bar` (O24), `late_by_bundle_bar` (O25),
+`focus_{1–5}_monthly_bar`, `focus_{1–5}_bundle_bar`.
 
 ### `documents` — `RunDocuments`
 
-| Field | Type | Notes |
-|---|---|---|
-| `report` | `{ "ar": DocumentRef, "en"?: DocumentRef }` | The Word reports. Module 01's shape, so one parser reads both modules. |
-| `workbook` | `DocumentRef \| null` | Every classified case, with the audit columns the report's counts can be verified against with a COUNTIF. |
-| `report_data` | `{ "ar": DocumentRef, "en"?: DocumentRef }` | The report JSON the documents were rendered from. |
+| Field | Notes |
+|---|---|
+| `report` | `{ ar, en? }` Word documents. |
+| `report_data` | `{ ar, en? }` the report JSON they were drawn from. |
+| `workbook` | The companion workbook (R10) in the layout the client accepted (C-9): «ملخص التصنيف» (totals, categories, outcomes, channels, the notification count) · «جميع الحالات» · one sheet per complaint category · unclassified · «تواصل وارد في غير مساره» · «المراجعة المعمّقة». Columns: the universal columns sent (by U-id), then D1–D12, the computed on-time and overdue, the friction and notification ids, the priority FAQ and its published mark, deep-reviewed, low-confidence, copied-from-duplicate, corrections. No identity column; redacted text. |
+| `labels` | Per-case labels JSON: `label_contact_type`, `label_category`, `label_reason`, `label_confidence`, `label_provenance`, `label_root_cause`, `label_bundle` (D1–D8, what the platform stores and sends back as frozen labels), `misrouted`, and — recomputed every run — `sla_class`, `deadline`, `on_time`, `overdue`, `outcome`, `status_rejected`, `rejection_reason`, `duplicate_flag`, `friction_id`, `notification_id`, `faq_id`, `faq_status`, plus `deep_reviewed`, `low_confidence`, `duplicate_of`, `corrections`. |
 
-#### `DocumentRef`
-
-`container`, `key`, `filename`, `content_type`, `size_bytes`, `url`, `expires_at`.
-
-`expires_at` is `null` for a backend whose links do not expire — which the local
-filesystem store's do not. A SAS-minting backend fills it in.
+`DocumentRef`: `container`, `key`, `filename`, `content_type`, `size_bytes`, `url`,
+`expires_at`.
 
 ### `usage` — `RunUsage`
 
-| Field | Type | Notes |
-|---|---|---|
-| `tokens` | `int` | `input_tokens + output_tokens`. |
-| `cost` | `float \| null` | USD. **`null` when unpriced, never `0.0`** — an unpriced run and a free one are different facts. |
-| `input_tokens` / `output_tokens` | `int` | Priced separately; output typically costs several times input. |
-| `calls` | `int` | Calls that returned a response. Dozens in a real run. |
-| `model` | `string \| null` | As reported by the responses. Several names joined by `", "` means one rate pair priced more than one model, and the cost is approximate. |
-| `by_stage` | `{string: StageUsage}` | The same figures per stage. Aggregate cost says nothing actionable; cost per stage says which prompt to cut. |
-
-One honest limit: this counts calls the code saw return. A gateway retrying
-internally never surfaces an object to read, so a heavily-retried run may have cost
-more. It is a good-faith accounting of observed calls, not a billing reconciliation.
+`tokens`, `cost` (`null` when unpriced, never `0.0`), `input_tokens`, `output_tokens`,
+`calls`, `model`, `by_stage` — `near_duplicates` and `topics` (embeddings), `classification`,
+`deep_review`, `umbrella_discovery`, `journey`, `faqs`, `gaps`, `narratives`, `translation`. Cost applies
+`CORE42_INPUT_COST_PER_1M` to every input token, embeddings included, so it overstates
+them (≈ 10× their real rate); the per-stage tokens let a caller price them apart.
 
 ---
 
@@ -288,17 +360,13 @@ more. It is a good-faith accounting of observed calls, not a billing reconciliat
 ### `JobState`
 
 `job_id`, `status`, `created_at`, `started_at`, `finished_at`, `stage`, `progress`
-(0.0–1.0, in steps at stage boundaries), `message` (for display — do not branch on
-it), `result`, `error`.
+(0.0–1.0), `message` (display only), `result`, `error`.
 
 ### `JobError`
 
-`code` — one of `unprocessable_records`, `upstream_error`, `stage_failed`,
-`runtime_exceeded`, `worker_restarted`, `request_unavailable`, `delivery_failed`,
-`cancelled`, `internal_error` — plus `message` and `stage`. [`api.md`](api.md) says
-what each means.
+`code` — `missing_required_columns`, `unprocessable_records`, `upstream_error`,
+`stage_failed`, `runtime_exceeded`, `worker_restarted`, `request_unavailable`,
+`delivery_failed`, `cancelled`, `internal_error` — plus `message` and `stage`.
 
-`worker_restarted` means the worker died mid-run. The job was **abandoned rather than
-resumed**: resuming half a pipeline would stitch one process's stage 4 onto another's
-stage 5 and produce a report whose figures came from two different runs. Retrying is
-safe.
+A run whose worker died is **abandoned, not resumed**: the steps are not checkpointed,
+and a report whose figures came from two half-runs would be wrong. Retrying is safe.

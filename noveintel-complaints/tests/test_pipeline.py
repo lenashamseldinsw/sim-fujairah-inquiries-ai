@@ -1,0 +1,279 @@
+"""
+A whole run, end to end, with the fake gateway — and the Platformisation
+Requirements' closing conditions (R1–R12) checked on what it produced.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from noveintel_complaints.exceptions import MissingInputs
+from noveintel_complaints.models import GenerateComplaintsReportRequest, Language
+from noveintel_complaints.pipeline import generate_report, validate_records
+from noveintel_complaints.storage import LocalDirectoryStore
+
+IDENTITY = ("Khalid Al Test", "784-1985-7654321-9", "0509876543", "secret.person@example.com")
+
+_TEXTS = [
+    ("قدمت بلاغاً عن سرقة ولم يتم التواصل معي حتى الآن", "تم التواصل مع المتعامل وإفادته بإحالة البلاغ إلى النيابة"),
+    ("شكوى بخصوص بلاغ سابق لم يتم الرد عليه", "الطلب مكرر وسبق تقديم الشكوى وجاري معالجتها"),
+    ("اعتراض على مخالفة مرورية صدرت بالخطأ", "بعد التدقيق تبين صحة المخالفة وتم إبلاغ المتعامل"),
+    ("تأخر إصدار شهادة حسن سيرة وسلوك", "تم إصدار الشهادة وإرسالها"),
+    ("misrouted كيف أستعلم عن المخالفات", "يرجى الدخول على التطبيق الذكي"),
+]
+
+
+def _records(reference, n=60):
+    rows = []
+    for i, source in enumerate(reference[:n]):
+        desc, res = _TEXTS[i % len(_TEXTS)]
+        row = {k: v for k, v in source.items() if not k.startswith("label_")}
+        row.update(description=f"{desc} {i}", resolution_text=f"{res} {i}")
+        rows.append(row)
+    rows[0]["Customer"] = IDENTITY[0]
+    rows[0]["رقم الهوية"] = IDENTITY[1]
+    rows[0]["description"] = f"اسمي {IDENTITY[0]} هويتي {IDENTITY[1]} رقمي {IDENTITY[2]} بريدي {IDENTITY[3]} وأشكو من تأخر الرد على بلاغي"
+    rows[1]["تم الحل بواسطة"] = "Staff Member Name"
+    return rows
+
+
+def _request(reference, *, sections=None, catalogue=False, x8=False, english=True, **overrides):
+    body = {
+        "records": _records(reference),
+        "settings": {"root_cause_extraction": x8, "source_system": "CRM"},
+        "reference_lists": {
+            "guidebook": {"title": "دليل الخدمات", "pages": 160, "year": "2025",
+                          "entries": [{"title": "فتح البلاغات الجنائية", "text": "يمكن فتح البلاغ عبر التطبيق الذكي"}]},
+            **({"faq_catalogue": [{"question_ar": "كيف أتابع بلاغاً قدمته سابقاً؟"}]} if catalogue else {}),
+        },
+        "history": {"previous_period": {"label_ar": "عام 2024", "label_en": "FY 2024", "total_cases": 50,
+                                        "on_time_pct": 91.0, "digital_share_pct": 90.0, "formal_rejection_rate": 30.0,
+                                        "channel_pct": {"تطبيق الهاتف": 60.0}}},
+        "entity": {"name_ar": "الجهة المرجعية", "name_en": "Reference Entity", "closing_statement": "رؤية الجهة"},
+        "options": {"include_english": english, **({"sections": sections} if sections is not None else {})},
+    }
+    body.update(overrides)
+    return GenerateComplaintsReportRequest.model_validate(body)
+
+
+def _run(request, tmp_path):
+    store = LocalDirectoryStore(tmp_path / "store")
+    bundle = asyncio.run(generate_report(request, store=store))
+    files = {p.name: p for p in (tmp_path / "store").rglob("*") if p.is_file()}
+    return bundle, files
+
+
+def _all_text(path: Path) -> str:
+    if path.suffix in (".docx", ".xlsx"):
+        with zipfile.ZipFile(path) as z:
+            return "".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith(".xml"))
+    return path.read_text(encoding="utf-8")
+
+
+def _section(bundle, key, lang=Language.AR):
+    return next(s for s in bundle.report[lang]["sections"] if s.get("key") == key)
+
+
+def _sub(section, title):
+    return next(x for x in section["subsections"] if title in x["title"])
+
+
+@pytest.fixture
+def run(reference_2025, gateway, tmp_path):
+    bundle, files = _run(_request(reference_2025, sections=["customer_journey", "digital_gaps", "ai_use_cases"]), tmp_path)
+    return bundle, files, gateway
+
+
+class TestRun:
+    def test_every_artefact_in_both_languages(self, run):
+        bundle, files, _ = run
+        assert set(bundle.documents.report) == {Language.AR, Language.EN}
+        assert bundle.documents.workbook and bundle.documents.labels
+        assert {"report_ar.docx", "report_en.docx", "cases.xlsx", "labels.json",
+                "report_ar_data.json", "report_en_data.json"} <= set(files)
+
+    def test_the_reference_configuration_shows_the_optional_sections(self, run):
+        bundle = run[0]
+        keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
+        assert keys == ["executive_summary", "statistics", "customer_journey", "digital_gaps", "digital_transformation",
+                        "ai_use_cases", "improvement_roadmap", "conclusion", "appendices"]
+        numbered = [s for s in bundle.report[Language.AR]["sections"] if s["id"].isdigit()]
+        assert [s["id"] for s in numbered] == ["01", "02", "03", "04", "05", "06"]
+        assert numbered[0]["title"] == "القسم 01 — الإحصاءات العامة وخريطة تصنيف الشكاوى"
+
+    def test_section_01_carries_the_classification_map(self, run):
+        statistics = _section(run[0], "statistics")
+        titles = [x["title"] for x in statistics["subsections"]]
+        assert titles == ["التوزيع الشهري للشكاوى", "التوزيع الفعلي للشكاوى", "تحليل قنوات التواصل",
+                          "تحليل معالجة الشكاوى — الموافقة والرفض والإنجاز", "الالتزام بمستويات الخدمة حسب الفئة",
+                          "توزيع الشكاوى الواردة حسب الإدارات", "التواصل الوارد في غير مساره"]
+
+    def test_the_cover_is_the_reference_cover(self, run):
+        bundle = run[0]
+        tiles = bundle.report[Language.AR]["cover"]["tiles"]
+        assert [t["output_id"] for t in tiles] == ["O1", "O5", "O28", "O4", "O6"]
+        kpi = bundle.metrics["KPI"]
+        assert tiles[0]["value"] == "60" and tiles[2]["value"] == f"{kpi['formal_rejection_rate']}%"
+
+    def test_charts_carry_output_ids_and_locked_colours(self, run):
+        charts = {c.key.value: c for c in run[0].charts}
+        assert charts["category_bar"].output_id == "O13"
+        assert charts["outcome_donut"].output_id == "O27"
+        assert charts["sla_by_class_stacked"].colors == ["#2E8B6B", "#B5393F", "#C68A2E"]
+
+    def test_the_narrative_was_cleaned(self, run):
+        n = run[0].narratives[Language.AR].report
+        assert "هيمن" not in n.executive_summary
+        assert n.key_findings == ["نتيجة أولى", "نتيجة ثانية"]
+        assert all(i.addresses_cases != 999999 for i in n.initiatives)
+        assert [a.axis.value for a in n.transformation_axes] == ["accuracy", "intelligence"]
+        assert n.transformation_axes[0].items == ["تصحيح البيانات"]
+        assert len(n.kpi_summary) == 3
+        assert len(n.top_category_short) <= 14
+
+    def test_no_client_is_named(self, run):
+        """Tenant neutrality (BO v1.1 §0): only the request's data names anyone."""
+        _, files, _ = run
+        for name in ("report_ar.docx", "report_en.docx"):
+            text = _all_text(files[name])
+            for word in ("Fujairah", "الفجيرة", "ADPF", "Abu Dhabi Pension"):
+                if word == "الفجيرة":
+                    continue  # the reference fixture's own department values carry it
+                assert word not in text
+
+    def test_the_preventable_count_is_the_same_everywhere(self, run):
+        """Checklist: the preventable count is equal in the cover, the 6.2 title and the conclusion."""
+        bundle = run[0]
+        prevented = bundle.metrics["PREVENTABLE"]
+        assert prevented["count"] == sum(1 for c in json.loads(_all_text(run[1]["labels.json"]))["cases"] if c["notification_id"])
+        cover = bundle.report[Language.AR]["cover"]["extra_tiles"]
+        assert any(t["output_id"] == "O31" and t["value"].startswith(str(prevented["count"])) for t in cover)
+        plan = _section(bundle, "digital_transformation")
+        assert any(f"إلغاء {prevented['count']} حالة" in x["title"] for x in plan["subsections"])
+        assert bundle.snapshot.preventable_cases == prevented["count"]
+
+
+class TestOneDenominator:
+    """R2: cover total = Σ category table + mis-routed = Σ the workbook's case sheets."""
+
+    def test_r2(self, run):
+        bundle, files, _ = run
+        m = bundle.metrics
+        assert m["KPI"]["total_cases"] == sum(m["CATEGORY"]["values"]) + m["MISROUTED"]["count"]
+        assert sum(m["OUTCOME"]["values"]) == m["KPI"]["total_cases"]
+        from openpyxl import load_workbook
+
+        wb = load_workbook(files["cases.xlsx"], read_only=True)
+        assert wb.sheetnames[0] == "ملخص التصنيف" and wb.sheetnames[1] == "جميع الحالات"
+        excluded = {"ملخص التصنيف", "جميع الحالات", "المراجعة المعمّقة"}
+        total = sum(wb[name].max_row - 1 for name in wb.sheetnames if name not in excluded)
+        assert total == m["KPI"]["total_cases"]
+
+    def test_the_misrouted_contacts_are_listed_never_analysed(self, run):
+        bundle = run[0]
+        misrouted = set(bundle.metrics["MISROUTED"]["case_ids"])
+        assert misrouted
+        labels = {c["case_id"]: c for c in json.loads(_all_text(run[1]["labels.json"]))["cases"]}
+        assert all(labels[cid]["misrouted"] and not labels[cid]["faq_id"] and not labels[cid]["friction_id"]
+                   for cid in misrouted)
+
+
+class TestIdentity:
+    """R3: identity never leaves ingest — planted identity found in no artefact."""
+
+    def test_r3_identity_in_no_artefact(self, run):
+        bundle, files, _ = run
+        for path in files.values():
+            text = _all_text(path)
+            for value in IDENTITY + ("Staff Member Name",):
+                assert value not in text, (path.name, value)
+        assert IDENTITY[0] not in bundle.model_dump_json()
+
+    def test_r3_identity_never_reaches_a_model(self, reference_2025, monkeypatch, tmp_path):
+        from .fakes import FakeGateway, install
+
+        seen: list[str] = []
+
+        class Spy(FakeGateway):
+            def create(self, **kwargs):
+                seen.append(json.dumps(kwargs.get("messages"), ensure_ascii=False))
+                return super().create(**kwargs)
+
+        install(monkeypatch, Spy())
+        _run(_request(reference_2025, english=False), tmp_path)
+        assert seen and not any(v in text for text in seen for v in IDENTITY)
+
+
+class TestSections:
+    def test_the_core_alone_by_default(self, reference_2025, gateway, tmp_path):
+        bundle, _ = _run(_request(reference_2025, english=False), tmp_path)
+        keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
+        assert keys == ["executive_summary", "statistics", "digital_transformation", "improvement_roadmap",
+                        "conclusion", "appendices"]
+        # The journey analysis still runs: the plan and the roadmap need it.
+        assert bundle.metrics["JOURNEY_MAP"] and bundle.metrics["NOTIFICATION_OPPORTUNITIES"]
+
+    def test_root_cause_sections_with_x8(self, reference_2025, gateway, tmp_path):
+        bundle, _ = _run(_request(reference_2025, english=False, x8=True), tmp_path)
+        keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
+        assert keys[:4] == ["executive_summary", "statistics", "category_focus", "root_causes"]
+        assert bundle.classification.umbrellas
+
+    def test_root_cause_sections_asked_for_without_x8(self, reference_2025, gateway, tmp_path):
+        bundle, _ = _run(_request(reference_2025, english=False, sections=["root_causes"]), tmp_path)
+        assert "root_causes" not in [s["key"] for s in bundle.report[Language.AR]["sections"]]
+        assert any(w.code == "section_omitted" for w in bundle.warnings)
+
+
+class TestFaqs:
+    def test_without_a_catalogue_the_published_column_is_omitted(self, run):
+        plan = _section(run[0], "digital_transformation")
+        table = plan["subsections"][0]["tables"][0]
+        assert table["columns"] == ["البند", "السؤال", "التكرار"]
+        assert all(not q["published"] for q in run[0].metrics["VALIDATED_FAQS"])
+
+    def test_with_a_catalogue_each_faq_is_marked(self, reference_2025, gateway, tmp_path):
+        bundle, _ = _run(_request(reference_2025, english=False, catalogue=True), tmp_path)
+        faqs = bundle.metrics["VALIDATED_FAQS"]
+        assert faqs and {q["published"] for q in faqs} <= {"published", "not_published"}
+        table = _section(bundle, "digital_transformation")["subsections"][0]["tables"][0]
+        assert table["columns"][-1] == "منشور في الأسئلة المعتمدة"
+
+    def test_six_at_most(self, run):
+        assert len(run[0].metrics["VALIDATED_FAQS"]) <= 6
+
+
+class TestNotAvailable:
+    def test_without_severity_and_status_the_run_goes_on(self, reference_2025, gateway, tmp_path):
+        request = _request(reference_2025, english=False)
+        for record in request.records:
+            record.severity = None
+            record.status = None
+        body = request.model_dump(mode="json", exclude_none=True)
+        for record in body["records"]:
+            record.pop("severity", None)
+            record.pop("status", None)
+        bundle, _ = _run(GenerateComplaintsReportRequest.model_validate(body), tmp_path)
+        assert not bundle.metrics["TIMELINESS"]["available"] and not bundle.metrics["OUTCOME"]["available"]
+        assert sum(1 for w in bundle.warnings if w.code == "section_not_available") == 2
+        handling = _sub(_section(bundle, "statistics"), "تحليل معالجة الشكاوى")
+        assert "غير متاح" in handling["notes"][0]
+
+
+class TestValidation:
+    def test_validate_records_parses_only(self, reference_2025):
+        result = validate_records(_request(reference_2025))
+        assert result["total_cases"] == 60 and result["taxonomy"] == "complaint_categories_v1"
+
+    def test_a_missing_required_column_is_refused(self, reference_2025, gateway, tmp_path):
+        request = _request(reference_2025)
+        body = request.model_dump(mode="json", exclude_none=True)
+        for record in body["records"]:
+            record.pop("crm_service", None)
+        with pytest.raises(MissingInputs) as exc:
+            asyncio.run(generate_report(GenerateComplaintsReportRequest.model_validate(body)))
+        assert "crm_service (U5" in str(exc.value)

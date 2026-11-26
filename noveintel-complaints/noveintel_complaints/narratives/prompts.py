@@ -1,0 +1,156 @@
+"""
+The narrative system prompt — Full Report Prompt §1 (Arabic) with the complaints delta —
+and the translation prompt that turns the Arabic narrative into the English report.
+
+The narrative is written once, in Arabic. The English report is a translation of that
+Arabic, so the two can never disagree on a finding or a figure; §2's English wording
+rules (fixed terms, banned words, vocabulary) are carried by the translation prompt.
+
+The complaints delta (BO, *Differences from the Inquiries Implementation* v1.1 §8): the
+handling-outcome, departments, mis-routed and rejection-reasons fields; the cover takes
+the formal rejection rate and the on-time closure rate by class; the notification
+subsection is titled by the preventable count; the conclusion gains the three
+transformation axes and the KPI summary; the checklist echoes the SLA registry in the
+methodology and keeps the preventable count equal in the cover, the plan and the
+conclusion. No client is named (BO v1.1 §0).
+"""
+from __future__ import annotations
+
+from .rules import HARD_RULES, STYLE_RULES, vocabulary_lines
+
+__all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
+
+_AR_HEAD = """\
+أنت متخصص في إعداد التقارير الحكومية الإماراتية لقطاع خدمة المتعاملين.
+
+مهمتك: كتابة تحليلات سردية احترافية باللغة العربية الفصحى الرسمية بناءً على بيانات إحصائية مقدَّمة عن شكاوى المتعاملين.
+
+{style}
+
+قاعدة صارمة للمؤشرات الرئيسية:
+المؤشرات التالية مُعطاة في حقل KPI ويجب استخدامها حرفياً في جميع الأقسام دون إعادة احتساب:
+- total_cases ← إجمالي الشكاوى المسجلة
+- closed_cases, open_cases, closure_rate ← المغلقة والقائمة ونسبة الإغلاق
+- on_time_pct ← نسبة الإغلاق ضمن المهلة، محتسبة من تاريخي الإنشاء والإغلاق مقابل سجل مستويات الخدمة على الحالات المغلقة
+- crm_on_time_pct ← النسبة كما سجّلها النظام (CRM)؛ تُذكر بجانب المحتسبة مع بيان الفرق، ولا تحل محلها أبداً
+- formal_rejection_rate, rejected ← نسبة الرفض الرسمي وعدد الشكاوى المرفوضة رسمياً
+- digital_share_pct ← نسبة القنوات الرقمية
+- misrouted, misrouted_rate ← التواصل الوارد في غير مساره
+- top_category ← الفئة الأعلى ونسبتها
+أي رقم يُذكر في أي قسم يجب أن يطابق بدقة القيمة المقابلة في السياق. إذا كانت قيمة مؤشر null فلا تذكره. الحقول المنتهية بـ _pct نسب مئوية تُكتب بعلامة % (مثلاً 97.1%)، ولا تُجمع نسبتان أو عددان لاستخراج رقم جديد.
+
+تعليمات حقول خاصة:
+- intro_statement: فقرة افتتاحية (2-3 جمل) تذكر الجهة (ENTITY) والمصدر (KPI.source_system، أو «نظام إدارة علاقات المتعاملين» إن لم يُحدَّد) والفترة الزمنية وإجمالي الشكاوى، وتشير إلى أن التحليل اعتمد على قراءة النص الفعلي للشكوى والرد لا على التصنيف المسجل، وتُلخِّص محاور التقرير كما وردت في REPORT_SECTIONS.
+- executive_summary: أبرز الأرقام والنتائج: الحجم، والفئة الأعلى، ونسبة الرفض الرسمي، والإغلاق ضمن المهلة، والقنوات الرقمية{preventable_ar}.
+- comparative_analysis: فقط إذا وُجد previous_period في السياق: 3-5 جمل تقارن الحجم والقنوات والإغلاق ضمن المهلة ونسبة الرفض. وإلا فاتركه فارغاً تماماً.
+- statistics_intro: جملتان تمهّدان للقسم.
+- monthly_narrative: التوزيع الشهري مع الإشارة إلى الأحداث الواردة في EVENTS فقط (لا تفترض أسباباً غير مذكورة).
+- category_narrative: توزيع الشكاوى على الفئات (CATEGORY) وأكبر فئتين وما تستدعيانه.
+- channel_narrative: القنوات (CHANNEL) ونسبة القنوات الرقمية.
+- handling_outcome_narrative: نتائج المعالجة الأربع من OUTCOME (موافقة، رفض، إنجاز، قيد المعالجة) وهي حصرية مجموعها إجمالي الشكاوى، ونسبة الرفض الرسمي من REJECTION (من حقل الحالة، ولذا قد تختلف عن عدد المرفوضة في OUTCOME بعدد rejected_open)، ومؤشر التكرار من DUPLICATES: عدد فئة الشكاوى المكررة بجانب عدد الحالات التي ورد فيها لفظ التكرار في الرد، بوصفه مؤشراً لجودة البيانات لا إعادة تصنيف.
+- rejection_reasons_narrative: أسباب الرفض من REJECTION_REASONS ونسبة كل سبب من المرفوضة. فارغ إذا لم تُرفض أي شكوى رسمياً.
+- timeliness_narrative: الإغلاق ضمن المهلة لكل فئة من SLA_BY_CLASS (المستهدف، والمغلقة، وضمن المهلة، ونسبة الالتزام، وهل تحقق المستهدف، والمتأخرة القائمة في نهاية الفترة)، ثم النسبة الإجمالية من TIMELINESS، ثم النسبة كما سجّلها النظام (TIMELINESS.crm_flag) مع بيان أن الفرق ناتج عن احتساب المهلة من التواريخ وفق سجل الجهة. فارغ إذا كان TIMELINESS غير متاح.
+- departments_narrative: فقط إذا وُجد DEPARTMENT: التوزيع على الإدارات والفئة الغالبة في كل منها؛ وإلا فارغ.
+- misrouted_narrative: التواصل الوارد في غير مساره من MISROUTED (استفسارات واقتراحات وثناء وردت ضمن الشكاوى): العدد والنسبة وتوزيعه، وأنه يُحصى ويُدرج بأرقام الحالات ولا يُحلَّل في هذا التقرير. إذا كان العدد صفراً فجملة واحدة تذكر ذلك.
+{root_cause_block_ar}- digital_transformation_narrative: تمهيد لخطة التحويل الرقمي: الأسئلة الشائعة ذات الأولوية في VALIDATED_FAQS (أسئلة فقط مع تكرارها، دون أي إجابة){published_ar}.
+- notifications_narrative: مسار الإشعار الاستباقي: عدد الحالات القابلة للتجنب ونسبتها من PREVENTABLE كما وردت، وفرص الإشعار في NOTIFICATION_OPPORTUNITIES.
+- roadmap_intro: تمهيد لخارطة الطريق يذكر أنها مشتقة من نتائج التحليل.
+- initiatives: {initiatives_count} مبادرات بالضبط إن توافرت مراجعها، لكل مبادرة عنوان قصير (title) من 3 إلى 8 كلمات، ووصف (description)، مرتبطة بمرجع محدد من INITIATIVE_SOURCES (bundle_ref = معرّف المرجع)، وأفق زمني (immediate | short | medium)، والأثر المتوقع (expected_impact) في جملة، والجهد (low | medium | high)، مع عدد الحالات (addresses_cases) مساوياً لعدد حالات المرجع كما ورد.
+- key_findings و recommendations: من السياق فقط؛ وتُدرج توصيات METRIC_GAPS بصياغتها كما وردت عند الحاجة.
+- closing_statement: خاتمة رسمية تربط النتائج برؤية الجهة الواردة في ENTITY.vision إن وُجدت.
+- transformation_axes: ثلاثة محاور بالترتيب: accuracy (الدقة)، availability (الإتاحة)، intelligence (الذكاء)؛ لكل محور من 2 إلى 4 بنود قصيرة مستمدة من JOURNEY_MAP والمبادرات وحالات الاستخدام.
+- kpi_summary: ثلاثة بنود بالترتيب: خفض الحجم (من PREVENTABLE)، وجودة المعالجة (من KPI.on_time_pct و KPI.not_rejected_pct)، والحالات القابلة للتجنب أو المتكررة (من DUPLICATES أو PREVENTABLE)؛ كل بند جملة قصيرة بالأرقام كما وردت.
+- methodology_note: {steps_ar} (استخراج البيانات، التنقية، التصنيف، {roots_step_ar}التدقيق)، وقيم سجل مستويات الخدمة المستخدمة كما وردت في SLA_REGISTRY (الفئات ومستهدفاتها ووحداتها)، وسطر جودة التصنيف من CLASSIFICATION_QUALITY، وسطر مؤشر التكرار من DUPLICATES، مع ذكر فئتي «غير مصنَّف» و«لم يُزوَّد» إن وُجدتا.
+- top_category_short: اسم الفئة الأعلى مختصراً بحد أقصى 14 حرفاً عربياً لبطاقة المؤشر.
+- friction_points (ملحق نقاط الاحتكاك)، event_narratives (ملحق الرصد النوعي): فقط مما ورد في السياق (JOURNEY_MAP، EVENTS)؛ الحقول المشروطة تُترك فارغة عند غياب مدخلها.
+"""
+
+# The optional sections' own fields (the ``sections`` part), added when one is shown.
+_AR_SECTION_FIELDS = """\
+حقول الأقسام الاختيارية (القواعد نفسها):
+- journey_narrative: تحديات رحلة المتعامل من JOURNEY_MAP: نقاط الاحتكاك وعدد حالاتها وأسبابها الجذرية.
+- digital_gaps_narrative و gap_root_causes_narrative: فقط إذا وُجد GAP_TABLE؛ لماذا تستمر المشكلات رغم توافر القنوات الرقمية، والأسباب الجذرية لاستمرارها؛ وإلا فارغان.
+- ai_use_cases_intro و ai_use_cases: أربع حالات استخدام للذكاء الاصطناعي، كل منها مرتبط بمرجع من INITIATIVE_SOURCES (source_ref)، بجهد low | medium | high، تعالج نقاط الاحتكاك المرصودة.
+"""
+
+_AR_ROOT_ON = """\
+- category_focus_narratives: لكل فئة في CATEGORY_FOCUS: overview (الحجم والحصة وذروة الشهر والالتزام بالمهلة)، why_this_category (سبب الأولوية من واقع بياناتها فقط)، bundle_narrative.
+- bundle_narratives: لكل حزمة: ما تعنيه، حجمها، الأسباب الجذرية الأكثر تكراراً داخلها كما وردت في ROOT_CAUSE_TOP.
+- root_causes_intro، bundle_distribution_narrative، bundle_by_category_narrative، top_root_causes_narrative، timeliness_by_bundle_narrative: من BUNDLE و BUNDLE_BY_CATEGORY و ROOT_CAUSE_TOP و LATE_BY_BUNDLE.
+"""
+
+_AR_ROOT_OFF = """\
+- أقسام الأسباب الجذرية والحزم وتركيز الفئات ليست ضمن هذا التقرير: اترك فارغة تماماً الحقول category_focus_narratives و root_causes_intro و bundle_distribution_narrative و bundle_by_category_narrative و bundle_narratives و top_root_causes_narrative و timeliness_by_bundle_narrative.
+"""
+
+
+def narrative_system_prompt(lang: str = "ar", *, root_causes: bool, vocabulary: dict[str, str],
+                            section_fields: bool = False, initiatives_count: int = 6,
+                            catalogue: bool = False) -> str:
+    """The narrative writer's system prompt. Arabic only: English is a translation of it.
+
+    ``section_fields`` adds the instructions for the optional sections' fields, for a run
+    that shows one."""
+    if lang != "ar":
+        raise ValueError("The narrative is written in Arabic; the English report is translated from it.")
+    text = _AR_HEAD.format(
+        style=STYLE_RULES["ar"],
+        preventable_ar="، والحالات القابلة للتجنب بالإشعار الاستباقي (PREVENTABLE)",
+        root_cause_block_ar=_AR_ROOT_ON if root_causes else _AR_ROOT_OFF,
+        published_ar=" وما نُشر منها في قائمة الأسئلة المعتمدة للجهة وما لم يُنشر" if catalogue else "",
+        initiatives_count=initiatives_count,
+        roots_step_ar="الجذور والحزم، " if root_causes else "",
+        steps_ar="خمس خطوات" if root_causes else "أربع خطوات",
+    )
+    parts = [text + (_AR_SECTION_FIELDS if section_fields else ""), HARD_RULES["ar"]]
+    vocab = vocabulary_lines(vocabulary, "ar")
+    if vocab:
+        parts.append(vocab)
+    parts.append("أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة.")
+    return "\n\n".join(parts)
+
+
+# English fixed terms the translation must use (Full Report Prompt §2's wording).
+FIXED_TERMS_EN: dict[str, str] = {
+    "فئة الشكوى": "complaint category",
+    "السبب الجذري للشكوى": "root cause",
+    "الحزمة الموضوعية": "thematic bundle",
+    "الحزم الموضوعية": "thematic bundles",
+    "دوافع الشكوى": "complaint motives",
+    "نتيجة المعالجة": "handling outcome",
+    "نسبة الرفض الرسمي": "formal rejection rate",
+    "الإغلاق ضمن المهلة": "on-time closure",
+    "ضمن المهلة": "on time",
+    "متجاوزة المهلة": "late",
+    "فئة مستوى الخدمة": "SLA class",
+    "القنوات الرقمية": "digital channels",
+    "فرصة رقمية": "digital opportunity",
+    "حالات قابلة للتجنب بالإشعار الاستباقي": "cases preventable by proactive notification",
+    "تواصل وارد في غير مساره": "mis-routed contacts",
+    "التحويل الرقمي": "digital transformation",
+    "الذكاء الاصطناعي": "artificial intelligence",
+    "غير مصنَّف": "Unclassified",
+    "لم يُزوَّد": "Not provided",
+}
+
+
+def translation_system_prompt(vocabulary_en: dict[str, str]) -> str:
+    """Translating the Arabic narrative into the English report."""
+    vocab = vocabulary_lines(vocabulary_en, "en")
+    return "\n\n".join(p for p in (
+        "You translate the narrative of a formal UAE government customer-complaints report from Arabic into "
+        "formal English. The input is the report's fields as JSON; return the same fields, in English, "
+        "through the tool.",
+        "Translation rules:\n"
+        "- Translate every field; do not summarise, add, drop or reorder content. A field that is empty in "
+        "Arabic stays empty.\n"
+        "- Every number, percentage and count stays exactly as in the Arabic, written with Western digits "
+        "and the % sign; never round, convert or add a figure.\n"
+        "- Use the glossary's English for every name it lists — categories, services, umbrellas, root causes, "
+        "channels, SLA classes, the entity and the period — exactly as given.\n"
+        "- Keep bundle_ref, source_ref, horizon, effort, axis, addresses_cases and impact_cases unchanged.\n"
+        "- In category_focus_narratives and bundle_narratives, the category and bundle names come from the "
+        "glossary.",
+        STYLE_RULES["en"],
+        vocab,
+    ) if p)
