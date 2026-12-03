@@ -176,7 +176,14 @@ uv export --extra api --extra azure --no-dev --no-emit-project \
 func azure functionapp publish <function-app-name> --python
 ```
 
-`.funcignore` keeps secrets, tests, docs and local data out of the package.
+`.funcignore` keeps secrets, tests, docs and local data out of the package. It keeps
+`vendor/`: sword-word-builder, the Word builder, is a private package, so its release
+wheel is committed there and `requirements.txt` installs it by path (`./vendor/...`,
+with its hash) — the remote build cannot fetch it. `vendor/` must stay next to
+`requirements.txt`. To change release, run `scripts/update_swb.sh <version>` (e.g.
+`0.2.5`; `scripts\update_swb.ps1` on Windows): it replaces the wheel, runs `uv add` and
+re-exports `requirements.txt` with the command above. Commit `vendor/`, `pyproject.toml`,
+`uv.lock` and `requirements.txt` together.
 
 ### Check it worked
 

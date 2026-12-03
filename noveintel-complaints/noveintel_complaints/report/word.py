@@ -10,6 +10,14 @@ NoveAI Navy / Magenta when it did not — the documented default. Status colours
 (within / near / over deadline) are platform-locked and come with the chart, never
 from the brand. Nothing on the cover or in a footer names an organisation the request
 did not name.
+
+**The builder** is sword-word-builder, the release wheel vendored in ``vendor/`` and
+upgraded with ``scripts/update_swb.*``. The options below that SWB leaves off by default
+keep the look of the vendored copy it replaced: charts in Word's own look, left to right
+with the first horizontal bar at the bottom, value labels on pies only (their share, at
+the best-fit position); table of contents entries flush at every level. Right-to-left tables keep their columns in logical order — SWB's
+``w:bidiVisual`` puts the first column on the right. This file is the same in both
+services.
 """
 from __future__ import annotations
 
@@ -18,8 +26,7 @@ import json
 import re
 from pathlib import Path
 
-from ..models.entity import NOVEAI_MAGENTA, NOVEAI_NAVY
-from ._docx import (
+from sword_word_builder import (
     ChartStyle,
     CoverPage,
     DocumentConfig,
@@ -28,6 +35,8 @@ from ._docx import (
     TocStyle,
     WordBuilder,
 )
+
+from ..models.entity import NOVEAI_MAGENTA, NOVEAI_NAVY
 from .labels import t
 
 __all__ = ["build_document", "theme_of", "Theme", "DEFAULT_THEME"]
@@ -87,6 +96,9 @@ def _config(report: dict, theme: Theme) -> DocumentConfig:
         footer_type="text_and_page_number", footer_text=t("footer", lang),
         footer_alignment="CENTER", footer_text_color=MID_GRAY, footer_font_size=9,
         footer_top_border_color=theme.primary, skip_first_page_header_footer=False,
+        # The replaced copy's Arabic: TextStyle sizes and bold stay off complex-script
+        # runs (True would print the Arabic cover title at 24 pt instead of 16).
+        complex_script_formatting=False,
     )
 
 
@@ -96,17 +108,29 @@ def _table_style(theme: Theme, rtl: bool) -> TableStyle:
         header_font_size=10, row_bg_color="FFFFFF", alt_row_bg_color="EEEEF3",
         border_color="CCCCCC", border_width_pt=0.5, font_size=9 if not rtl else 10,
         text_alignment="RIGHT" if rtl else "LEFT", rtl=rtl,
+        # The replaced copy's table layout: no repeated, unsplittable or kept-with-next
+        # header row (each moved tables, and sections, a page later), and the edges drawn
+        # by the "Table Grid" style.
+        header_repeat=False, header_cant_split=False, header_keep_with_next=False,
+        table_borders="style",
+        # Right-to-left tables placed as the replaced copy placed them, inside the margins.
+        edge_alignment="ltr_position",
     )
 
 
-def _chart_style(rtl: bool, pie: bool) -> ChartStyle:
+def _chart_style(pie: bool) -> ChartStyle:
     base = ChartStyle(
-        width_cm=15, height_cm=9, show_legend=True, legend_position="b", show_data_labels=True,
-        show_gridlines=True, font=_font(rtl), axis_font_size=9, legend_font_size=9, title_font_size=12,
+        width_cm=15, height_cm=9, show_legend=True, legend_position="b", show_data_labels=False,
+        show_gridlines=True, axis_font_size=9, legend_font_size=9, title_font_size=12,
+        bar_category_order="first_at_bottom",
+        # Word's own chart look and no chart font, as the replaced copy wrote: Word then
+        # draws chart text in Arial. With Dubai it drops half the Arabic bar labels.
+        chart_look="word_default",
     )
     if pie:
         base = dataclasses.replace(
-            base, show_data_label_values=False, show_data_label_percentages=True, data_label_font_size=8
+            base, show_data_labels=True, show_data_label_values=False, show_data_label_percentages=True,
+            data_label_font_size=8, data_label_position="bestFit",
         )
     return base
 
@@ -130,13 +154,8 @@ def _cover(builder: WordBuilder, report: dict, theme: Theme, logo_path: str | No
     cover.add_horizontal_separator(native=True, color=theme.primary)
     cover.add_paragraph(f"{cover_data['period']}  ·  {cover_data['date_range']}", rtl=rtl,
                         style=TextStyle(size=13, bold=True, alignment="CENTER", color=theme.primary, space_before=6, space_after=10))
-    head = [t("indicator", report["language"]), t("value", report["language"])]
-    if rtl:
-        head.reverse()
-    rows = []
-    for tile in cover_data["tiles"]:
-        row = {t("indicator", report["language"]): tile["label"], t("value", report["language"]): tile["value"]}
-        rows.append({k: row[k] for k in head})
+    rows = [{t("indicator", report["language"]): tile["label"], t("value", report["language"]): tile["value"]}
+            for tile in cover_data["tiles"]]
     cover.add_table(rows, style=_table_style(theme, rtl), rtl=rtl)
     if cover_data.get("source_system"):
         cover.add_paragraph(cover_data["source_system"], rtl=rtl, style=TextStyle(size=10, alignment="CENTER", color=SOFT_GRAY))
@@ -149,8 +168,7 @@ def _table(builder: WordBuilder, table: dict, theme: Theme, rtl: bool) -> None:
     columns, rows = table.get("columns", []), table.get("rows", [])
     if not columns or not rows:
         return
-    ordered = list(reversed(columns)) if rtl else list(columns)
-    builder.add_table([{c: row.get(c, "") for c in ordered} for row in rows], style=_table_style(theme, rtl), rtl=rtl)
+    builder.add_table([{c: row.get(c, "") for c in columns} for row in rows], style=_table_style(theme, rtl), rtl=rtl)
     if table.get("note"):
         builder.add_paragraph(table["note"], rtl=rtl, italic=True, style=TextStyle(size=9, color=SOFT_GRAY))
 
@@ -167,12 +185,12 @@ def _chart(builder: WordBuilder, chart: dict, lang: str, rtl: bool) -> None:
         if word_kind != "pie" and i < len(colors):
             entry["color"] = colors[i]
         series.append(entry)
-    style = _chart_style(rtl, word_kind == "pie")
+    style = _chart_style(word_kind == "pie")
     if word_kind == "pie" and colors:
         style = dataclasses.replace(style, series_colors=colors)
     builder.add_chart(
         {"title": chart.get(f"title_{lang}", ""), "categories": chart.get(f"categories_{lang}", []), "series": series},
-        chart_type=word_kind, style=style, rtl=rtl,
+        chart_type=word_kind, style=style, rtl=False,
     )
 
 
@@ -203,6 +221,7 @@ def build_document(report: dict, output_path: str | Path) -> None:
     builder.add_toc(TocStyle(
         heading_text=t("toc", lang), heading_bg_color=theme.primary, heading_text_color="FFFFFF",
         heading_font=_font(rtl), entry_font=_font(rtl), rtl=rtl, exclude_cover_page=True,
+        entry_indent=0,  # every level flush, as in the replaced copy
     ))
     for section in report.get("sections", []):
         _section(builder, section, 1, theme, lang, rtl)

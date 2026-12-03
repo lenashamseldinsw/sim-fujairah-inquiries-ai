@@ -15,6 +15,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "lxml>=5.2.0",
     "Pillow>=11.0.0",
+    "sword-word-builder",
 ]
 
 # Three extras, because "the service", "running it" and "hosting it on Azure" are
@@ -60,3 +61,6 @@ packages = ["noveintel_complaints"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+
+[tool.uv.sources]
+sword-word-builder = { path = "vendor/sword_word_builder-0.2.7-py3-none-any.whl" }

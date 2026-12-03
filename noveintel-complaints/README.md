@@ -170,12 +170,13 @@ noveintel_complaints/
 ├── analysis/              groups (topic groups by embeddings), analyse (journey, notifications,
 │                          gaps), faqs (the six priority questions)
 ├── narratives/            LAYER 3 — prompts, rules, context, writer, translate
-├── report/                assemble, labels, word, workbook; _docx/ — the Word builder
+├── report/                assemble, labels, word (sword-word-builder, the wheel in vendor/), workbook
 ├── resources/             complaint_categories_v1.json — the default categories
 ├── core42/                the Core42 gateway integration
 ├── jobs/  storage/        the async job layer and document stores
 fixtures/                  the guidebook; request bodies made locally (git-ignored)
-scripts/                   make_fixtures, make_reference_fixtures, smoke
+scripts/                   make_fixtures, make_reference_fixtures, smoke, update_swb (the Word builder's wheel)
+vendor/                    sword-word-builder's release wheel, installed by requirements.txt
 tests/                     414 tests; tests/fakes.py answers every model call locally;
                            tests/fixtures/ the two reference periods with frozen categories
 ```
@@ -275,3 +276,22 @@ things live — `NOVECOMP_STORAGE_BACKEND` (`local` | `blob`), `NOVECOMP_JOB_BAC
 (`local` | `table`), `NOVECOMP_JOB_DISPATCH` (`inprocess` | `queue`). On-prem installs no
 Azure package. `host.json`'s `functionTimeout` must stay above
 `NOVECOMP_JOB_MAX_RUNTIME_SEC`.
+
+### The Word builder
+
+The reports are drawn with sword-word-builder (SWB). Its repository is private, so
+Azure's remote build cannot fetch it: the release wheel is committed under `vendor/`
+and `requirements.txt` installs it by path, with its hash. `vendor/` must stay next to
+`requirements.txt` — pip resolves `./vendor/...` from there. To move to another release
+(needs the GitHub CLI, logged in with access to the repository, and uv):
+
+```bash
+scripts/update_swb.sh <version>        # e.g. 0.2.5; or: scripts\update_swb.ps1 <version>
+uv run pytest
+git add vendor pyproject.toml uv.lock requirements.txt
+```
+
+The script downloads the release's wheel, swaps it into `vendor/`, records it with
+`uv add` and re-exports `requirements.txt`. The other service carries the same wheel and
+the same `report/word.py`: upgrade both together, and compare the documents before and
+after — SWB keeps old output only for options it is told to keep (see `word.py`).

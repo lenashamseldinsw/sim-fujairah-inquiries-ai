@@ -378,4 +378,9 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
   `docs/schema.md` and `docs/api.md` in the same change.
 - A change shared by both services (the Core42 layer, the job layer, storage) → change
   both in the same commit; the copies must not diverge.
+- **The Word report** is `report/word.py`, the same file in both services, drawn with
+  sword-word-builder — the release wheel in each `vendor/`, never a vendored copy of its
+  source. Upgrade with `scripts/update_swb.ps1 <version>` (or `.sh`) in both services;
+  `word.py`'s non-default options keep the replaced copy's look, so re-compare the
+  documents in Word before keeping a new release.
 - Never commit a `.env`, a key, a tenant export or run output.
