@@ -292,3 +292,14 @@ class TestPct:
 
     def test_never_rounds_a_shortfall_to_100(self):
         assert pct(10628, 10630) == 99.98
+
+
+class TestInvisibleMarks:
+    """A CRM leaves direction and zero-width marks in its values; they never decide a match."""
+
+    def test_marks_and_spacing_are_folded_away(self):
+        from noveintel_inquiries.engine.text import clean_label, fold_text
+
+        for marked in ("‏‏مغلق ", "؜مغلق ", "‫مغلق‬", "﻿مغلق"):
+            assert fold_text(marked) == fold_text("مغلق")
+            assert clean_label(marked) == "مغلق"

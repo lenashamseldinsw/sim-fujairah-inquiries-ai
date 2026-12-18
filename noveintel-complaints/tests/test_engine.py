@@ -349,7 +349,8 @@ class TestReferenceListsNotPresets:
 
     def test_a_status_with_hidden_direction_marks_and_a_trailing_space_matches(self, reference_2025):
         """The BO's note: «تم الموافقة على الحل» arrives with RTL marks and a trailing space."""
-        rows = [dict(r) for r in reference_2025 if r.get("closed_datetime")][:1]
+        rows = [dict(r) for r in reference_2025 if r.get("closed_datetime")][:2]
+        rows[1]["status"] = "\u061cتم الموافقة على الحل\u00a0"
         rows[0]["status"] = "‏‏تم الموافقة على الحل "
         _, cases = _engine(rows)
-        assert [c.outcome for c in cases] == ["approved"]
+        assert [c.outcome for c in cases] == ["approved", "approved"]

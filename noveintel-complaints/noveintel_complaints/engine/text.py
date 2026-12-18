@@ -60,9 +60,10 @@ def to_western_digits(value: str) -> str:
     return value.translate(_ARABIC_INDIC)
 
 
-# Direction and zero-width marks a CRM leaves in its values («\u200f\u200fتم الموافقة…»).
-# Invisible, never meaningful: removed before any comparison and from any label.
-_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+# Direction and zero-width marks a CRM leaves in its values («\u200f\u200fتم الموافقة…»),
+# the Arabic letter mark among them. Invisible, never meaningful: removed before any
+# comparison and from any label.
+_INVISIBLE = re.compile("[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 
 
 def _base_fold(value: str) -> str:

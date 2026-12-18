@@ -4,9 +4,9 @@ Text normalisation shared by the parser, the rule chain and the evidence matcher
 Two different jobs, kept apart on purpose:
 
 ``fold_header`` folds a *column name* so that spelling variants of one header compare
-equal (Platformisation requirement R4). The Fujairah export spells the department
-header «الإداره العامة» with ه where the contract had ة; the ADPF export arrives in
-English with mixed case and stray spaces. A list of known spellings misses the next
+equal (Platformisation requirement R4). One reference export spells the department
+header «الإداره العامة» with ه where the contract had ة; another arrives in English
+with mixed case and stray spaces. A list of known spellings misses the next
 one, so headers are compared after folding instead.
 
 ``fold_text`` folds *free text* for keyword matching: the same letter-family folding
@@ -60,8 +60,14 @@ def to_western_digits(value: str) -> str:
     return value.translate(_ARABIC_INDIC)
 
 
+# Direction and zero-width marks a CRM leaves in its values («\u200f\u200fتم الموافقة…»),
+# the Arabic letter mark among them. Invisible, never meaningful: removed before any
+# comparison and from any label.
+_INVISIBLE = re.compile("[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
 def _base_fold(value: str) -> str:
-    value = unicodedata.normalize("NFKC", str(value))
+    value = _INVISIBLE.sub("", unicodedata.normalize("NFKC", str(value)))
     value = _DIACRITICS.sub("", value).replace(_TATWEEL, "")
     value = value.translate(_LETTER_FOLD)
     return to_western_digits(value).casefold()
@@ -103,7 +109,7 @@ def clean_label(value: object) -> str:
     """Trim a label and collapse inner whitespace. Keeps the original spelling."""
     if value is None:
         return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+    return re.sub(r"\s+", " ", _INVISIBLE.sub("", str(value))).strip()
 
 
 def word_count(value: str) -> int:
