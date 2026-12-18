@@ -1,0 +1,15 @@
+# LF everywhere: a Windows checkout with core.autocrlf=true would otherwise write CRLF.
+* text=auto eol=lf
+
+# Binaries are never converted.
+*.whl binary
+*.gz binary
+*.zip binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.docx binary
+*.xlsx binary
+*.xls binary
+*.pptx binary
