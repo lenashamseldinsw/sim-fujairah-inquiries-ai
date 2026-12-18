@@ -96,6 +96,8 @@ _SPLIT = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR, ChartKind.PIE, ChartKind.DONU
 _RANKED = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR)
 _SEQUENCE = (ChartKind.BAR, ChartKind.LINE)
 _MULTI_SERIES = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR, ChartKind.STACKED_BAR)
+# Two periods side by side: stacking the previous period on the current one means nothing.
+_PERIODS = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR)
 _MATRIX = (ChartKind.HEATMAP,)
 
 _FOCUS = range(1, 6)
@@ -132,7 +134,7 @@ ALLOWED_KINDS: dict[ChartKey, tuple[ChartKind, ...]] = {
     ChartKey.SERVICE_DISTRIBUTION: _RANKED,           # top 12
     ChartKey.CRM_MAIN_SERVICE_BAR: _RANKED,           # top 12
     ChartKey.CHANNEL_DONUT: _SPLIT,
-    ChartKey.CHANNEL_COMPARISON_BAR: _MULTI_SERIES,
+    ChartKey.CHANNEL_COMPARISON_BAR: _PERIODS,
     ChartKey.OUTCOME_DONUT: _SPLIT,
     ChartKey.SLA_BY_CLASS_STACKED: _MULTI_SERIES,
     ChartKey.SEVERITY_MIX: _SPLIT,
@@ -140,7 +142,7 @@ ALLOWED_KINDS: dict[ChartKey, tuple[ChartKind, ...]] = {
     ChartKey.FRICTIONS_BAR: _RANKED,                  # at most six frictions
     ChartKey.PREVENTABLE_BAR: _RANKED,                # cases per notification
     ChartKey.CLASSIFICATION_QUALITY: _SPLIT,
-    ChartKey.PERIOD_COMPARISON: _MULTI_SERIES,
+    ChartKey.PERIOD_COMPARISON: _PERIODS,
     ChartKey.BUNDLE_BAR: _SPLIT,
     ChartKey.BUNDLE_CATEGORY_HEATMAP: _MATRIX,
     ChartKey.TOP_ROOT_CAUSES_BAR: _RANKED,            # top N

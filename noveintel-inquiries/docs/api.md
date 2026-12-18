@@ -260,7 +260,8 @@ Omit a chart, or the whole map, for today's drawing.
 | `main_service_bar`, `bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar`, `pie`, `donut` |
 | `channel_donut`, `timeliness_donut`, `classification_quality`, `focus_{1–5}_subclass_donut` | `pie` | `bar`, `horizontal_bar`, `pie`, `donut` |
 | ranked or truncated lists and rates: `sub_service_bar`, `service_distribution`, `inq_per_100_bar`, `near_over_by_bundle_bar`, `top_root_causes_bar`, `faq_coverage_bar`, `howto_by_service_bar`, `focus_{1–5}_bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar` |
-| several series: `channel_comparison_bar`, `recorded_vs_true_stacked`, `period_comparison` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
+| several series: `recorded_vs_true_stacked` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
+| two periods side by side: `channel_comparison_bar`, `period_comparison` | `bar` | `bar`, `horizontal_bar` |
 | `bundle_service_heatmap` (data only, never drawn in Word) | `heatmap` | `heatmap` |
 
 A pie or donut drawn from a bar chart takes the categorical palette, one colour per

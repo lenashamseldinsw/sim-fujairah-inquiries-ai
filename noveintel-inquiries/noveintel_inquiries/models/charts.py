@@ -110,6 +110,8 @@ _SPLIT = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR, ChartKind.PIE, ChartKind.DONU
 _RANKED = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR)
 _SEQUENCE = (ChartKind.BAR, ChartKind.LINE)
 _MULTI_SERIES = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR, ChartKind.STACKED_BAR)
+# Two periods side by side: stacking the previous period on the current one means nothing.
+_PERIODS = (ChartKind.BAR, ChartKind.HORIZONTAL_BAR)
 _MATRIX = (ChartKind.HEATMAP,)
 
 _FOCUS = range(1, 6)
@@ -151,12 +153,12 @@ ALLOWED_KINDS: dict[ChartKey, tuple[ChartKind, ...]] = {
     ChartKey.SUB_CLASS_BY_TYPE: _MULTI_SERIES,
     ChartKey.DEPARTMENT_DISTRIBUTION: _RANKED,        # top 12
     ChartKey.CLASSIFICATION_QUALITY: _SPLIT,
-    ChartKey.PERIOD_COMPARISON: _MULTI_SERIES,
+    ChartKey.PERIOD_COMPARISON: _PERIODS,
     ChartKey.MONTHLY_BAR: _SEQUENCE,
     ChartKey.MAIN_SERVICE_BAR: _SPLIT,
     ChartKey.SUB_SERVICE_BAR: _RANKED,                # top 15
     ChartKey.CHANNEL_DONUT: _SPLIT,
-    ChartKey.CHANNEL_COMPARISON_BAR: _MULTI_SERIES,
+    ChartKey.CHANNEL_COMPARISON_BAR: _PERIODS,
     ChartKey.TIMELINESS_DONUT: _SPLIT,
     ChartKey.RECORDED_VS_TRUE_STACKED: _MULTI_SERIES,
     ChartKey.INQ_PER_100_BAR: _RANKED,                # a rate

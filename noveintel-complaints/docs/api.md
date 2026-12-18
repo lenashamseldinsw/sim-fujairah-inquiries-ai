@@ -254,7 +254,8 @@ Omit a chart, or the whole map, for today's drawing.
 | `category_bar`, `bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar`, `pie`, `donut` |
 | `channel_donut`, `outcome_donut`, `severity_mix`, `actual_type_mix`, `classification_quality` | `pie` | `bar`, `horizontal_bar`, `pie`, `donut` |
 | ranked or truncated lists and rates: `service_distribution`, `crm_main_service_bar`, `department_distribution`, `frictions_bar`, `preventable_bar`, `top_root_causes_bar`, `late_by_bundle_bar`, `focus_{1–5}_bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar` |
-| several series: `channel_comparison_bar`, `sla_by_class_stacked`, `period_comparison` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
+| several series: `sla_by_class_stacked` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
+| two periods side by side: `channel_comparison_bar`, `period_comparison` | `bar` | `bar`, `horizontal_bar` |
 | `bundle_category_heatmap` (data only, never drawn in Word) | `heatmap` | `heatmap` |
 
 A pie or donut drawn from a bar chart takes the categorical palette, one colour per
