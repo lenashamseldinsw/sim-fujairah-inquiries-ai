@@ -5,9 +5,9 @@ Umbrella discovery — the run-level Layer 2 step (Full Report Prompt §0b, BO r
 Umbrellas are not a platform taxonomy. After every in-scope case has a root cause,
 this step groups the run's distinct root causes into umbrellas — contact motives,
 named in Arabic and English — reusing the tenant's carried-forward set first and
-proposing new ones only for what fits none. The Domain Admin then confirms, renames,
-merges or splits them, and the confirmed set comes back next period as
-``reference_lists.umbrellas``. A carried umbrella with no cases this period is kept
+proposing new ones only for what fits none. The platform stores the run's set and sends
+it back next period as ``reference_lists.umbrellas``; there is nothing for an admin to
+enter (BO, 2026-12-18). A carried umbrella with no cases this period is kept
 at zero, never dropped, so comparisons hold.
 
 A quarter can have thousands of distinct root causes (the Inquiries Q2 master: 5,766), so they

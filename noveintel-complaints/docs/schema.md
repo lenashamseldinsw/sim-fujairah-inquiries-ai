@@ -171,7 +171,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, category?, keywords[] }]` — the published FAQs; with it each priority FAQ is marked published / not published (C-18). |
 | `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the platform's default list; `{}`: none. |
 | `guidebook` | no | The uploaded document's details — `{ file?, document_type?, edition?, document_date?, language? }` (BO, 2026-12-18) — with its text as `{ title, pages, year, topics[], entries: [{title, text}] }` or the extracted-guidebook shape unchanged — the gap analysis's reference (O16). The methodology lists title (else the file name), edition and date. Details without text: the gap table is omitted with a note and `section_omitted`; how the text reaches the service is open with the back-end team. |
-| `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set (X8). |
+| `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the set the last run returned, carried forward (X8); nothing for an admin to enter. |
 
 **The reference tenant's lists** are test fixtures, never defaults:
 `tests/fixtures/complaint_categories_fujairah.json` (six categories, each with its

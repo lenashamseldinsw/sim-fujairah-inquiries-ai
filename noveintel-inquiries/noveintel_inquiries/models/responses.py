@@ -50,8 +50,8 @@ class BundleWarning(BaseModel):
             "'pricing_not_configured': tokens counted, cost unknown. "
             "'low_confidence_after_review': cases still below X6 after the deep AI review; "
             "they are counted with their best labels and listed in ``classification.deep_review``. "
-            "'umbrellas_pending_confirmation': umbrellas were proposed this run and "
-            "await the Domain Admin's confirmation. "
+            "'umbrellas_pending_confirmation': umbrellas were proposed this run; the "
+            "platform stores the set and sends it back next period (nothing for an admin to enter). "
             "'narrative_unverified_figures': a figure in the prose did not match the "
             "engine output after a retry; it is listed in ``detail``. "
             "'narrative_incomplete': the model left out narrative fields even after a "
@@ -118,7 +118,7 @@ class UmbrellaProposal(BaseModel):
     meaning_ar: str = ""
     meaning_en: str = ""
     cases: int = Field(ge=0)
-    new: bool = Field(description="Proposed this run; awaits Domain Admin confirmation.")
+    new: bool = Field(description="Proposed this run, not in the set the request carried.")
     member_root_causes: list[str] = Field(
         default_factory=list, description="Its most frequent root causes, for the DA's review."
     )

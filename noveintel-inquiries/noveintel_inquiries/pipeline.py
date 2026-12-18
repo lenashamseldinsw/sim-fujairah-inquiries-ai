@@ -854,8 +854,9 @@ class _Run:
         if self.new_umbrellas:
             warnings.append(BundleWarning(
                 code="umbrellas_pending_confirmation",
-                message=f"{len(self.new_umbrellas)} umbrella(s) were proposed this run and await the Domain Admin's "
-                        "confirmation; send the confirmed set back as reference_lists.umbrellas next period.",
+                message=f"{len(self.new_umbrellas)} umbrella(s) were proposed this run. Store the run's umbrella set "
+                        "and send it back as reference_lists.umbrellas next period, so the next run assigns to "
+                        "the same umbrellas first. Nothing needs an admin's entry.",
                 detail={"umbrellas": [u.name_ar for u in self.new_umbrellas]},
             ))
         if "digital_gaps" in self.shown and not refs.guidebook:

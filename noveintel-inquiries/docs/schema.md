@@ -180,7 +180,7 @@ never as zero.
 | `transactions` | no | `[{ main_service, sub_service?, service_code?, total_requests, taxonomy_main_service?, taxonomy_sub_classification?, counts_in_denominator }]` |
 | `transaction_crosswalk` | no | `{ transaction service name: taxonomy main service }`, matched on the folded spelling, for volume names that differ from the taxonomy's (BO, 2026-12-18). Order: the row's `taxonomy_main_service`, then this, then a name match. A row that joins nothing is listed in `INQ_PER_100_TX.unjoined_rows` and still counts in the denominator |
 | `guidebook` | no | The uploaded document's details — `{ file?, document_type?, edition?, document_date?, language? }` (BO, 2026-12-18) — with its text as `{ title, pages, year, topics[], entries: [{title, text}] }` or the extracted-guidebook shape unchanged. The methodology lists title (else the file name), edition and date. Its FAQs join FAQ detection; the gap table it feeds is disabled |
-| `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set |
+| `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the set the last run returned, carried forward (nothing for an admin to enter; the BO's ADPF sample has a starting set for tests) |
 
 **ADPF's codebook** (`tests/fixtures/taxonomy_adpf_codebook_v1.json`) is a full example:
 13 main services and their sub-classifications with the codebook's assignment signals,
@@ -301,7 +301,7 @@ judged. The verdicts are per-case labels; the engine sums them.
 `deep_review` (`reviewed`, `low_confidence`, `duplicates_reused`, up to 500
 `low_confidence_case_ids`, `truncated`), `umbrella_set_version`,
 `umbrellas` — each `{ id, name_ar, name_en, meaning_ar, meaning_en, cases, new,
-member_root_causes }` for the Domain Admin's confirmation.
+member_root_causes }` — the set the platform stores and sends back next period.
 
 ### `narratives` — `ReportNarratives`
 

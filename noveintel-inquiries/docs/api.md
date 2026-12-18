@@ -399,7 +399,7 @@ something that went wrong without costing the run.
 | `english_export_unavailable` | No English report: the taxonomy has no English names for services the report prints (Domain 01 ruling — `detail` lists them), or the English translation failed. Not emitted when `include_english` was `false` |
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
 | `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
-| `umbrellas_pending_confirmation` | Umbrellas were proposed this run. The Domain Admin confirms, renames, merges or splits them; send the confirmed set back as `reference_lists.umbrellas` |
+| `umbrellas_pending_confirmation` | Umbrellas were proposed this run. Store the run's umbrella set and send it back as `reference_lists.umbrellas` next period; nothing needs an admin's entry (BO, 2026-12-18). The code keeps its name |
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output. `detail.figures` lists them — check before publishing |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them |
 | `section_omitted` | An optional input was absent, so a section or table was left out with a data note |
