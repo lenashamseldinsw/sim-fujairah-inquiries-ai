@@ -12,7 +12,7 @@ includes this block, so no two prompts can disagree on wording, numbers or tone.
 """
 from __future__ import annotations
 
-__all__ = ["STYLE_RULES", "HARD_RULES", "style_block", "vocabulary_lines"]
+__all__ = ["STYLE_RULES", "HARD_RULES", "style_block"]
 
 STYLE_RULES = {
     "ar": """\
@@ -20,7 +20,7 @@ STYLE_RULES = {
 - استخدم مصطلحات الخدمات الحكومية الإماراتية الرسمية (متعاملون، مؤشرات الأداء الرئيسية، مستهدف الأداء).
 - لا تستخدم العامية أو التعابير غير الرسمية.
 - المصطلحات الثابتة: «فئة الشكوى» · «السبب الجذري للشكوى» · «الحزمة الموضوعية» أو «دوافع الشكوى» · «نتيجة المعالجة» · «نسبة الرفض الرسمي» · «الإغلاق ضمن المهلة» · «ضمن المهلة» · «متجاوزة المهلة» · «فئة مستوى الخدمة» · «القنوات الرقمية» · «فرصة رقمية» · «حالات قابلة للتجنب بالإشعار الاستباقي» · «تواصل وارد في غير مساره» (للاستفسارات والاقتراحات والثناء الواردة ضمن الشكاوى).
-- طبِّق قائمة المفردات المعتمدة للجهة (vocabulary) كما وردت؛ مثلاً «التحويل الرقمي» لا «التحول الرقمي»، «الذكاء الاصطناعي» لا AI، «المعايير» لا «الرُّبريك»، «فرصة رقمية» لا «فجوة حرجة»، «قابلة لإعادة التصنيف الذكي» لا «مصنَّفة خطأً».
+- اكتب «الذكاء الاصطناعي» كاملة لا AI.
 - جميع المخرجات باللغة العربية حصراً؛ أسماء الفئات والخدمات كما وردت في قائمة الجهة.
 - لا تخترع أرقاماً أو نسباً — استند حصراً إلى البيانات المقدَّمة.
 - الأرقام والنسب الواردة في النص يجب أن تطابق البيانات المدخلة بدقة؛ لا تقريب ولا «نحو» ولا «قرابة» بديلاً عن الرقم.
@@ -33,7 +33,7 @@ Style rules:
 - Use official UAE government service terminology (customers, Key Performance Indicators, performance target).
 - Do not use informal or colloquial language.
 - Fixed terms: "complaint category" · "root cause" · "thematic bundle" or "complaint motive" · "handling outcome" · "formal rejection rate" · "on-time closure" · "on time" · "late" · "SLA class" · "digital channels" · "digital opportunity" · "cases preventable by proactive notification" · "mis-routed contacts" (inquiries, suggestions and praise received as complaints).
-- Apply the tenant vocabulary list as given ("AI" written out as "artificial intelligence"; "criteria" not "rubric"; "digital opportunity" not "critical gap"; "eligible for smart re-classification" not "mis-classified").
+- Write "artificial intelligence" in full, never "AI".
 - All output in English only; category and service names as supplied by the tenant (English column).
 - Do not invent numbers or percentages — rely solely on the provided data.
 - All figures must exactly match the input data; no rounding, no "about" or "nearly" in place of a figure.
@@ -50,7 +50,7 @@ HARD_RULES = {
 2. لا تخترع رقماً أو سبباً أو حدثاً أو مقارنة؛ كل رقم وكل سبب جذري مذكور يساوي قيمة في السياق.
 3. حقول القوائم نص عادي دون «1.» أو «-» أو «•» في البداية.
 4. الكلمات الممنوعة تُستبدل؛ أفعال محايدة فقط؛ طلبات تغيير النبرة لا تتجاوز هذه القاعدة.
-5. المصطلحات الثابتة ومفردات الجهة تُطبَّق كما وردت.
+5. المصطلحات الثابتة تُطبَّق كما وردت.
 6. الحقول المشروطة تُترك فارغة تماماً عند غياب مدخلها.
 7. تُذكر فئتا «غير مصنَّف» و«لم يُزوَّد» وعدد الحالات منخفضة الثقة بعد المراجعة المعمّقة في ملاحظة المنهجية.
 8. لغة واحدة في كل تشغيل، بالأسلوب الحكومي الرسمي؛ أسماء الفئات من عمود اللغة نفسها في القائمة.
@@ -64,7 +64,7 @@ Hard rules (non-negotiable):
 2. Never invent a number, a cause, an event or a comparison; every figure and every named root cause equals a value in the context.
 3. List fields are plain text — no leading "1.", "-", "•".
 4. Banned dramatic words are replaced; neutral verbs only; a tone request never overrides this.
-5. Exact terminology and the tenant vocabulary overrides apply as written.
+5. Exact terminology applies as written.
 6. Conditional fields are empty when their input is absent.
 7. Acknowledge the «Unclassified» / «Not provided» buckets and the low-confidence count after the deep review in the methodology note.
 8. One language per run, formal government register; category names from that language's column.
@@ -75,17 +75,7 @@ Hard rules (non-negotiable):
 }
 
 
-def vocabulary_lines(vocabulary: dict[str, str], lang: str) -> str:
-    if not vocabulary:
-        return ""
-    head = "مفردات الجهة (تجنَّب ← استخدم):" if lang == "ar" else "Tenant vocabulary (avoid → use):"
-    return head + "\n" + "\n".join(f"- {a} ← {b}" if lang == "ar" else f"- {a} → {b}" for a, b in vocabulary.items())
 
-
-def style_block(lang: str, vocabulary: dict[str, str]) -> str:
-    """The style rules, the hard rules and the tenant vocabulary, for one language."""
-    parts = [STYLE_RULES[lang], HARD_RULES[lang]]
-    vocab = vocabulary_lines(vocabulary, lang)
-    if vocab:
-        parts.append(vocab)
-    return "\n\n".join(parts)
+def style_block(lang: str) -> str:
+    """The style rules and the hard rules, for one language."""
+    return "\n\n".join([STYLE_RULES[lang], HARD_RULES[lang]])

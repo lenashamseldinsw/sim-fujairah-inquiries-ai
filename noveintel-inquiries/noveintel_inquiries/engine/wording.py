@@ -2,9 +2,9 @@
 Wording the report is not allowed to improvise (Prerequisites §3, Full Report Prompt §5).
 
 Fixed terms, the exact timeliness labels, channel names, the platform's banned words
-and the ADPF vocabulary list that ships as the default override. Applied in two
+and the fixed terms. Applied in two
 places: given to the narrative model as instructions, and enforced on what it returns
-(``apply_vocabulary``, ``replace_banned``, ``clean_list_item``), so a slip in the prose
+(``fixed_terms``, ``replace_banned``, ``clean_list_item``), so a slip in the prose
 is corrected rather than shipped.
 """
 from __future__ import annotations
@@ -18,12 +18,11 @@ __all__ = [
     "BANNED_EN",
     "CONTACT_TYPES",
     "CONTACT_TYPE_EN",
-    "DEFAULT_VOCABULARY",
     "PROVENANCE",
     "PROVENANCE_EN",
     "TIMELINESS_LABELS",
     "TRUE_TYPES",
-    "apply_vocabulary",
+    "fixed_terms",
     "channel_label",
     "clean_list_item",
     "is_phone_channel",
@@ -119,28 +118,6 @@ BANNED_EN: dict[str, str] = {
     "overwhelmingly": "largely",
 }
 
-# The ADPF locked vocabulary (Prerequisites §3) — the default override list.
-DEFAULT_VOCABULARY: dict[str, dict[str, str]] = {
-    "ar": {
-        "التحول الرقمي": "التحويل الرقمي",
-        "الرُّبريك": "المعايير",
-        "الربريك": "المعايير",
-        "فجوة حرجة": "فرصة رقمية",
-        "فجوات حرجة": "فرص رقمية",
-        "مصنَّفة خطأً": "قابلة لإعادة التصنيف الذكي",
-        "مصنفة خطأ": "قابلة لإعادة التصنيف الذكي",
-        "بناء منظومة إشعارات جديدة": "تنسيق تحسين صياغة إشعارات «تم» المعتمدة",
-        "منظومة إشعارات جديدة": "منظومة إشعارات «تم» المعتمدة",
-    },
-    "en": {
-        "rubric": "criteria",
-        "critical gap": "digital opportunity",
-        "critical gaps": "digital opportunities",
-        "mis-classified": "eligible for smart re-classification",
-        "misclassified": "eligible for smart re-classification",
-        "digital transformation": "digital transformation",
-    },
-}
 
 _LEADING_SYMBOLS = re.compile(r"^\s*(?:[-–—•·*▪►✓✔]|\(?\d+[.)\-]|\(?[a-zA-Z][.)])\s*")
 _AI_LATIN = re.compile(r"(?<![A-Za-z])AI(?![A-Za-z])")
@@ -177,18 +154,10 @@ def replace_banned(text: str, lang: str) -> tuple[str, list[str]]:
     return text, hits
 
 
-def apply_vocabulary(text: str, overrides: dict[str, str], lang: str) -> str:
-    """Apply the tenant's wording overrides, then the platform's fixed rules."""
-    for avoid in sorted(overrides, key=len, reverse=True):
-        use = overrides[avoid]
-        if not avoid or avoid == use:
-            continue
-        if lang == "en":
-            text = re.sub(rf"\b{re.escape(avoid)}\b", use, text, flags=re.IGNORECASE)
-        else:
-            text = text.replace(avoid, use)
+def fixed_terms(text: str, lang: str) -> str:
+    """The platform's fixed terms, applied to every narrative string."""
     if lang == "ar":
-        # «الذكاء الاصطناعي» not «AI» (ADPF vocabulary).
+        # «الذكاء الاصطناعي» not «AI» (a platform fixed term).
         text = _AI_LATIN.sub("الذكاء الاصطناعي", text)
     else:
         text = _AI_LATIN.sub("artificial intelligence", text)

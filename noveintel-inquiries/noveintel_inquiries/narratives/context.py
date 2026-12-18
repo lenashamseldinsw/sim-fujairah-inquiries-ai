@@ -39,7 +39,6 @@ def build_context(
     entity_name: str,
     vision: str | None,
     sections: list[str],
-    vocabulary: dict[str, str],
     initiative_sources: list[dict[str, Any]],
 ) -> dict[str, Any]:
     m = metrics
@@ -86,7 +85,6 @@ def build_context(
                 "entity_rows_excluded", "in_scope_total",
             )
         } | {"scope_excluded": sum(m["PARSE_LOG"].get("scope_excluded", {}).values())},
-        "vocabulary": vocabulary,
         "METRIC_GAPS": [g[lang] for g in m.get("METRIC_GAPS", [])],
         "DATA_NOTES": [n[lang] for n in m.get("DATA_NOTES", [])],
         "INITIATIVE_SOURCES": [

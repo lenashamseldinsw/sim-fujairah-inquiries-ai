@@ -110,8 +110,7 @@ uv run pytest                                                # 414 tests, no net
 - **`settings`** — X1–X16, every one with its default (see `docs/schema.md`).
 - **`reference_lists`** — the tenant's complaint categories (none sent: the platform's
   neutral set — there are no client presets), the deadline registry, the status values
-  and the rejection keywords, and optionally the published FAQ catalogue, vocabulary
-  overrides, the service guidebook and the confirmed umbrellas. Without the registry
+  and the rejection keywords, and optionally the published FAQ catalogue, the service guidebook and the confirmed umbrellas. Without the registry
   timeliness reads "not available"; without the status values so do the handling outcome
   and the formal rejection rate.
 - **`history`** — the stored snapshot of an earlier run, for the comparison (R9).

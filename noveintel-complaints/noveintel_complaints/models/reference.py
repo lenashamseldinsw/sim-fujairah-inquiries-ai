@@ -19,8 +19,6 @@ identity pack.
 * **faq_catalogue** — optional. The tenant's published FAQs: with it each priority
   FAQ is marked published / not published; without it that column is omitted
   (BO ruling C-18).
-* **vocabulary** — optional. Tenant wording overrides; omitted means the platform's
-  neutral default list, sent as ``{}`` means none.
 * **guidebook** — optional. The service guidebook the digital-gap analysis is checked
   against. Without it the gap table is omitted with a data note.
 * **umbrellas** — optional. The tenant's confirmed umbrella set (X8), carried forward.
@@ -51,7 +49,6 @@ __all__ = [
     "HandlingOutcome",
     "Umbrella",
     "UmbrellaSet",
-    "VocabularyOverrides",
 ]
 
 HandlingOutcome = Literal["approved", "rejected", "completed"]
@@ -146,13 +143,6 @@ class FaqEntry(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
-class VocabularyOverrides(BaseModel):
-    """Words to avoid → the tenant's required wording, per language."""
-
-    ar: dict[str, str] = Field(default_factory=dict)
-    en: dict[str, str] = Field(default_factory=dict)
-
-
 class GuidebookEntry(BaseModel):
     """One service or section of the guidebook, in whatever shape it was exported."""
 
@@ -231,10 +221,6 @@ class ReferenceLists(BaseModel):
         "('duplicate' or 'out_of_jurisdiction'), read after the category's own reason.",
     )
     faq_catalogue: list[FaqEntry] | None = None
-    vocabulary: VocabularyOverrides | None = Field(
-        default=None,
-        description="Omitted: the platform's default list. {}: no overrides.",
-    )
     guidebook: Guidebook | None = None
     umbrellas: UmbrellaSet | None = None
 

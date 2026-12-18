@@ -40,8 +40,7 @@ def _cases() -> list[Case]:
 
 
 def _run(cases, *, gateway: FakeGateway, catalogue=None, **settings):
-    return detect_faqs(cases, settings=TenantSettings(**settings), catalogue=catalogue, entity="Reference Entity",
-                       vocabulary={"ar": {}, "en": {}})
+    return detect_faqs(cases, settings=TenantSettings(**settings), catalogue=catalogue, entity="Reference Entity")
 
 
 class TestQuestionsOnly:

@@ -10,7 +10,7 @@ asks for, or accepts, a number: items are tied to case groups and the engine cou
 """
 from __future__ import annotations
 
-from ..narratives.rules import STYLE_RULES, vocabulary_lines
+from ..narratives.rules import STYLE_RULES
 
 __all__ = ["analysis_system_prompt", "JOURNEY_TOOL", "FAQ_JUDGE_TOOL", "FAQ_MERGE_TOOL", "GAP_TOOL",
            "ROOT_CAUSE_CATEGORIES", "GAP_TYPES"]
@@ -22,10 +22,7 @@ ROOT_CAUSE_CATEGORIES = [
 GAP_TYPES = ["true_gap", "awareness_gap", "unclear_content", "not_digital", "not_proactive"]
 
 
-def analysis_system_prompt(entity: str, task: str, vocabulary: dict[str, dict[str, str]]) -> str:
-    vocab = "\n".join(
-        v for v in (vocabulary_lines(vocabulary.get("ar", {}), "ar"), vocabulary_lines(vocabulary.get("en", {}), "en")) if v
-    )
+def analysis_system_prompt(entity: str, task: str) -> str:
     return f"""\
 You analyse customer complaints received by {entity or "a UAE government entity"} for a formal government report.
 
@@ -40,7 +37,6 @@ Additional rules for this task:
 - Use only what the groups and their redacted samples show; do not invent services, events or policies.
 - Never quote a sample case verbatim and never reproduce a placeholder such as [الاسم].
 - Describe complaint motives, never customer faults; name no staff member and no customer.
-{vocab}
 Return the result through the tool only."""
 
 

@@ -107,15 +107,6 @@ def resolve_period(request: GenerateInquiriesReportRequest) -> Period:
     return period_from_datetimes(values, request.options.granularity)
 
 
-def _vocabulary(request: GenerateInquiriesReportRequest) -> dict[str, dict[str, str]]:
-    from .engine.wording import DEFAULT_VOCABULARY
-
-    supplied = request.reference_lists.vocabulary
-    if supplied is None:
-        return {k: dict(v) for k, v in DEFAULT_VOCABULARY.items()}
-    return {"ar": dict(supplied.ar), "en": dict(supplied.en)}
-
-
 # ── Tenant identity ───────────────────────────────────────────────────────────
 
 
@@ -483,7 +474,6 @@ class _Run:
         self.settings = request.settings
         self.refs = request.reference_lists
         self.entity = request.entity
-        self.vocab = _vocabulary(request)
         self.warnings: list[BundleWarning] = []
         self._progress = progress
         self._progress_lock = threading.Lock()
@@ -577,8 +567,7 @@ class _Run:
 
         self.report(0.44, "تحليل رحلة المتعامل وتجميع الحزم", "Stage 3: Analysis and umbrella discovery")
         return pool.submit(
-            _staged, "analysis", analyse, self.cases, entity=self.entity.name_en, vocabulary=self.vocab,
-            guidebook=self.refs.guidebook, progress=self.report,
+            _staged, "analysis", analyse, self.cases, entity=self.entity.name_en,             guidebook=self.refs.guidebook, progress=self.report,
             journey=self.needs["journey"], gaps=self.needs["gaps"],
         )
 
@@ -597,7 +586,7 @@ class _Run:
         return pool.submit(
             _staged, "analysis", detect_faqs, self.cases, umbrellas=self.umbrellas, settings=self.settings,
             catalogue=self.refs.faq_catalogue, guidebook=self.refs.guidebook, entity=self.entity.name_en,
-            vocabulary=self.vocab, progress=self.report,
+            progress=self.report,
         )
 
     def discover_umbrellas(self) -> None:
@@ -677,7 +666,6 @@ class _Run:
         from .narratives.translate import translate_labels
         from .narratives.writer import combine, write_narratives
 
-        vocab = self.vocab
         calls = sections.narrative_calls(self.shown)
         english = _English(self, translation_pool)
         english.add_stage("early", self.metrics_early, [])
@@ -689,7 +677,7 @@ class _Run:
                 english.labels_job = pool.submit(_staged, "narratives", translate_labels, to_translate)
             early_job = pool.submit(
                 _staged, "narratives", write_narratives, self.arabic_context(self.metrics_early, []),
-                root_causes=self.root_causes, vocabulary=vocab["ar"], sources=[], hidden=calls["early_hidden"],
+                root_causes=self.root_causes, sources=[], hidden=calls["early_hidden"],
                 groups=calls["early_groups"], on_part=english.translator("early"),
             )
 
@@ -714,8 +702,7 @@ class _Run:
             english.add_stage("late", self.metrics, self.sources)
             late_job = pool.submit(
                 _staged, "narratives", write_narratives, self.arabic_context(self.metrics, self.sources),
-                root_causes=self.root_causes, vocabulary=vocab["ar"],
-                sources=[{**x, "name": x["name_ar"]} for x in self.sources], hidden=calls["late_hidden"],
+                root_causes=self.root_causes,                 sources=[{**x, "name": x["name_ar"]} for x in self.sources], hidden=calls["late_hidden"],
                 on_part=english.translator("late"),
             )
             early, late = early_job.result(), late_job.result()
@@ -744,7 +731,7 @@ class _Run:
 
         return sections.prune_context(build_context(
             metrics, "ar", self.ar_loc, entity_name=self.entity.name_ar, vision=self.entity.closing_statement,
-            sections=self.titles["ar"], vocabulary=self.vocab["ar"], initiative_sources=sources,
+            sections=self.titles["ar"], initiative_sources=sources,
         ), self.shown)
 
     # ── Assemble and render — the Arabic side while the translation runs ──────
@@ -944,7 +931,7 @@ class _English:
                 self._side[stage] = {
                     "context": sections.prune_context(build_context(
                         m, "en", en_loc, entity_name=run.entity.name_en, vision=run.entity.closing_statement,
-                        sections=run.titles["en"], vocabulary=run.vocab["en"], initiative_sources=src,
+                        sections=run.titles["en"], initiative_sources=src,
                     ), run.shown),
                     "glossary": _glossary(m, run.tax, run.umbrellas, self._side["translations"], run.entity, run.period,
                                           run.ar_loc, en_loc),
@@ -963,7 +950,7 @@ class _English:
             self.run.report(0.78, "ترجمة التقرير إلى الإنجليزية", "Stage 5: Writing the narrative; translating the finished parts")
             self.jobs.append(self.pool.submit(
                 _staged, "translation", translate_part, unit.part, unit.data, context=side["context"],
-                glossary=side["glossary"], vocabulary=self.run.vocab["en"], sources=side["sources"], unit=unit.unit,
+                glossary=side["glossary"], sources=side["sources"], unit=unit.unit,
             ))
         return start
 

@@ -55,7 +55,7 @@ def _cases() -> list[Case]:
 
 def _run(cases, *, gateway: FakeGateway, catalogue=CATALOGUE, **settings):
     return detect_faqs(cases, umbrellas=[HOWTO, DATES, FOLLOW], settings=_settings(**settings),
-                       catalogue=catalogue, guidebook=None, entity="ADPF", vocabulary={"ar": {}, "en": {}})
+                       catalogue=catalogue, guidebook=None, entity="ADPF")
 
 
 @pytest.fixture
@@ -269,7 +269,7 @@ def test_module_reads_embeddings_through_the_module(monkeypatch):
     install(monkeypatch)
     monkeypatch.setattr(embeddings, "embed_texts", spy)
     detect_faqs(_cases(), umbrellas=[HOWTO, DATES, FOLLOW], settings=_settings(), catalogue=CATALOGUE,
-                guidebook=None, entity="ADPF", vocabulary={"ar": {}, "en": {}})
+                guidebook=None, entity="ADPF")
     assert seen and faqs_module.embeddings is embeddings
 
 

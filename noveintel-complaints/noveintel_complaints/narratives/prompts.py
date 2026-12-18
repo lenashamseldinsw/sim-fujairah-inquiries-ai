@@ -4,7 +4,7 @@ and the translation prompt that turns the Arabic narrative into the English repo
 
 The narrative is written once, in Arabic. The English report is a translation of that
 Arabic, so the two can never disagree on a finding or a figure; §2's English wording
-rules (fixed terms, banned words, vocabulary) are carried by the translation prompt.
+rules (fixed terms, banned words) are carried by the translation prompt.
 
 The complaints delta (BO, *Differences from the Inquiries Implementation* v1.1 §8): the
 handling-outcome, departments, mis-routed and rejection-reasons fields; the cover takes
@@ -16,7 +16,7 @@ conclusion. No client is named (BO v1.1 §0).
 """
 from __future__ import annotations
 
-from .rules import HARD_RULES, STYLE_RULES, vocabulary_lines
+from .rules import HARD_RULES, STYLE_RULES
 
 __all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
 
@@ -84,7 +84,7 @@ _AR_ROOT_OFF = """\
 """
 
 
-def narrative_system_prompt(lang: str = "ar", *, root_causes: bool, vocabulary: dict[str, str],
+def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
                             section_fields: bool = False, initiatives_count: int = 6,
                             catalogue: bool = False) -> str:
     """The narrative writer's system prompt. Arabic only: English is a translation of it.
@@ -103,9 +103,6 @@ def narrative_system_prompt(lang: str = "ar", *, root_causes: bool, vocabulary: 
         steps_ar="خمس خطوات" if root_causes else "أربع خطوات",
     )
     parts = [text + (_AR_SECTION_FIELDS if section_fields else ""), HARD_RULES["ar"]]
-    vocab = vocabulary_lines(vocabulary, "ar")
-    if vocab:
-        parts.append(vocab)
     parts.append("أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة.")
     return "\n\n".join(parts)
 
@@ -134,9 +131,8 @@ FIXED_TERMS_EN: dict[str, str] = {
 }
 
 
-def translation_system_prompt(vocabulary_en: dict[str, str]) -> str:
+def translation_system_prompt() -> str:
     """Translating the Arabic narrative into the English report."""
-    vocab = vocabulary_lines(vocabulary_en, "en")
     return "\n\n".join(p for p in (
         "You translate the narrative of a formal UAE government customer-complaints report from Arabic into "
         "formal English. The input is the report's fields as JSON; return the same fields, in English, "
@@ -152,5 +148,4 @@ def translation_system_prompt(vocabulary_en: dict[str, str]) -> str:
         "- In category_focus_narratives and bundle_narratives, the category and bundle names come from the "
         "glossary.",
         STYLE_RULES["en"],
-        vocab,
     ) if p)

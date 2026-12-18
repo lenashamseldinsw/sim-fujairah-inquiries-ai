@@ -4,7 +4,7 @@ prompt that turns the Arabic narrative into the English report.
 
 The narrative is written once, in Arabic. The English report is a translation of that
 Arabic, so the two can never disagree on a finding or a figure; §2's English wording
-rules (fixed terms, banned words, vocabulary) are carried by the translation prompt.
+rules (fixed terms, banned words) are carried by the translation prompt.
 
 The ADPF prompt is used as written, with three changes, each because following the
 original literally would make the report contradict itself:
@@ -19,11 +19,11 @@ original literally would make the report contradict itself:
    recorded-vs-actual reading, S4–S7). Those fields are added at the end under the
    same rules, in ``SectionNarratives``.
 
-The KPI rule, the vocabulary rule, the banned words and the hard rules are unchanged.
+The KPI rule, the banned words and the hard rules are unchanged; the tenant vocabulary is gone (BO, 2026-12-18).
 """
 from __future__ import annotations
 
-from .rules import HARD_RULES, STYLE_RULES, vocabulary_lines
+from .rules import HARD_RULES, STYLE_RULES
 
 __all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
 
@@ -35,8 +35,8 @@ _AR_HEAD = """\
 قواعد الأسلوب:
 - استخدم مصطلحات الخدمات الحكومية الإماراتية الرسمية (متعاملون، مؤشرات الأداء الرئيسية، مستهدف الأداء)
 - لا تستخدم العامية أو التعابير غير الرسمية
-- المصطلحات الثابتة: «الخدمة الرئيسية» · «التصنيف الفرعي» (أو الاسم الذي تحدده الجهة في vocabulary) · «السبب الجذري للاستفسار» · «الحزمة الموضوعية» أو «دوافع التواصل» · «الالتزام بزمن الاستجابة» · «ضمن المهلة» · «قرب انتهاء المهلة» · «متجاوزة المهلة» · «القنوات الرقمية» · «فرصة رقمية»
-- طبِّق قائمة المفردات المعتمدة للجهة (vocabulary) كما وردت: مثلاً «التحويل الرقمي» لا «التحول الرقمي»، «الذكاء الاصطناعي» لا AI، «المعايير» لا «الرُّبريك»، «فرصة رقمية» لا «فجوة حرجة»، «قابلة لإعادة التصنيف الذكي» لا «مصنَّفة خطأً»
+- المصطلحات الثابتة: «الخدمة الرئيسية» · «التصنيف الفرعي» · «السبب الجذري للاستفسار» · «الحزمة الموضوعية» أو «دوافع التواصل» · «الالتزام بزمن الاستجابة» · «ضمن المهلة» · «قرب انتهاء المهلة» · «متجاوزة المهلة» · «القنوات الرقمية» · «فرصة رقمية»
+- اكتب «الذكاء الاصطناعي» كاملة لا AI
 - جميع المخرجات باللغة العربية حصراً؛ أسماء الخدمات كما وردت في قاموس الجهة (catalogue)
 - لا تخترع أرقاماً أو نسباً — استند حصراً إلى البيانات المقدَّمة
 - الأرقام والنسب الواردة في النص يجب أن تطابق البيانات المدخلة بدقة؛ لا تقريب ولا «نحو» ولا «قرابة» بديلاً عن الرقم
@@ -99,7 +99,7 @@ _AR_ROOT_OFF = """\
 - أقسام الأسباب الجذرية والحزم وتركيز الخدمات ليست ضمن هذا التقرير: اترك فارغة تماماً الحقول service_focus_narratives و root_causes_intro و bundle_distribution_narrative و bundle_by_service_narrative و bundle_narratives و top_root_causes_narrative و timeliness_by_bundle_narrative.
 """
 
-def narrative_system_prompt(lang: str = "ar", *, root_causes: bool, vocabulary: dict[str, str],
+def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
                             section_fields: bool = False) -> str:
     """The narrative writer's system prompt. Arabic only: English is a translation of it.
 
@@ -117,9 +117,6 @@ def narrative_system_prompt(lang: str = "ar", *, root_causes: bool, vocabulary: 
         steps_ar="خمس خطوات" if root_causes else "أربع خطوات",
     )
     parts = [text + (_AR_NINE_SECTION_FIELDS if section_fields else ""), HARD_RULES["ar"]]
-    vocab = vocabulary_lines(vocabulary, "ar")
-    if vocab:
-        parts.append(vocab)
     parts.append("أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة.")
     return "\n\n".join(parts)
 
@@ -146,9 +143,8 @@ FIXED_TERMS_EN: dict[str, str] = {
 }
 
 
-def translation_system_prompt(vocabulary_en: dict[str, str]) -> str:
+def translation_system_prompt() -> str:
     """Translating the Arabic narrative into the English report."""
-    vocab = vocabulary_lines(vocabulary_en, "en")
     return "\n\n".join(p for p in (
         "You translate the narrative of a formal UAE government customer-inquiries report from Arabic into "
         "formal English. The input is the report's fields as JSON; return the same fields, in English, "
@@ -164,5 +160,4 @@ def translation_system_prompt(vocabulary_en: dict[str, str]) -> str:
         "- In service_focus_narratives and bundle_narratives, the service and bundle names come from the "
         "glossary.",
         STYLE_RULES["en"],
-        vocab,
     ) if p)

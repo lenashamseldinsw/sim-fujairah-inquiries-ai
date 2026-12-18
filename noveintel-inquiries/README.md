@@ -78,8 +78,8 @@ uv run pytest                                                # 413 tests, no net
   queue; the classifier never overwrites them.
 - **`settings`** — the context fields X1–X12 with the Prerequisites §2.3 defaults.
 - **`reference_lists`** — the tenant's own taxonomy (required; there are no built-in
-  presets), and optionally the FAQ catalogue, vocabulary overrides,
-  transaction volumes, the service guidebook and the confirmed umbrella set.
+  presets), and optionally the FAQ catalogue,
+  transaction volumes and their crosswalk, the service guidebook and the confirmed umbrella set.
 - **`history`** — the stored snapshot of an earlier run, for the comparison (R9). Every
   bundle returns its own `snapshot` to store and send back next period.
 - **`entity`** — identity and branding. Without `brand`, the report uses the documented
@@ -202,7 +202,7 @@ engine sums. The tool writes FAQ questions, never answers (handoff scope). The e
 model is `CORE42_MODEL_EMBED` — approved models only.
 
 **Narratives.** The Full Report Prompt's Arabic system prompt, near verbatim, with its
-hard rules and the tenant vocabulary. There is no English writing prompt: the
+hard rules (there is no tenant vocabulary — BO, 2026-12-18). There is no English writing prompt: the
 narrative is written in three groups side by side, and one translation call per group
 takes that group's finished Arabic — started the moment it is final, while the others
 are still being written — and returns English,
@@ -210,7 +210,7 @@ with a glossary of the English names the report already prints (taxonomy, umbrel
 frictions, channels, entity, period) so the prose matches the tables. Fixed headings and
 taxonomy names are never sent for translation; the English wording rules and figure
 check apply to the translation as to any narrative. The pre-flight checklist (§6) is
-enforced in code: banned words replaced, vocabulary applied, list items stripped of
+enforced in code: banned words replaced, fixed terms applied, list items stripped of
 leading symbols, conditional fields emptied when their input is absent, initiative and
 use-case counts taken from the referenced item, and every figure checked against the
 context with one corrective retry. Prompts across the service share one style block, so

@@ -81,7 +81,7 @@ def _assign(items: list[dict], groups: dict[str, CaseGroup], prefix: str) -> lis
     return out
 
 
-def _journey(client, groups: list[CaseGroup], entity: str, vocabulary, total: int) -> tuple[list, list]:
+def _journey(client, groups: list[CaseGroup], entity: str, total: int) -> tuple[list, list]:
     system = analysis_system_prompt(
         entity,
         "Task: map the customer journey. From the case groups, name the friction points that made customers "
@@ -89,7 +89,6 @@ def _journey(client, groups: list[CaseGroup], entity: str, vocabulary, total: in
         "notification opportunities that would make a contact unnecessary. Assign whole groups by group_id; "
         "a group goes to at most one friction and at most one notification opportunity. Leave out groups that "
         "show no friction (thanks, one-off requests).",
-        vocabulary,
     )
     payload = {"total_cases": total, "groups": [group_payload(g) for g in groups]}
     result = _tool_call(client, system, json.dumps(payload, ensure_ascii=False), JOURNEY_TOOL, 12000, "journey")
@@ -173,7 +172,7 @@ def _retrieve(entries: list[tuple[str, str]], query: str, k: int = 3) -> list[di
     return [{"title": t, "text": " ".join(x.split())[:500]} for _, t, x in scored[:k]]
 
 
-def _gaps(client, frictions: list[dict], gb: Guidebook, entity: str, vocabulary, total: int) -> list[dict]:
+def _gaps(client, frictions: list[dict], gb: Guidebook, entity: str, total: int) -> list[dict]:
     entries = guidebook_entries(gb)
     payload = []
     for f in frictions:
@@ -190,7 +189,6 @@ def _gaps(client, frictions: list[dict], gb: Guidebook, entity: str, vocabulary,
         "Task: for each friction, judge from the guidebook text given with it whether the published guidebook "
         "already answers the customer's need — Covered, Partially Covered or Missing — quote the relevant line "
         "when there is one, name the gap type, and recommend one action. Judge only from the text given.",
-        vocabulary,
     )
     result = _tool_call(client, system, json.dumps({"frictions": payload}, ensure_ascii=False), GAP_TOOL, 8000, "gaps")
     by_id = {f["id"]: f for f in frictions}
@@ -253,7 +251,6 @@ def analyse(
     cases: list[Case],
     *,
     entity: str,
-    vocabulary: dict[str, dict[str, str]],
     guidebook: Guidebook | None,
     client: Core42Client | None = None,
     progress: Callable[[float, str, str], None] | None = None,
@@ -274,7 +271,7 @@ def analyse(
         progress(0.5, "تحليل رحلة المتعامل", "Stage 3: Journey analysis")
     if groups and journey:
         try:
-            result.frictions, result.notifications = _journey(client, groups, entity, vocabulary, total)
+            result.frictions, result.notifications = _journey(client, groups, entity, total)
         except Exception as exc:
             result.warnings.append(f"Journey analysis failed: {type(exc).__name__}")
             logger.warning("Journey analysis failed: %s", exc)
@@ -288,7 +285,7 @@ def analyse(
             if progress:
                 progress(0.6, "تحليل الفجوات مقابل دليل الخدمات", "Stage 3: Guidebook gap analysis")
             try:
-                result.gaps = _gaps(client, result.frictions, guidebook, entity, vocabulary, total)
+                result.gaps = _gaps(client, result.frictions, guidebook, entity, total)
             except Exception as exc:
                 result.warnings.append(f"Gap analysis failed: {type(exc).__name__}")
                 logger.warning("Gap analysis failed: %s", exc)

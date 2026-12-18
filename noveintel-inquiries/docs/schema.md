@@ -43,7 +43,7 @@ A blank description or resolution is kept and degrades to «لم يُزوَّد�
 | U4 | `case_type` | نوع المكالمة / Recorded type | text | **yes** | `Case Type`, `contact_type`, `نوع الحالة` | The CRM's own type label. Scope filter and the recorded side of recorded-vs-actual. |
 | U5 | `crm_service` | الخدمة / Recorded service | text |  | `Service Name`, `service` | The CRM's service tag. Context only — the recorded side of RECORDED_VS_TRUE. |
 | U6 | `crm_service_group` | الخدمة الرئيسية / Recorded main service | text |  | `Service Category`, `main_service` | The CRM's service grouping. Classifier context only. |
-| U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, `شدة الشكوى` | Severity distribution; labels relabelled through the vocabulary list. |
+| U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, `شدة الشكوى` | Severity distribution; labels as recorded. |
 | U8 | `channel` | قناة تقديم الخدمة / Channel | text |  | `Case Channel`, `service_channel`, `قناه تقديم الخدمة`, `القناة` | Channel mix and the digital-channel share. |
 | U9 | `opened_datetime` | تاريخ الإنشاء / Opened date-time | datetime | **yes** | `Date Opened`, `date_opened`, `Created On` | Period anchor and the monthly distribution. |
 | U10 | `closed_datetime` | تاريخ إغلاق الطلب / Closed date-time | datetime |  | `date_closed`, `تاريخ الإغلاق`, `Date Closed` | Closed-cases count. Blank means open. |
@@ -176,11 +176,12 @@ never as zero.
 |---|---|---|
 | `taxonomy` | **yes** | `{ id?, version?, main_services: [{ name_ar, name_en?, signals[], guidance?, crm_service_aliases[], sub_classifications: [{ name_ar, name_en?, signals[] }] }], crm_service_map: {tag: main}, edge_cases[], other_service?, examples[], recurring_situations: [{ situation, root_cause }] }` — the tenant's own; there are no built-in presets (BO, 2026-12-18). A preset name is refused (422) |
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, main_service?, keywords[] }]` — what FAQ detection judges coverage against (the answers are read, never written); enables `FAQ_COVERAGE` and `FAQ_CATALOGUE_VOLUME`. `keywords` is accepted and no longer used. `noveintel-ingest faq-catalogue` builds it from the tenant's FAQ workbook |
-| `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the ADPF list; `{}`: none |
 | `transactions` | no | `[{ main_service, sub_service?, service_code?, total_requests, taxonomy_main_service?, taxonomy_sub_classification?, counts_in_denominator }]` |
 | `transaction_crosswalk` | no | `{ transaction service name: taxonomy main service }`, matched on the folded spelling, for volume names that differ from the taxonomy's (BO, 2026-12-18). Order: the row's `taxonomy_main_service`, then this, then a name match. A row that joins nothing is listed in `INQ_PER_100_TX.unjoined_rows` and still counts in the denominator |
 | `guidebook` | no | The uploaded document's details — `{ file?, document_type?, edition?, document_date?, language? }` (BO, 2026-12-18) — with its text as `{ title, pages, year, topics[], entries: [{title, text}] }` or the extracted-guidebook shape unchanged. The methodology lists title (else the file name), edition and date. Its FAQs join FAQ detection; the gap table it feeds is disabled |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the set the last run returned, carried forward (nothing for an admin to enter; the BO's ADPF sample has a starting set for tests) |
+
+There is no `vocabulary` list (BO, 2026-12-18): banned words come from the platform's list and every name is the tenant's own value name. A `vocabulary` key is ignored.
 
 **ADPF's codebook** (`tests/fixtures/taxonomy_adpf_codebook_v1.json`) is a full example:
 13 main services and their sub-classifications with the codebook's assignment signals,

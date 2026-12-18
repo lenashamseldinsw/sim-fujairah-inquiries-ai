@@ -2,9 +2,9 @@
 Wording the report is not allowed to improvise (Prerequisites §3, Full Report Prompt §5).
 
 Fixed terms, the contact-type, outcome and SLA labels, channel names, the platform's
-banned words and the default vocabulary list. Applied in two
+banned words and the fixed terms. Applied in two
 places: given to the narrative model as instructions, and enforced on what it returns
-(``apply_vocabulary``, ``replace_banned``, ``clean_list_item``), so a slip in the prose
+(``fixed_terms``, ``replace_banned``, ``clean_list_item``), so a slip in the prose
 is corrected rather than shipped.
 """
 from __future__ import annotations
@@ -19,7 +19,6 @@ __all__ = [
     "CONTACT_TYPES",
     "CONTACT_TYPE_AR",
     "CONTACT_TYPE_EN",
-    "DEFAULT_VOCABULARY",
     "IN_SCOPE_TYPES",
     "MISROUTED_TYPES",
     "OUTCOME_LABELS",
@@ -28,7 +27,7 @@ __all__ = [
     "PROVENANCE_EN",
     "REJECTION_REASON_LABELS",
     "SLA_LABELS",
-    "apply_vocabulary",
+    "fixed_terms",
     "channel_label",
     "clean_list_item",
     "contact_type_key",
@@ -232,16 +231,8 @@ def replace_banned(text: str, lang: str) -> tuple[str, list[str]]:
     return text, hits
 
 
-def apply_vocabulary(text: str, overrides: dict[str, str], lang: str) -> str:
-    """Apply the tenant's wording overrides, then the platform's fixed rules."""
-    for avoid in sorted(overrides, key=len, reverse=True):
-        use = overrides[avoid]
-        if not avoid or avoid == use:
-            continue
-        if lang == "en":
-            text = re.sub(rf"\b{re.escape(avoid)}\b", use, text, flags=re.IGNORECASE)
-        else:
-            text = text.replace(avoid, use)
+def fixed_terms(text: str, lang: str) -> str:
+    """The platform's fixed terms, applied to every narrative string."""
     if lang == "ar":
         # «الذكاء الاصطناعي» not «AI» (platform vocabulary).
         text = _AI_LATIN.sub("الذكاء الاصطناعي", text)

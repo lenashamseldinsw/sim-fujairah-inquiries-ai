@@ -39,7 +39,6 @@ def build_context(
     entity_name: str,
     vision: str | None,
     sections: list[str],
-    vocabulary: dict[str, str],
     initiative_sources: list[dict[str, Any]],
     initiatives_count: int = 6,
 ) -> dict[str, Any]:
@@ -92,7 +91,6 @@ def build_context(
             "working_calendar": m["SLA_REGISTRY"]["working_calendar"],
         },
         "DUPLICATES": {k: v for k, v in m["DUPLICATES"].items() if k != "keywords"},
-        "vocabulary": vocabulary,
         "INITIATIVES_COUNT": initiatives_count,
         "METRIC_GAPS": [g[lang] for g in m.get("METRIC_GAPS", [])],
         "DATA_NOTES": [n[lang] for n in m.get("DATA_NOTES", [])],

@@ -58,5 +58,5 @@ class TestRegistry:
         assert not set(RETIRED) & set(resolved)
 
     def test_the_retired_fields_prompt_is_added_only_when_asked(self):
-        assert "journey_narrative" not in narrative_system_prompt(root_causes=True, vocabulary={})
-        assert "journey_narrative" in narrative_system_prompt(root_causes=True, vocabulary={}, section_fields=True)
+        assert "journey_narrative" not in narrative_system_prompt(root_causes=True)
+        assert "journey_narrative" in narrative_system_prompt(root_causes=True, section_fields=True)

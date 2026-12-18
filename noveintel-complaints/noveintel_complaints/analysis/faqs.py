@@ -211,7 +211,7 @@ def _question(value: Any) -> str:
 
 
 def _judge(client, groups: list[_Group], write: set[str], entries: list[dict], texts: list[str],
-           entity: str, vocabulary, warnings: list[str]) -> None:
+           entity: str, warnings: list[str]) -> None:
     has_catalogue = bool(entries)
     shortlist: dict[str, list[int]] = {}
     if has_catalogue:
@@ -237,7 +237,7 @@ def _judge(client, groups: list[_Group], write: set[str], entries: list[dict], t
         "names, places, dates, amounts or personal circumstances — e.g. «كيف أتابع بلاغاً قدمته سابقاً في مركز "
         "الشرطة؟». One line, a question only, never its answer."
     )
-    system = analysis_system_prompt(entity, task, vocabulary)
+    system = analysis_system_prompt(entity, task)
     order = sorted(groups, key=lambda g: (str(_dominant([c.category for c in g.cases]) or ""), -g.size, g.id))
     batches = [order[i:i + _BATCH] for i in range(0, len(order), _BATCH)]
     with ScopedThreadPoolExecutor(max_workers=4) as pool:
@@ -256,7 +256,7 @@ def _judge(client, groups: list[_Group], write: set[str], entries: list[dict], t
 # ── 4 · Merging ───────────────────────────────────────────────────────────────
 
 
-def _merge(client, pool: list[_Group], texts: list[str], entity: str, vocabulary) -> list[list[_Group]]:
+def _merge(client, pool: list[_Group], texts: list[str], entity: str) -> list[list[_Group]]:
     """The pool's groups, those asking the same question merged (union-find on the ids)."""
     parent = {g.id: g.id for g in pool}
 
@@ -272,7 +272,6 @@ def _merge(client, pool: list[_Group], texts: list[str], entity: str, vocabulary
             "Task: these question groups were formed by wording similarity. List the groups that raise the same "
             "customer question in different words, so they are counted once. Different services, steps, customer "
             "types or conditions are different questions; when in doubt, leave groups apart.",
-            vocabulary,
         )
         payload = {"groups": [{"group_id": g.id, "question": g.question_ar, "phrasings": _phrasings(g, texts)} for g in pool]}
         result = _tool_call(client, system, payload, FAQ_MERGE_TOOL, 3000)
@@ -337,7 +336,6 @@ def detect_faqs(
     settings: TenantSettings,
     catalogue: list[FaqEntry] | None,
     entity: str,
-    vocabulary: dict[str, dict[str, str]],
     client: Core42Client | None = None,
     progress: Callable[[float, str, str], None] | None = None,
 ) -> FaqResult:
@@ -359,10 +357,10 @@ def detect_faqs(
     pool = [g for g in ranked if g.size >= settings.faq_min_cases][:_MERGE_POOL * settings.priority_faqs]
     write = {g.id for g in pool}
     result.judged = len(pool)
-    _judge(client, pool, write, entries, texts, entity, vocabulary, result.warnings)
+    _judge(client, pool, write, entries, texts, entity, result.warnings)
 
     try:
-        merged = _merge(client, pool, texts, entity, vocabulary)
+        merged = _merge(client, pool, texts, entity)
     except Exception as exc:
         result.warnings.append(f"FAQ question merging failed: {type(exc).__name__}; groups are listed unmerged.")
         logger.warning("FAQ merging failed: %s", exc)

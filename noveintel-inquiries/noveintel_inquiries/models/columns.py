@@ -130,7 +130,7 @@ COLUMNS: tuple[ColumnSpec, ...] = (
     _spec(
         "severity", "U7", "شدة الطلب", "Severity",
         aliases=("Priority", "شدة الشكوى"),
-        role="Severity distribution; labels relabelled through the vocabulary list.",
+        role="Severity distribution; labels as recorded.",
     ),
     _spec(
         "channel", "U8", "قناة تقديم الخدمة", "Channel",

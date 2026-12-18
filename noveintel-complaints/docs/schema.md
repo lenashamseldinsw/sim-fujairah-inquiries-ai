@@ -169,9 +169,10 @@ boolean in a text column is stringified; a dict or list is rejected.
 | `status_values` | no | `{ recorded status: "approved" \| "rejected" \| "completed" }`. Matched after folding: direction marks, the Arabic letter mark and spacing are ignored. Omitted: the handling outcome and the formal rejection rate read "not available" (`section_not_available`). |
 | `rejection_keywords` | no | `{ keyword: "duplicate" \| "out_of_jurisdiction" }` — words in the resolution that imply a rejection reason, read after the category's own (D11's second step); a rejected case matching neither is "other". |
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, category?, keywords[] }]` — the published FAQs; with it each priority FAQ is marked published / not published (C-18). |
-| `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the platform's default list; `{}`: none. |
 | `guidebook` | no | The uploaded document's details — `{ file?, document_type?, edition?, document_date?, language? }` (BO, 2026-12-18) — with its text as `{ title, pages, year, topics[], entries: [{title, text}] }` or the extracted-guidebook shape unchanged — the gap analysis's reference (O16). The methodology lists title (else the file name), edition and date. Details without text: the gap table is omitted with a note and `section_omitted`; how the text reaches the service is open with the back-end team. |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the set the last run returned, carried forward (X8); nothing for an admin to enter. |
+
+There is no `vocabulary` list (BO, 2026-12-18): banned words come from the platform's list and every name is the tenant's own value name. A `vocabulary` key is ignored.
 
 **The reference tenant's lists** are test fixtures, never defaults:
 `tests/fixtures/complaint_categories_fujairah.json` (six categories, each with its
@@ -257,7 +258,7 @@ case set; the *in-scope* cases are those whose contact type is not mis-routed
 | `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_CATEGORY`, `LATE_BY_BUNDLE`, `CATEGORY_FOCUS` | O22–O26 | X8 only |
 | `EVENTS` | — | a category's (or umbrella's) month-over-month rise ≥ `event_threshold_pct` and ≥ `event_min_cases` |
 | `CLASSIFICATION_QUALITY` | O21 | provenance split, mean confidence, share ≥ X5, deep-reviewed, duplicates reused, low-confidence, unclassified |
-| `SLA_REGISTRY` | S2 | the classes, targets, units, calendar and vocabulary this run used — stamped in the methodology |
+| `SLA_REGISTRY` | S2 | the classes, targets, units, calendar and status values this run used — stamped in the methodology |
 | `COMPARISON` | O20 | against `history`: totals, on-time, digital share, rejection rate, mis-routed rate, channels, categories |
 | `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` | R2 | what was dropped and why; fixed-wording recommendations for missing fields; data-quality notes (no holiday list, CRM flag disagreeing with the timestamps) |
 

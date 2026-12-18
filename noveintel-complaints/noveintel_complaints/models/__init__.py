@@ -58,7 +58,6 @@ from .reference import (
     TaxonomyExample,
     Umbrella,
     UmbrellaSet,
-    VocabularyOverrides,
 )
 from .requests import (
     LARGE_RUN_RECORDS,
@@ -165,7 +164,6 @@ __all__ = [
     "Umbrella",
     "UmbrellaProposal",
     "UmbrellaSet",
-    "VocabularyOverrides",
     "canonical_key",
     "is_blank",
     "missing_fields_message",

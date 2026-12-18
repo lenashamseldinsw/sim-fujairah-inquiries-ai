@@ -11,8 +11,6 @@ identity pack.
   presets (BO, 2026-12-18): a tenant's codebook is its own taxonomy, sent as such.
 * **faq_catalogue** — optional. Enables FAQ coverage; the priority FAQs are listed
   without it (BO, 2026-12-11: no catalogue required for now).
-* **vocabulary** — optional. Tenant wording overrides; omitted means the ADPF list
-  the Prerequisites ship as the default, sent as ``{}`` means none.
 * **transactions** — optional, period-stamped. Enables inquiries per 100 transactions.
 * **transaction_crosswalk** — optional. A transaction-volume service name → the
   taxonomy main service it counts under, for names that differ from the taxonomy's
@@ -46,7 +44,6 @@ __all__ = [
     "TransactionRow",
     "Umbrella",
     "UmbrellaSet",
-    "VocabularyOverrides",
 ]
 
 
@@ -144,13 +141,6 @@ class FaqEntry(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
-class VocabularyOverrides(BaseModel):
-    """Words to avoid → the tenant's required wording, per language."""
-
-    ar: dict[str, str] = Field(default_factory=dict)
-    en: dict[str, str] = Field(default_factory=dict)
-
-
 class TransactionRow(BaseModel):
     """Service transaction volumes for the period (the optional second dataset)."""
 
@@ -237,10 +227,6 @@ class ReferenceLists(BaseModel):
         "built-in presets.",
     )
     faq_catalogue: list[FaqEntry] | None = None
-    vocabulary: VocabularyOverrides | None = Field(
-        default=None,
-        description="Omitted: the ADPF default list. {}: no overrides.",
-    )
     transactions: list[TransactionRow] | None = None
     transaction_crosswalk: dict[str, str] | None = Field(
         default=None,

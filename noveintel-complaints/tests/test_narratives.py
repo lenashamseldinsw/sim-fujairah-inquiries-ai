@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from noveintel_complaints.models import ComplaintsReportNarratives, SectionNarratives
-from noveintel_complaints.engine.wording import apply_vocabulary, clean_list_item, replace_banned
+from noveintel_complaints.engine.wording import clean_list_item, fixed_terms, replace_banned
 from noveintel_complaints.narratives.prompts import narrative_system_prompt, translation_system_prompt
 from noveintel_complaints.narratives.rules import style_block
 from noveintel_complaints.narratives.writer import check_figures, postprocess
@@ -45,47 +45,47 @@ class TestSchema:
 
 class TestPrompts:
     def test_no_entity_is_hard_coded(self):
-        prompts = [narrative_system_prompt("ar", root_causes=x8, vocabulary={}, section_fields=True) for x8 in (True, False)]
-        prompts.append(translation_system_prompt({}))
+        prompts = [narrative_system_prompt("ar", root_causes=x8, section_fields=True) for x8 in (True, False)]
+        prompts.append(translation_system_prompt())
         for prompt in prompts:
             for name in ("Fujairah", "الفجيرة", "Abu Dhabi Pension", "صندوق أبوظبي", "ADPF", "«تم»", "TAMM"):
                 assert name not in prompt
 
     def test_the_two_added_hard_rules(self):
-        prompt = narrative_system_prompt("ar", root_causes=False, vocabulary={})
+        prompt = narrative_system_prompt("ar", root_causes=False)
         assert "OUTCOME و REJECTION و SLA_BY_CLASS" in prompt
         assert "بالعدد وأرقام الحالات المحجوبة فقط" in prompt
 
     def test_root_cause_instructions_only_with_x8(self):
-        on = narrative_system_prompt("ar", root_causes=True, vocabulary={})
-        off = narrative_system_prompt("ar", root_causes=False, vocabulary={})
+        on = narrative_system_prompt("ar", root_causes=True)
+        off = narrative_system_prompt("ar", root_causes=False)
         assert "ROOT_CAUSE_TOP" in on and "LATE_BY_BUNDLE" in on
         assert "LATE_BY_BUNDLE" not in off
         assert "اترك فارغة تماماً" in off
 
     def test_the_report_sections_not_five(self):
-        prompt = narrative_system_prompt("ar", root_causes=False, vocabulary={})
+        prompt = narrative_system_prompt("ar", root_causes=False)
         assert "REPORT_SECTIONS" in prompt
         assert "الخمسة" not in prompt
 
     def test_there_is_no_english_writing_prompt(self):
         with pytest.raises(ValueError, match="translated"):
-            narrative_system_prompt("en", root_causes=False, vocabulary={})
+            narrative_system_prompt("en", root_causes=False)
 
     def test_the_translation_prompt_carries_the_english_rules(self):
-        prompt = translation_system_prompt({"critical gap": "digital opportunity"})
+        prompt = translation_system_prompt()
         assert "glossary" in prompt and "Every number" in prompt
         assert "dominated" in prompt  # the English banned words
         assert "digital opportunity" in prompt
 
     def test_the_kpi_rule_and_hard_rules_are_carried(self):
-        prompt = narrative_system_prompt("ar", root_causes=True, vocabulary={"التحول الرقمي": "التحويل الرقمي"})
+        prompt = narrative_system_prompt("ar", root_causes=True)
         assert "قاعدة صارمة للمؤشرات الرئيسية" in prompt
         assert "قواعد غير قابلة للتفاوض" in prompt
-        assert "التحول الرقمي ← التحويل الرقمي" in prompt
+        assert "vocabulary" not in prompt and "مفردات الجهة" not in prompt
 
     def test_style_block_is_shared(self):
-        assert "هيمنت" in style_block("ar", {}) and "dominated" in style_block("en", {})
+        assert "هيمنت" in style_block("ar") and "dominated" in style_block("en")
 
 
 class TestWording:
@@ -97,9 +97,10 @@ class TestWording:
         text, _ = replace_banned("Phone dominated the mix", "en")
         assert "dominat" not in text.lower()
 
-    def test_vocabulary_and_ai(self):
-        assert apply_vocabulary("خطة التحول الرقمي وAI", {"التحول الرقمي": "التحويل الرقمي"}, "ar") == "خطة التحويل الرقمي والذكاء الاصطناعي"
-        assert apply_vocabulary("an AI rubric", {"rubric": "criteria"}, "en") == "an artificial intelligence criteria"
+    def test_the_fixed_terms_and_no_tenant_vocabulary(self):
+        """BO (2026-12-18): the tenant vocabulary is dropped; "AI" is still written out."""
+        assert fixed_terms("خطة التحول الرقمي وAI", "ar") == "خطة التحول الرقمي والذكاء الاصطناعي"
+        assert fixed_terms("an AI rubric", "en") == "an artificial intelligence rubric"
 
     @pytest.mark.parametrize("item", ["1. نص", "- نص", "• نص", "(2) نص", "a) نص", "  نص"])
     def test_list_items_lose_leading_symbols(self, item):
@@ -126,7 +127,7 @@ class TestPostprocess:
                          root_causes_intro="x", bundle_narratives=[{"bundle": "b", "narrative": "x"}],
                          transformation_axes=[{"axis": "accuracy", "items": ["x"]}])
         out, sections, _, _ = postprocess(report, _sections(journey_narrative="x", digital_gaps_narrative="x"),
-                                          {"KPI": {}}, "ar", {}, {})
+                                          {"KPI": {}}, "ar", {})
         for field in ("comparative_analysis", "handling_outcome_narrative", "rejection_reasons_narrative",
                       "timeliness_narrative", "departments_narrative", "root_causes_intro"):
             assert out[field] == ""
@@ -141,7 +142,7 @@ class TestPostprocess:
              "expected_impact": "i", "effort": "low"},
         ])
         sections = _sections(ai_use_cases=[{"title": "t", "function": "f", "source_ref": "F1", "effort": "low", "impact_cases": 9}])
-        out, sec, _, dropped = postprocess(report, sections, {"KPI": {}}, "ar", {},
+        out, sec, _, dropped = postprocess(report, sections, {"KPI": {}}, "ar",
                                            {"u5": {"cases": 855}, "F1": {"cases": 40}})
         assert [i["addresses_cases"] for i in out["initiatives"]] == [855]
         assert out["initiatives"][0]["title"] == "رسالة استباقية"
@@ -150,20 +151,20 @@ class TestPostprocess:
 
     @pytest.mark.parametrize("lang,limit", [("ar", 14), ("en", 16)])
     def test_the_kpi_tile_name_is_cut(self, lang, limit):
-        out, *_ = postprocess(_report(top_category_short="شكاوى على الخدمات المرورية في الإمارة"), _sections(), {"KPI": {}}, lang, {}, {})
+        out, *_ = postprocess(_report(top_category_short="شكاوى على الخدمات المرورية في الإمارة"), _sections(), {"KPI": {}}, lang, {})
         assert len(out["top_category_short"]) <= limit
 
     def test_initiatives_are_capped_at_the_design_count(self):
         items = [{"title": f"م{i}", "horizon": "short", "bundle_ref": "F1", "addresses_cases": 0, "description": "d",
                   "expected_impact": "i", "effort": "low"} for i in range(9)]
-        out, *_ = postprocess(_report(initiatives=items), _sections(), {"KPI": {}, "INITIATIVES_COUNT": 6}, "ar", {},
+        out, *_ = postprocess(_report(initiatives=items), _sections(), {"KPI": {}, "INITIATIVES_COUNT": 6}, "ar",
                               {"F1": {"cases": 3}})
         assert len(out["initiatives"]) == 6
 
     def test_the_axes_are_the_three_in_order_once_each(self):
         axes = [{"axis": "intelligence", "items": ["- مصنّف"]}, {"axis": "accuracy", "items": ["دقة"]},
                 {"axis": "accuracy", "items": ["مكرر"]}, {"axis": "other", "items": ["x"]}]
-        out, *_ = postprocess(_report(transformation_axes=axes), _sections(), {"KPI": {}, "JOURNEY_MAP": [{}]}, "ar", {}, {})
+        out, *_ = postprocess(_report(transformation_axes=axes), _sections(), {"KPI": {}, "JOURNEY_MAP": [{}]}, "ar", {})
         assert out["transformation_axes"] == [{"axis": "accuracy", "items": ["دقة"]},
                                               {"axis": "intelligence", "items": ["مصنّف"]}]
 
@@ -182,7 +183,7 @@ class TestIncompleteAnswers:
 
         gateway = install(monkeypatch, Forgetful())
         context = {"KPI": {"total_cases": 40}}
-        outcome = write_narratives(context, root_causes=False, vocabulary={}, sources=[])
+        outcome = write_narratives(context, root_causes=False, sources=[])
         assert outcome.narratives is not None
         assert outcome.incomplete == ["closing_statement"]
         assert outcome.narratives.report.closing_statement == ""
@@ -191,7 +192,7 @@ class TestIncompleteAnswers:
     def test_a_blank_initiative_title_falls_back_to_its_reference(self):
         report = _report(initiatives=[{"title": "", "horizon": "short", "bundle_ref": "F1", "addresses_cases": 0,
                                        "description": "d", "expected_impact": "i", "effort": "low"}])
-        out, *_ = postprocess(report, _sections(), {"KPI": {}}, "ar", {}, {"F1": {"cases": 7, "name": "غموض الإجراءات"}})
+        out, *_ = postprocess(report, _sections(), {"KPI": {}}, "ar", {"F1": {"cases": 7, "name": "غموض الإجراءات"}})
         assert out["initiatives"][0]["title"] == "معالجة: غموض الإجراءات"
 
 
@@ -225,7 +226,7 @@ class TestRequiredText:
 
         gateway = BlankFirst()
         install(monkeypatch, gateway)
-        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, vocabulary={}, sources=[])
+        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, sources=[])
         assert outcome.narratives.report.executive_summary
         assert "تركت إجابتك السابقة هذه الحقول فارغة" in gateway.seen[1]
 
@@ -256,8 +257,7 @@ class TestTranslation:
         install(monkeypatch, Watch())
         outcome = translate_narratives(
             self._arabic(), context={"KPI": {"total_cases": 40}, "X": [12], "JOURNEY_MAP": [{}]},
-            glossary={"الخدمات المرورية": "Traffic services", "ختام": "Closing", "غير مستعمل": "Unused"},
-            vocabulary={}, sources=[{"id": "F1", "cases": 7, "name": "Procedures"}],
+            glossary={"الخدمات المرورية": "Traffic services", "ختام": "Closing", "غير مستعمل": "Unused"}, sources=[{"id": "F1", "cases": 7, "name": "Procedures"}],
         )
         report = outcome.narratives.report
         assert "40" in report.executive_summary and report.closing_statement == "Closing"
@@ -274,7 +274,7 @@ class TestTranslation:
         from .fakes import FakeGateway, install
 
         install(monkeypatch, FakeGateway(fail_tools={"write_report_narratives"}))
-        outcome = translate_narratives(self._arabic(), context={"KPI": {}}, glossary={}, vocabulary={}, sources=[])
+        outcome = translate_narratives(self._arabic(), context={"KPI": {}}, glossary={}, sources=[])
         assert outcome.narratives is None and outcome.error
 
 
@@ -299,7 +299,7 @@ class TestPartsAndSections:
             release.set()
 
         install(monkeypatch, SlowSections())
-        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, vocabulary={}, sources=[],
+        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, sources=[],
                                    on_part=on_part)
         assert handed == ["report", "sections"]
         assert outcome.narratives is not None
@@ -322,7 +322,7 @@ class TestPartsAndSections:
         # The core without the appendices; the optional sections off.
         shown = [s for s in ReportSection if s not in OPTIONAL_SECTIONS and s is not ReportSection.APPENDICES]
         context = {"KPI": {"total_cases": 40}, "JOURNEY_MAP": [{"id": "F1"}], "INITIATIVE_SOURCES": [{"id": "F1", "cases": 3}]}
-        outcome = write_narratives(context, root_causes=False, vocabulary={}, sources=[{"id": "F1", "cases": 3, "name": "x"}],
+        outcome = write_narratives(context, root_causes=False, sources=[{"id": "F1", "cases": 3, "name": "x"}],
                                    hidden=hidden_fields(shown))
         report, sections = outcome.narratives.report, outcome.narratives.sections
         assert report.friction_points == [] and report.methodology_note == ""
@@ -343,7 +343,7 @@ class TestPartsAndSections:
 
         gateway = install(monkeypatch)
         shown = [ReportSection.COVER, ReportSection.EXECUTIVE_SUMMARY, ReportSection.CONCLUSION]
-        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, vocabulary={}, sources=[],
+        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, sources=[],
                                    hidden=hidden_fields(shown))
         assert outcome.narratives is not None
         assert gateway.calls.count("write_section_narratives") == 0
@@ -362,7 +362,7 @@ class TestPartsAndSections:
 
         install(monkeypatch, Watch())
         arabic = _sections(journey_narrative="رحلة المتعامل", digital_gaps_narrative="")
-        outcome = translate_part("sections", arabic, context={"KPI": {}, "JOURNEY_MAP": [{}]}, glossary={}, vocabulary={},
+        outcome = translate_part("sections", arabic, context={"KPI": {}, "JOURNEY_MAP": [{}]}, glossary={},
                                  sources=[])
         assert outcome.data["journey_narrative"] and outcome.data["digital_gaps_narrative"] == ""
         props, content = seen[0]
@@ -383,7 +383,7 @@ class TestPartsAndSections:
 
         install(monkeypatch, Watch())
         # No DEPARTMENT in the context: the departments narrative has no input.
-        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, vocabulary={}, sources=[])
+        outcome = write_narratives({"KPI": {"total_cases": 40}}, root_causes=False, sources=[])
         report_tool = next(props for name, props in seen if name == "write_report_narratives")
         assert "departments_narrative" not in report_tool
         assert "departments_narrative" not in outcome.incomplete

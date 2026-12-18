@@ -10,7 +10,7 @@ the Full Report Prompt §6 checklist, applied rather than hoped for:
 * every number in the prose is checked against the context — a figure that is not
   there is sent back once with the list of offenders; one that survives the retry is
   reported as ``narrative_unverified_figures``;
-* banned words are replaced; the tenant vocabulary is applied; list items lose any
+* banned words are replaced; the platform's fixed terms apply; list items lose any
   leading number or bullet;
 * conditional fields are emptied when their input is absent, whatever the model wrote;
 * an initiative's ``addresses_cases`` and a use case's ``impact_cases`` are set from the
@@ -34,7 +34,7 @@ from ..models.narratives import (
 from ..core42 import CHAT_MODEL, Core42Client, tool_input
 from ..core42.tokens import ScopedThreadPoolExecutor
 from ..engine.text import to_western_digits
-from ..engine.wording import apply_vocabulary, clean_list_item, replace_banned
+from ..engine.wording import clean_list_item, fixed_terms, replace_banned
 from .prompts import narrative_system_prompt, translation_system_prompt
 
 __all__ = [
@@ -221,10 +221,10 @@ def check_figures(narr: dict, context: dict) -> list[str]:
 # ── Post-processing ──────────────────────────────────────────────────────────
 
 
-def _clean_text(text: str, lang: str, vocabulary: dict[str, str], hits: list[str]) -> str:
+def _clean_text(text: str, lang: str, hits: list[str]) -> str:
     text, found = replace_banned(text, lang)
     hits.extend(found)
-    return apply_vocabulary(text, vocabulary, lang)
+    return fixed_terms(text, lang)
 
 
 def _shorten(name: str, limit: int) -> str:
@@ -238,14 +238,14 @@ def _shorten(name: str, limit: int) -> str:
 _EMPTY = {"report": InquiriesReportNarratives, "sections": SectionNarratives}
 
 
-def postprocess_part(part: str, data: dict, context: dict, lang: str, vocabulary: dict[str, str],
+def postprocess_part(part: str, data: dict, context: dict, lang: str,
                      sources: dict[str, dict], hidden: set[str] | None = None) -> tuple[dict, list[str], int]:
     """The checklist for one part. Returns the cleaned part, banned-word hits and dropped refs."""
     hits: list[str] = []
 
     def clean(node: Any) -> Any:
         if isinstance(node, str):
-            return _clean_text(node, lang, vocabulary, hits)
+            return _clean_text(node, lang, hits)
         if isinstance(node, list):
             return [clean(x) for x in node]
         if isinstance(node, dict):
@@ -323,11 +323,10 @@ def postprocess_part(part: str, data: dict, context: dict, lang: str, vocabulary
     return data, sorted(set(hits)), dropped
 
 
-def postprocess(report: dict, sections: dict, context: dict, lang: str,
-                vocabulary: dict[str, str], sources: dict[str, dict]) -> tuple[dict, dict, list[str], int]:
+def postprocess(report: dict, sections: dict, context: dict, lang: str, sources: dict[str, dict]) -> tuple[dict, dict, list[str], int]:
     """Both parts through the checklist."""
-    report, hits_r, dropped_r = postprocess_part("report", report, context, lang, vocabulary, sources)
-    sections, hits_s, dropped_s = postprocess_part("sections", sections, context, lang, vocabulary, sources)
+    report, hits_r, dropped_r = postprocess_part("report", report, context, lang, sources)
+    sections, hits_s, dropped_s = postprocess_part("sections", sections, context, lang, sources)
     return report, sections, sorted(set(hits_r + hits_s)), dropped_r + dropped_s
 
 
@@ -469,7 +468,6 @@ def write_narratives(
     context: dict,
     *,
     root_causes: bool,
-    vocabulary: dict[str, str],
     sources: list[dict],
     hidden: dict[str, set[str]] | None = None,
     groups: list[set[str]] | None = None,
@@ -496,8 +494,7 @@ def write_narratives(
     # with no department column), is left out of the tool: it is neither written nor
     # paid for, and its absence from the answer is not a reason to retry.
     required = {part: [f for f in must_write(context, model) if f not in hidden[part]] for part, model in _EMPTY.items()}
-    system = narrative_system_prompt("ar", root_causes=root_causes, vocabulary=vocabulary,
-                                     section_fields=bool(required["sections"]))
+    system = narrative_system_prompt("ar", root_causes=root_causes,                                      section_fields=bool(required["sections"]))
     units: list[tuple[str, str, list[str]]] = []
     for part in _EMPTY:
         if part == "report" and groups:
@@ -531,7 +528,7 @@ def write_narratives(
             if draft is None:
                 outcome = PartOutcome(part=part, unit=unit, fields=fields, error=error)
             else:
-                outcome = _finish(part, draft, offenders, context, "ar", vocabulary, source_map, not_asked)
+                outcome = _finish(part, draft, offenders, context, "ar", source_map, not_asked)
                 outcome.unit, outcome.fields = unit, fields
         if outcome.data is not None and on_part:
             try:
@@ -546,12 +543,11 @@ def write_narratives(
     return combine(outcomes)
 
 
-def _finish(part: str, draft: dict, offenders: list[str], context: dict, lang: str,
-            vocabulary: dict[str, str], sources: dict[str, dict], hidden: set[str]) -> PartOutcome:
+def _finish(part: str, draft: dict, offenders: list[str], context: dict, lang: str, sources: dict[str, dict], hidden: set[str]) -> PartOutcome:
     try:
         # A field left out counts as incomplete only if it was asked for.
         incomplete = [f for f in _complete(draft, _EMPTY[part]) if f not in hidden]
-        data, hits, dropped = postprocess_part(part, draft, context, lang, vocabulary, sources, hidden)
+        data, hits, dropped = postprocess_part(part, draft, context, lang, sources, hidden)
         _EMPTY[part].model_validate(data)
         return PartOutcome(part=part, data=data, unverified=offenders, incomplete=incomplete,
                            banned_hits=hits, dropped=dropped)
@@ -597,7 +593,6 @@ def translate_part(
     *,
     context: dict,
     glossary: dict[str, str],
-    vocabulary: dict[str, str],
     sources: list[dict],
     unit: str = "",
     client: Core42Client | None = None,
@@ -607,7 +602,7 @@ def translate_part(
     Only the fields the Arabic carries are asked for. A field left untranslated is
     asked for again; a figure the English carries that the engine output does not is
     sent back once as an edit. Then the English wording rules apply, as for any
-    narrative: banned words, the tenant's English vocabulary, plain lists, the
+    narrative: banned words, the fixed terms, plain lists, the
     16-character tile name, counts from their references.
     """
     client = client or Core42Client()
@@ -615,7 +610,7 @@ def translate_part(
     written = [f for f in model.model_fields if arabic.get(f) not in (None, "", [])]
     if not written:
         return PartOutcome(part=part, unit=unit or part, fields=[], data=_empty_part(part))
-    system = translation_system_prompt(vocabulary)
+    system = translation_system_prompt()
     names = {"report": "write_report_narratives", "sections": "write_section_narratives"}
     # Only the fields the Arabic carries are sent and asked for.
     tool = _tool(names[part], model, written, only=written)
@@ -630,7 +625,7 @@ def translate_part(
     if draft is None:
         return PartOutcome(part=part, unit=unit or part, fields=written, error=error or "translation failed")
     hidden = {f for f in model.model_fields if f not in written}
-    outcome = _finish(part, draft, offenders, context, "en", vocabulary, {s["id"]: s for s in sources}, hidden)
+    outcome = _finish(part, draft, offenders, context, "en", {s["id"]: s for s in sources}, hidden)
     outcome.unit, outcome.fields = unit or part, written
     return outcome
 
@@ -640,7 +635,6 @@ def translate_narratives(
     *,
     context: dict,
     glossary: dict[str, str],
-    vocabulary: dict[str, str],
     sources: list[dict],
     client: Core42Client | None = None,
 ) -> NarrativeOutcome:
@@ -649,7 +643,7 @@ def translate_narratives(
     with ScopedThreadPoolExecutor(max_workers=2) as pool:
         futures = {
             part: pool.submit(translate_part, part, source_ar[part], context=context, glossary=glossary,
-                              vocabulary=vocabulary, sources=sources, client=client)
+                              sources=sources, client=client)
             for part in _EMPTY
         }
         parts = {part: future.result() for part, future in futures.items()}
