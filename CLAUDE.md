@@ -389,5 +389,9 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
   sword-word-builder — the release wheel in each `vendor/`, never a vendored copy of its
   source. Upgrade with `scripts/update_swb.ps1 <version>` (or `.sh`) in both services;
   `word.py`'s non-default options keep the replaced copy's look, so re-compare the
-  documents in Word before keeping a new release.
+  documents in Word before keeping a new release. The Arabic document isolates signed
+  numbers and ranges (`isolate_numbers_in_rtl`, which needs `complex_script_formatting`
+  on; Arabic sizes pinned to what Word drew before — 12 pt text, 16 pt cover title) and
+  prints a slash-date range with «إلى» (SWB 0.2.7 marks it mid-date). Every chart part is
+  validated against `dml-chart.xsd` (`tests/test_word_charts.py`).
 - Never commit a `.env`, a key, a tenant export or run output.
