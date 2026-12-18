@@ -16,7 +16,7 @@ engine key is computed from, and what the model writes versus what the engine co
 | `settings` | `TenantSettings` | X2, X3, X4 | The Definition Sheet's context fields. |
 | `reference_lists` | `ReferenceLists` | `taxonomy` | The tenant's tables. |
 | `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
-| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections`. |
+| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections`, `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
 
 A request missing any required input is refused with `422 missing_required_columns`
@@ -356,9 +356,17 @@ hiding one leaves no gap. Subsection ids follow their section (`01.2`, `appendic
 
 ### `charts` — `ChartSpec[]`
 
-`key`, `kind` (`bar` · `column` · `pie` · `doughnut` · `line` · `stacked_bar` · `heatmap`),
-`output_id` (the Builder output, O1–O26), `title_ar/en`, `categories_ar/en`, `series[]`
-(`name_ar`, `name_en`, `values`), `colors`.
+CDA's shape, field for field: `key`, `kind`, `title_ar/en`, `categories_ar/en`,
+`series[]` (`name_ar`, `name_en`, `values` — a `null` is a gap, not a zero — and
+`colors`: empty, one for the whole series, or one per value), `value_suffix`,
+`highlight_index`, `center_value` (all three `null` from this module). `kind` is the kind
+drawn in both Word documents — `options.chart_kinds`' pick when the chart's data can take
+it, else the chart's default (`docs/api.md` lists both per chart): `bar` (vertical
+columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap` (data only);
+`gauge` is in the shared enum and never drawn here. A pie's or donut's one series carries
+a colour per slice; a bar or line series its one colour. No requirement code (O1–O33)
+travels on a chart; the report JSON's chart dicts carry the same `type`, titles,
+categories and series (`data` for `values`).
 
 Keys: `classification_mix` (O7), `actual_type_mix` (O8), `service_distribution` (O9),
 `timeliness_donut` (O10, locked colours), `severity_mix` (O11), `channel_donut` (O12),

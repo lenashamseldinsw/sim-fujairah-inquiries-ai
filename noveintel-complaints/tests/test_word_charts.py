@@ -1,7 +1,9 @@
 """
 Every chart Word opens must validate against ISO/IEC 29500's chart schema (dml-chart.xsd):
 Word repairs some invalid charts and refuses others, and LibreOffice draws both. Both
-languages, every chart in a whole run's documents.
+languages, every chart in a whole run's documents — at the default kinds, and with the
+kinds ``options.chart_kinds`` can ask for (line, donut, stacked, a split drawn round
+and a round split drawn as bars).
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from lxml import etree
 
 from noveintel_complaints.models import Language
 
+from .test_chart_kinds import REQUESTED
 from .test_pipeline import _request, _run
 
 SCHEMA = etree.XMLSchema(etree.parse(str(Path(__file__).parent / "schemas" / "ooxml" / "dml-chart.xsd")))
@@ -27,7 +30,7 @@ def _chart_parts(document: bytes) -> list[tuple[str, etree._Element]]:
         return [(n, etree.fromstring(z.read(n))) for n in names]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="module", params=[None, REQUESTED], ids=["default", "asked"])
 def documents(request, tmp_path_factory):
     from .fakes import FakeGateway, install
 
@@ -35,7 +38,8 @@ def documents(request, tmp_path_factory):
     install(mp, FakeGateway())
     try:
         fixture = request.getfixturevalue("reference_2025")
-        bundle, _ = _run(_request(fixture), tmp_path_factory.mktemp("charts"))
+        options = {"include_english": True, **({"chart_kinds": request.param} if request.param else {})}
+        bundle, _ = _run(_request(fixture, options=options), tmp_path_factory.mktemp("charts"))
     finally:
         mp.undo()
     out = {}

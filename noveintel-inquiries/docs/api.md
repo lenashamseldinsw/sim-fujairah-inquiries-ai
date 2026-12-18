@@ -161,7 +161,7 @@ curl -s -X POST localhost:8000/v1/inquiries \
                          "within_deadline_pct": 98.8, "digital_share_pct": 16.3 }
   },
   "options": { "language": "ar", "include_english": true, "granularity": null,
-               "sections": null },
+               "sections": null, "chart_kinds": {} },
   "entity": {
     "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund",
     "logo_base64": "data:image/png;base64,...",
@@ -243,6 +243,29 @@ their question.
 The guidebook gap analysis is retired with the digital-gap section; a guidebook, when
 sent, adds its FAQs to the entries FAQ detection judges against and is listed in the
 methodology.
+
+**`chart_kinds`** picks the kind each chart is drawn as, keyed by chart key (the
+`charts[].key` values): `{ "monthly_bar": "line", "channel_donut": "donut" }`. The kinds
+are CDA's — `bar` (vertical columns), `horizontal_bar`, `donut`, `gauge`, `line` — and
+this module's `pie`, `stacked_bar`, `heatmap`. A kind the chart's data can take is drawn
+in both Word documents and echoed in `charts[].kind`; any other kind returns the chart's
+default kind with a `chart_kind_not_supported` warning whose `detail` is `{ output,
+requested, returned, allowed }` (`output` is the chart key). A chart the run does not
+draw is not warned about. An unknown key or kind is a `422` that does not echo it.
+Omit a chart, or the whole map, for today's drawing.
+
+| Charts | Default | Allowed |
+|---|---|---|
+| `monthly_bar`, `focus_{1–5}_monthly_bar` | `bar` | `bar`, `line` |
+| `main_service_bar`, `bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar`, `pie`, `donut` |
+| `channel_donut`, `timeliness_donut`, `classification_quality`, `focus_{1–5}_subclass_donut` | `pie` | `bar`, `horizontal_bar`, `pie`, `donut` |
+| ranked or truncated lists and rates: `sub_service_bar`, `service_distribution`, `inq_per_100_bar`, `near_over_by_bundle_bar`, `top_root_causes_bar`, `faq_coverage_bar`, `howto_by_service_bar`, `focus_{1–5}_bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar` |
+| several series: `channel_comparison_bar`, `recorded_vs_true_stacked`, `period_comparison` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
+| `bundle_service_heatmap` (data only, never drawn in Word) | `heatmap` | `heatmap` |
+
+A pie or donut drawn from a bar chart takes the categorical palette, one colour per
+slice; a pie or donut drawn as bars keeps its slice colours per bar, so a locked status
+colour stays on its status.
 
 ### Response — `202`
 
@@ -405,6 +428,7 @@ something that went wrong without costing the run.
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them |
 | `section_omitted` | An optional input was absent, so a section or table was left out with a data note |
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
+| `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
 | `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |
 
 **Check `warnings` before assuming every artefact is present.**

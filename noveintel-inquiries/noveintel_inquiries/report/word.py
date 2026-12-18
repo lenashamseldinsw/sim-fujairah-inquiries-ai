@@ -134,7 +134,7 @@ def _table_style(theme: Theme, rtl: bool) -> TableStyle:
     )
 
 
-def _chart_style(pie: bool) -> ChartStyle:
+def _chart_style(word_kind: str) -> ChartStyle:
     base = ChartStyle(
         width_cm=15, height_cm=9, show_legend=True, legend_position="b", show_data_labels=False,
         show_gridlines=True, axis_font_size=9, legend_font_size=9, title_font_size=12,
@@ -143,10 +143,12 @@ def _chart_style(pie: bool) -> ChartStyle:
         # draws chart text in Arial. With Dubai it drops half the Arabic bar labels.
         chart_look="word_default",
     )
-    if pie:
+    if word_kind in _ROUND:
         base = dataclasses.replace(
             base, show_data_labels=True, show_data_label_values=False, show_data_label_percentages=True,
-            data_label_font_size=8, data_label_position="bestFit",
+            data_label_font_size=8,
+            # Word takes no label position on a doughnut.
+            data_label_position="bestFit" if word_kind == "pie" else None,
         )
     return base
 
@@ -190,21 +192,31 @@ def _table(builder: WordBuilder, table: dict, theme: Theme, rtl: bool) -> None:
         builder.add_paragraph(table["note"], rtl=rtl, italic=True, style=TextStyle(size=_pt(rtl, 9), color=SOFT_GRAY))
 
 
+# ``ChartKind`` → the Word chart type. ``bar`` is vertical columns (CDA's meaning) and
+# ``horizontal_bar`` Word's bar; a heatmap or gauge is data only, never drawn here.
+_WORD_KINDS = {
+    "bar": "column", "horizontal_bar": "bar", "pie": "pie", "donut": "doughnut",
+    "line": "line", "stacked_bar": "stacked_column",
+}
+_ROUND = ("pie", "doughnut")
+
+
 def _chart(builder: WordBuilder, chart: dict, lang: str, rtl: bool) -> None:
-    if chart.get("render_in_document") is False:
+    word_kind = _WORD_KINDS.get(chart.get("type", ""))
+    if chart.get("render_in_document") is False or word_kind is None:
         return
-    kind = chart.get("type", "column")
-    word_kind = {"doughnut": "pie", "pie": "pie", "bar": "bar", "line": "line"}.get(kind, "column")
-    colors = [c.lstrip("#") for c in chart.get("colors") or []]
     series = []
-    for i, s in enumerate(chart.get("series", [])):
+    for s in chart.get("series", []):
         entry = {"name": s.get(f"name_{lang}") or s.get("name_ar", ""), "values": s.get("data", [])}
-        if word_kind != "pie" and i < len(colors):
-            entry["color"] = colors[i]
+        colors = [c.lstrip("#") for c in s.get("colors") or []]
+        if word_kind not in _ROUND and colors:
+            # One colour for the series, or one per bar (a round chart drawn as bars).
+            entry["color"] = colors[0] if len(colors) == 1 else colors
         series.append(entry)
-    style = _chart_style(word_kind == "pie")
-    if word_kind == "pie" and colors:
-        style = dataclasses.replace(style, series_colors=colors)
+    style = _chart_style(word_kind)
+    slices = [c.lstrip("#") for c in (chart.get("series") or [{}])[0].get("colors") or []]
+    if word_kind in _ROUND and slices:
+        style = dataclasses.replace(style, series_colors=slices)
     builder.add_chart(
         {"title": chart.get(f"title_{lang}", ""), "categories": chart.get(f"categories_{lang}", []), "series": series},
         chart_type=word_kind, style=style, rtl=False,

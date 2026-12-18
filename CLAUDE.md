@@ -393,5 +393,11 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
   numbers and ranges (`isolate_numbers_in_rtl`, which needs `complex_script_formatting`
   on; Arabic sizes pinned to what Word drew before — 12 pt text, 16 pt cover title) and
   prints a slash-date range with «إلى» (SWB 0.2.7 marks it mid-date). Every chart part is
-  validated against `dml-chart.xsd` (`tests/test_word_charts.py`).
+  validated against `dml-chart.xsd` (`tests/test_word_charts.py`), at the default kinds
+  and at the kinds `options.chart_kinds` can ask for.
+- **Charts** are CDA's `ChartSpec` (no requirement codes, colours on the series). Each
+  chart's default kind — today's drawing — and the kinds its data can take are
+  `models/charts.py`'s `DEFAULT_KINDS` / `ALLOWED_KINDS`; `report/assemble._Builder.chart`
+  picks the kind, `word.py` draws it, and `charts` echoes the report, so the two agree. A
+  new chart key needs an entry in both tables (`tests/test_chart_kinds.py`).
 - Never commit a `.env`, a key, a tenant export or run output.

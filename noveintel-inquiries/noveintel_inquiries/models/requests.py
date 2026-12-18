@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, Field, field_validator
 
+from .charts import ChartKey, ChartKind
 from .columns import REQUIRED_COLUMNS
 from .entity import EntityInfo
 from .enums import SECTION_TITLES, Language, PeriodGranularity, ReportSection
@@ -72,6 +73,32 @@ class AnalysisOptions(BaseModel):
         description="Granularity to label the period at. Omit to derive it from the "
         "span of the opening dates. Relabels; never filters.",
     )
+    chart_kinds: dict[ChartKey, ChartKind] = Field(
+        default_factory=dict,
+        description=(
+            "The kind to draw each chart as, keyed by chart key — the pick the platform's "
+            "admins allowed for it. Drawn and echoed in ``charts[].kind`` as asked when "
+            "the chart's data can take that kind; otherwise the chart's default kind is "
+            "drawn and a 'chart_kind_not_supported' warning says so. A chart the run does "
+            "not draw is not warned about. Omit a chart, or the whole map, for its "
+            "default kind. An unknown key or kind is refused."
+        ),
+    )
+
+    @field_validator("chart_kinds", mode="before")
+    @classmethod
+    def _chart_kinds(cls, value):
+        # Refused here, by name of the list, so the 422 never echoes what was sent:
+        # pydantic would put an unknown key in the error's location.
+        if not isinstance(value, dict):
+            return value
+        keys, kinds = {k.value for k in ChartKey}, {k.value for k in ChartKind}
+        if any(str(getattr(k, "value", k)) not in keys for k in value):
+            raise ValueError("chart_kinds names a chart this service does not produce. "
+                             f"Known charts: {', '.join(sorted(keys))}.")
+        if any(not isinstance(v, str) or str(getattr(v, "value", v)) not in kinds for v in value.values()):
+            raise ValueError(f"chart_kinds asks for an unknown kind. Known kinds: {', '.join(k.value for k in ChartKind)}.")
+        return value
 
     @field_validator("sections", mode="before")
     @classmethod

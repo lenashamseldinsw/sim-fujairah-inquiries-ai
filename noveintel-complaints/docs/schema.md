@@ -18,7 +18,7 @@ Implementation* v1.1.
 | `settings` | `TenantSettings` | no | X1–X16, each with its default. |
 | `reference_lists` | `ReferenceLists` | no | Without categories the run uses the platform's neutral set. |
 | `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
-| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (the optional sections to switch on). |
+| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (the optional sections to switch on), `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
 
 A request missing a required column is refused with `422 missing_required_columns`
@@ -320,9 +320,17 @@ Numbered sections are numbered among those shown («القسم 01 — …», "Se
 
 ### `charts` — `ChartSpec[]`
 
-`key`, `kind` (`bar` · `column` · `pie` · `doughnut` · `line` · `stacked_bar` · `heatmap`),
-`output_id`, `title_ar/en`, `categories_ar/en`, `series[]` (`name_ar`, `name_en`, `values`),
-`colors`.
+CDA's shape, field for field: `key`, `kind`, `title_ar/en`, `categories_ar/en`,
+`series[]` (`name_ar`, `name_en`, `values` — a `null` is a gap, not a zero — and
+`colors`: empty, one for the whole series, or one per value), `value_suffix`,
+`highlight_index`, `center_value` (all three `null` from this module). `kind` is the kind
+drawn in both Word documents — `options.chart_kinds`' pick when the chart's data can take
+it, else the chart's default (`docs/api.md` lists both per chart): `bar` (vertical
+columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap` (data only);
+`gauge` is in the shared enum and never drawn here. A pie's or donut's one series carries
+a colour per slice; a bar or line series its one colour. No requirement code (O1–O33)
+travels on a chart; the report JSON's chart dicts carry the same `type`, titles,
+categories and series (`data` for `values`).
 
 Keys: `monthly_bar` (O19), `category_bar` (O13), `actual_type_mix` (O8),
 `service_distribution` (O9), `crm_main_service_bar`, `channel_donut` (O12),

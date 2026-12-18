@@ -122,11 +122,11 @@ class TestRun:
         kpi = bundle.metrics["KPI"]
         assert tiles[0]["value"] == "60" and tiles[2]["value"] == f"{kpi['formal_rejection_rate']}%"
 
-    def test_charts_carry_output_ids_and_locked_colours(self, run):
+    def test_charts_carry_their_kinds_and_locked_colours(self, run):
         charts = {c.key.value: c for c in run[0].charts}
-        assert charts["category_bar"].output_id == "O13"
-        assert charts["outcome_donut"].output_id == "O27"
-        assert charts["sla_by_class_stacked"].colors == ["#2E8B6B", "#B5393F", "#C68A2E"]
+        assert charts["category_bar"].kind.value == "horizontal_bar"
+        assert charts["outcome_donut"].kind.value == "pie"
+        assert [s.colors for s in charts["sla_by_class_stacked"].series] == [["#2E8B6B"], ["#B5393F"], ["#C68A2E"]]
 
     def test_the_narrative_was_cleaned(self, run):
         n = run[0].narratives[Language.AR].report

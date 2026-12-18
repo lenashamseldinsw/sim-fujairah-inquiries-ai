@@ -203,6 +203,19 @@ class TestCreateRoute:
         # The field is still named, so the caller can find what to fix.
         assert "case_id" in response.text
 
+    def test_an_unknown_chart_key_or_kind_is_422_without_the_value(self, client, request_body):
+        """``options.chart_kinds`` is refused by its own name: pydantic would put an
+        unknown key in the error's location, and the error must not echo it."""
+        for kinds, secret in (({"chart_xq7_secret": "bar"}, "chart_xq7_secret"),
+                              ({"monthly_bar": "kind_xq7_secret"}, "kind_xq7_secret")):
+            request_body["options"] = {**request_body.get("options", {}), "chart_kinds": kinds}
+            response = client.post("/v1/complaints", json=request_body)
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "invalid_request"
+            assert secret not in response.text
+            assert "chart_kinds" in response.text
+        assert client.runner.submitted == []
+
     def test_a_coercion_failure_is_422_not_500(self, client, request_body):
         """A custom validator's error carries a non-serialisable exception in `ctx`;
         left in the response it renders as a 500 instead of the 422 it is."""

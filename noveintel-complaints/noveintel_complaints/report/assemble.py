@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..models.charts import ALLOWED_KINDS, DEFAULT_KINDS, ChartKey, ChartKind
 from ..models.entity import TIMELINESS_COLORS
 from ..models.enums import ReportSection as RS
 from ..models.narratives import ReportNarratives
@@ -53,9 +54,15 @@ def categorical_palette(primary: str, secondary: str) -> list[str]:
             "#5B6C8F", "#B07AA1", "#4E9A8A", "#9C755F"]
 
 
+# Drawn round: one series, one colour per slice.
+_ROUND = (ChartKind.PIE, ChartKind.DONUT)
+
+
 class _Builder:
-    def __init__(self, lang: str, loc: Localizer, primary: str, secondary: str) -> None:
+    def __init__(self, lang: str, loc: Localizer, primary: str, secondary: str,
+                 chart_kinds: dict[ChartKey, ChartKind] | None = None) -> None:
         self.lang = lang
+        self.chart_kinds = chart_kinds or {}
         self.loc = loc
         self.ar_loc = Localizer("ar", loc.tax, [], loc.translations)
         self.primary = primary
@@ -77,19 +84,38 @@ class _Builder:
             **({"note": note} if note else {}),
         }
 
-    def chart(self, key: str, output_id: str | None, kind: str, title: tuple[str, str],
-              categories_ar: list[str], categories_en: list[str],
+    def kind(self, key: str) -> ChartKind:
+        """The kind a chart is drawn as: the one ``options.chart_kinds`` asks for when the
+        chart's data can take it, else its default (``models.charts``)."""
+        chart = ChartKey(key)
+        wanted = self.chart_kinds.get(chart)
+        return wanted if wanted in ALLOWED_KINDS[chart] else DEFAULT_KINDS[chart]
+
+    def chart(self, key: str, title: tuple[str, str], categories_ar: list[str], categories_en: list[str],
               series: list[tuple[str, str, list[float]]], colors: list[str] | None = None) -> dict:
+        """One chart, as ``ChartSpec`` carries it. ``colors`` are one per series for a bar
+        or line chart and one per slice for a pie or donut. They land on the series: a
+        pie's or donut's one series takes one per slice; any other series ``i`` takes
+        ``colors[i]``. Drawn round when its default is a bar, the chart takes the
+        categorical palette per slice; drawn as bars when its default is round, its one
+        series keeps the slice colours per bar, so a status colour stays on its status."""
+        kind, default = self.kind(key), DEFAULT_KINDS[ChartKey(key)]
+        given = list(colors or [])
+        if kind in _ROUND or (default in _ROUND and len(series) == 1):
+            per_slice = given if default in _ROUND else self.palette
+            series_colors = [[per_slice[i % len(per_slice)] for i in range(len(categories_ar))] if per_slice else []]
+        else:
+            series_colors = [[given[i]] if i < len(given) else [] for i in range(len(series))]
         return {
             "key": key,
-            "output_id": output_id,
-            "type": kind,
+            "type": kind.value,
             "title_ar": title[0],
             "title_en": title[1],
             "categories_ar": [self.ar_loc.name(c) for c in categories_ar],
             "categories_en": [str(c) for c in categories_en],
-            "series": [{"name_ar": a, "name_en": e, "data": [float(v or 0) for v in vals]} for a, e, vals in series],
-            "colors": colors or [],
+            "series": [{"name_ar": a, "name_en": e, "data": [float(v or 0) for v in vals],
+                        "colors": series_colors[i] if i < len(series_colors) else []}
+                       for i, (a, e, vals) in enumerate(series)],
         }
 
     def section(self, key: str | None, sid: str, title: str, **parts: Any) -> dict:
@@ -184,6 +210,7 @@ def assemble_report(
     secondary: str,
     branding: dict[str, Any],
     shown: list[Any] | None = None,
+    chart_kinds: dict[ChartKey, ChartKind] | None = None,
 ) -> dict[str, Any]:
     """The report as data — what the Word document is rendered from.
 
@@ -191,7 +218,7 @@ def assemble_report(
     no list every enabled section is built. The cover is always present.
     """
     p = _Page(
-        b=_Builder(lang, loc, primary, secondary), m=metrics, n=narratives.report, s=narratives.sections,
+        b=_Builder(lang, loc, primary, secondary, chart_kinds), m=metrics, n=narratives.report, s=narratives.sections,
         lang=lang, en_loc=en_loc, entity=entity, period=period, settings=settings, method=method,
         sources_meta=sources_meta, initiative_sources=initiative_sources, umbrella_meta=umbrella_meta,
         primary=primary, secondary=secondary,
@@ -310,7 +337,7 @@ def _statistics(p: _Page) -> dict | None:
             tables=[b.table(["month", "cases", "share", "change"], [
                 [lab, fmt_int(v), fmt_pct(pc), fmt_pct(d)] for lab, v, pc, d in zip(month_labels, mon["values"], mon["pct"], mon["delta_pct"])
             ])],
-            charts=[b.chart("monthly_bar", "O19", "column", ("التوزيع الشهري للشكاوى", "Monthly distribution of complaints"),
+            charts=[b.chart("monthly_bar", ("التوزيع الشهري للشكاوى", "Monthly distribution of complaints"),
                             mon["labels"], mon["labels_en"], [("الشكاوى", "Complaints", mon["values"])], [primary])],
         ))
 
@@ -318,15 +345,15 @@ def _statistics(p: _Page) -> dict | None:
     cat = m["CATEGORY"]
     rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), cat[f"description_{lang}"][i] or "—", cat[f"transformability_{lang}"][i] or "—"]
             for i, (lab, v, pc) in enumerate(zip(cat["labels"], cat["values"], cat["pct"]))]
-    charts = [b.chart("category_bar", "O13", "bar", ("التوزيع الفعلي للشكاوى", "Actual complaint distribution"),
+    charts = [b.chart("category_bar", ("التوزيع الفعلي للشكاوى", "Actual complaint distribution"),
                       cat["labels"], E(cat["labels"]), [("الشكاوى", "Complaints", cat["values"])], [primary])]
     if m.get("SERVICE"):
         sv = m["SERVICE"]
-        charts.append(b.chart("service_distribution", "O9", "bar", ("التوزيع حسب الخدمة المسجَّلة", "Distribution by recorded service"),
+        charts.append(b.chart("service_distribution", ("التوزيع حسب الخدمة المسجَّلة", "Distribution by recorded service"),
                               sv["labels"][:12], sv["labels_en"][:12], [("الشكاوى", "Complaints", sv["values"][:12])], [secondary]))
     if m.get("CRM_MAIN_SERVICE"):
         ms = m["CRM_MAIN_SERVICE"]
-        charts.append(b.chart("crm_main_service_bar", None, "bar", ("التوزيع حسب الخدمة الرئيسية المسجَّلة", "Distribution by recorded main service"),
+        charts.append(b.chart("crm_main_service_bar", ("التوزيع حسب الخدمة الرئيسية المسجَّلة", "Distribution by recorded main service"),
                               ms["labels"][:12], E(ms["labels"][:12]), [("الشكاوى", "Complaints", ms["values"][:12])], [secondary]))
     st.append(b.section(None, "", b.t("st_categories"), content=n.category_narrative,
                         tables=[b.table(["category", "count", "share", "category_description", "transformability"], rows)],
@@ -337,11 +364,11 @@ def _statistics(p: _Page) -> dict | None:
     if ch.get("labels"):
         ch_rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), b.t("yes") if d else b.t("no")]
                    for lab, v, pc, d in zip(ch["labels"], ch["values"], ch["pct"], ch["digital"])]
-        ch_charts = [b.chart("channel_donut", "O12", "doughnut", ("توزيع قنوات التواصل", "Channel mix"),
+        ch_charts = [b.chart("channel_donut", ("توزيع قنوات التواصل", "Channel mix"),
                              ch["labels"], E(ch["labels"]), [("الشكاوى", "Complaints", ch["values"])], b.palette[: len(ch["labels"])])]
         if comp and comp.get("channels"):
             labels = [c["label"] for c in comp["channels"]]
-            ch_charts.append(b.chart("channel_comparison_bar", "O20", "column", ("القنوات مقارنة بالفترة السابقة", "Channels vs the previous period"),
+            ch_charts.append(b.chart("channel_comparison_bar", ("القنوات مقارنة بالفترة السابقة", "Channels vs the previous period"),
                                      labels, E(labels),
                                      [("الفترة السابقة", "Previous period", [c["previous_pct"] or 0 for c in comp["channels"]]),
                                       ("الفترة الحالية", "This period", [c["current_pct"] or 0 for c in comp["channels"]])],
@@ -361,7 +388,7 @@ def _statistics(p: _Page) -> dict | None:
                             tables=[b.table(["department", "count", "share", "dominant_category"],
                                             [[b.L(x), fmt_int(v), fmt_pct(pc), b.L(dp["dominant_category"].get(x, "")) or "—"]
                                              for x, v, pc in zip(dp["labels"], dp["values"], dp["pct"])][:15])],
-                            charts=[b.chart("department_distribution", "O14", "bar", ("التوزيع حسب الإدارات", "Distribution by department"),
+                            charts=[b.chart("department_distribution", ("التوزيع حسب الإدارات", "Distribution by department"),
                                             dp["labels"][:12], E(dp["labels"][:12]), [("الشكاوى", "Complaints", dp["values"][:12])], [primary])]))
 
     # 3.5 — mis-routed contacts (O3): counted and listed by redacted id, never analysed.
@@ -413,7 +440,7 @@ def _handling(p: _Page) -> dict:
     return b.section(
         None, "", b.t("st_handling"), content=n.handling_outcome_narrative,
         tables=[b.table(["outcome", "count", "share"], b.dist_rows(oc)), b.table(["indicator", "value"], indicator_rows)],
-        charts=[b.chart("outcome_donut", "O27", "doughnut", ("نتائج معالجة الشكاوى", "Complaint handling outcomes"),
+        charts=[b.chart("outcome_donut", ("نتائج معالجة الشكاوى", "Complaint handling outcomes"),
                         oc["labels"], E(oc["labels"]), [("الشكاوى", "Complaints", oc["values"])], [colours[k] for k in oc["keys"]])],
         notes=notes, subsections=subs,
     )
@@ -451,7 +478,7 @@ def _timeliness(p: _Page) -> dict:
         )
     tables = [b.table(["sla_class", "target", "cases", "closed", "on_time", "late", "overdue", "compliance", "kpi_target", "met"], rows),
               b.table(["indicator", "value"], summary)]
-    charts = [b.chart("sla_by_class_stacked", "O10", "stacked_bar", ("الالتزام بالمهلة حسب فئة مستوى الخدمة", "Timeliness by SLA class"),
+    charts = [b.chart("sla_by_class_stacked", ("الالتزام بالمهلة حسب فئة مستوى الخدمة", "Timeliness by SLA class"),
                       m["SLA_BANDS"]["classes"], [c["name_en"] for c in classes],
                       [(SLA_LABELS["on_time"]["ar"], SLA_LABELS["on_time"]["en"], m["SLA_BANDS"]["on_time"]),
                        (SLA_LABELS["late"]["ar"], SLA_LABELS["late"]["en"], m["SLA_BANDS"]["late"]),
@@ -460,7 +487,7 @@ def _timeliness(p: _Page) -> dict:
     if m.get("SEVERITY"):
         sv = m["SEVERITY"]
         tables.append(b.table(["severity", "count", "share"], b.dist_rows(sv)))
-        charts.append(b.chart("severity_mix", "O11", "pie", ("شدة الطلب", "Severity"), sv["labels"], p.E(sv["labels"]),
+        charts.append(b.chart("severity_mix", ("شدة الطلب", "Severity"), sv["labels"], p.E(sv["labels"]),
                               [("الشكاوى", "Complaints", sv["values"])], b.palette[: len(sv["labels"])]))
     if m.get("ACKNOWLEDGEMENT", {}).get("available"):
         ack = m["ACKNOWLEDGEMENT"]
@@ -489,7 +516,7 @@ def _misrouted(p: _Page) -> dict:
         notes.append(f"تُدرج القائمة الكاملة ({fmt_int(len(ids))} حالة) في ورقة العمل المرافقة." if ar else
                      f"The full list ({fmt_int(len(ids))} cases) is in the companion workbook.")
     return b.section(None, "", b.t("st_misrouted"), content=n.misrouted_narrative, tables=tables, notes=notes,
-                     charts=[b.chart("actual_type_mix", "O8", "doughnut", ("التوزيع الفعلي لأنواع التواصل", "Actual contact-type distribution"),
+                     charts=[b.chart("actual_type_mix", ("التوزيع الفعلي لأنواع التواصل", "Actual contact-type distribution"),
                                      at["labels"], E(at["labels"]), [("الحالات", "Cases", at["values"])], b.palette[: len(at["labels"])])])
 
 
@@ -504,9 +531,9 @@ def _category_focus(p: _Page) -> dict | None:
         fn = focus_narr.get(b.L(f["category"])) or focus_narr.get(f["category"])
         months_ar, months_en = list(f["months"]), list(f["months_en"])
         charts = [
-            b.chart(f"focus_{i}_monthly_bar", None, "column", (f"{f['category']} — التوزيع الشهري", f"{E([f['category']])[0]} — monthly"),
+            b.chart(f"focus_{i}_monthly_bar", (f"{f['category']} — التوزيع الشهري", f"{E([f['category']])[0]} — monthly"),
                     months_ar, months_en, [("الشكاوى", "Complaints", list(f["months"].values()))], [primary]),
-            b.chart(f"focus_{i}_bundle_bar", None, "bar", (f"{f['category']} — الحزم", f"{E([f['category']])[0]} — bundles"),
+            b.chart(f"focus_{i}_bundle_bar", (f"{f['category']} — الحزم", f"{E([f['category']])[0]} — bundles"),
                     f["bundles"]["labels"], E(f["bundles"]["labels"]), [("الشكاوى", "Complaints", f["bundles"]["values"])], [secondary]),
         ]
         facts = [[b.t("cases"), fmt_int(f["count"])], [b.t("share"), fmt_pct(f["share_pct"])],
@@ -527,12 +554,12 @@ def _root_causes(p: _Page) -> dict | None:
     colours = {uid: b.palette[i % len(b.palette)] for i, uid in enumerate(sorted(bd["ids"], key=lambda x: (meta.get(x, {}).get("order", 99), x)))}
     subs = [b.section(None, "", "", content=n.bundle_distribution_narrative,
                       tables=[b.table(["bundle", "cases", "share"], b.dist_rows(bd))],
-                      charts=[b.chart("bundle_bar", "O22", "bar", ("توزيع دوافع الشكوى (الحزم الموضوعية)", "Complaint motives (thematic bundles)"),
+                      charts=[b.chart("bundle_bar", ("توزيع دوافع الشكوى (الحزم الموضوعية)", "Complaint motives (thematic bundles)"),
                                       bd["labels"], E(bd["labels"]), [("الشكاوى", "Complaints", bd["values"])],
                                       [colours[x] for x in bd["ids"]])])]
     matrix = m["BUNDLE_BY_CATEGORY"]["counts"]
     names = list(matrix)[:10]
-    heat = b.chart("bundle_category_heatmap", "O23", "heatmap", ("الحزم حسب فئة الشكوى", "Bundles by complaint category"),
+    heat = b.chart("bundle_category_heatmap", ("الحزم حسب فئة الشكوى", "Bundles by complaint category"),
                    names, E(names), [(lab, E([lab])[0], [matrix[c].get(lab, 0) for c in names]) for lab in bd["labels"]])
     heat["render_in_document"] = False
     subs.append(b.section(None, "", b.t("rc_matrix"), content=n.bundle_by_category_narrative,
@@ -553,13 +580,13 @@ def _root_causes(p: _Page) -> dict | None:
     top = m["ROOT_CAUSE_TOP"]
     subs.append(b.section(None, "", b.t("rc_top"), content=n.top_root_causes_narrative,
                           tables=[b.table(["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(top["labels"], top["values"])])],
-                          charts=[b.chart("top_root_causes_bar", "O24", "bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
+                          charts=[b.chart("top_root_causes_bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
                                           top["labels"], E(top["labels"]), [("الشكاوى", "Complaints", top["values"])], [primary])]))
     if m.get("LATE_BY_BUNDLE", {}).get("labels"):
         lb = m["LATE_BY_BUNDLE"]
         subs.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
                               tables=[b.table(["bundle", "late_share", "cases"], [[b.L(x), fmt_pct(pc), fmt_int(c)] for x, pc, c in zip(lb["labels"], lb["pct"], lb["counts"])])],
-                              charts=[b.chart("late_by_bundle_bar", "O25", "bar", ("المتجاوزة للمهلة حسب الحزمة", "Late share by bundle"),
+                              charts=[b.chart("late_by_bundle_bar", ("المتجاوزة للمهلة حسب الحزمة", "Late share by bundle"),
                                               lb["labels"], E(lb["labels"]), [("النسبة", "Share", lb["pct"])], [TIMELINESS_COLORS["late"]])]))
     return b.section(RS.ROOT_CAUSES.value, "", title(RS.ROOT_CAUSES), content=n.root_causes_intro, subsections=subs)
 
@@ -582,7 +609,7 @@ def _customer_journey(p: _Page) -> dict | None:
     names_en = [f.get("name_en") or f["name_ar"] for f in jm]
     return b.section(RS.CUSTOMER_JOURNEY.value, "", p.title(RS.CUSTOMER_JOURNEY), content=s.journey_narrative,
                      tables=[_frictions_table(p, jm)],
-                     charts=[b.chart("frictions_bar", "O15", "bar", ("نقاط الاحتكاك في رحلة المتعامل", "Friction points in the customer journey"),
+                     charts=[b.chart("frictions_bar", ("نقاط الاحتكاك في رحلة المتعامل", "Friction points in the customer journey"),
                                      names_ar, names_en, [("الشكاوى", "Complaints", [f["case_count"] for f in jm])], [p.primary])])
 
 
@@ -630,7 +657,7 @@ def _digital_transformation(p: _Page) -> dict | None:
                 [p.pick(x, "type"), fmt_int(x["cases_eliminated"]), p.pick(x, "message"), p.pick(x, "channel"), p.pick(x, "impact")]
                 for x in notes
             ])],
-            charts=[b.chart("preventable_bar", "O18", "bar", ("الحالات القابلة للتجنب حسب نوع الإشعار", "Preventable cases by notification"),
+            charts=[b.chart("preventable_bar", ("الحالات القابلة للتجنب حسب نوع الإشعار", "Preventable cases by notification"),
                             [x["type_ar"] for x in notes], [x.get("type_en") or x["type_ar"] for x in notes],
                             [("الحالات", "Cases", [x["cases_eliminated"] for x in notes])], [p.secondary])],
         ))
@@ -654,7 +681,7 @@ def _ai_use_cases(p: _Page) -> dict | None:
                     [b.t("kpi_digital"), fmt_pct(comp["digital_share_pct"]["previous"]), fmt_pct(comp["digital_share_pct"]["current"])]]
         subs.append(b.section(None, "", b.t("comparison_with").format(period=comp["label"] if ar else comp["label_en"]),
                               tables=[b.table(["indicator", "previous", "current"], cmp_rows)],
-                              charts=[b.chart("period_comparison", "O20", "column", ("المقارنة مع الفترة السابقة", "Period comparison"),
+                              charts=[b.chart("period_comparison", ("المقارنة مع الفترة السابقة", "Period comparison"),
                                               ["إجمالي الشكاوى"], ["Total complaints"],
                                               [(comp["label"], comp["label_en"], [comp["total_cases"]["previous"]]),
                                                (p.period.label_ar, p.period.label_en, [comp["total_cases"]["current"]])],
@@ -823,7 +850,7 @@ def _methodology(p: _Page) -> dict:
         tables=[b.table(["provenance", "cases", "share"], [
             [b.L(k), fmt_int(v), fmt_pct(pc)] for (k, v), pc in zip(cq["provenance"].items(), cq["provenance_pct"])
         ])],
-        charts=[b.chart("classification_quality", "O21", "doughnut",
+        charts=[b.chart("classification_quality",
                         ("مصدر التصنيف", "Classification source"), prov_labels, E(prov_labels),
                         [("الحالات", "Cases", list(cq["provenance"].values()))], b.palette[: len(prov_labels)])],
     )

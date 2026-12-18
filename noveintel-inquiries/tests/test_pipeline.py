@@ -109,12 +109,12 @@ class TestRun:
         assert [x["title"] for x in appendices["subsections"]][0] == "منهجية التحليل"
         assert appendices["subsections"][-1]["title"] == "نقاط الاحتكاك في رحلة المتعامل"
 
-    def test_charts_carry_builder_output_ids(self, run):
+    def test_charts_carry_their_kinds_and_locked_colours(self, run):
         charts = {c.key.value: c for c in run[0].charts}
-        assert charts["recorded_vs_true_stacked"].output_id == "O7"
-        assert charts["timeliness_donut"].output_id == "O10"
-        assert charts["bundle_bar"].output_id == "O22"
-        assert charts["timeliness_donut"].colors == ["#2E8B6B", "#C68A2E", "#B5393F"]
+        assert charts["recorded_vs_true_stacked"].kind.value == "bar"
+        assert charts["timeliness_donut"].kind.value == "pie"
+        assert charts["bundle_bar"].kind.value == "horizontal_bar"
+        assert charts["timeliness_donut"].series[0].colors == ["#2E8B6B", "#C68A2E", "#B5393F"]
 
     def test_the_narrative_was_cleaned(self, run):
         n = run[0].narratives[Language.AR].report

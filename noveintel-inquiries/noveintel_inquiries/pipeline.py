@@ -39,6 +39,7 @@ from .models import (
     XLSX_CONTENT_TYPE,
     BundleWarning,
     ChartKey,
+    ChartKind,
     ChartSeries,
     ChartSpec,
     ClassificationSummary,
@@ -55,6 +56,7 @@ from .models import (
     UmbrellaProposal,
     missing_required_fields,
 )
+from .models.charts import ALLOWED_KINDS, DEFAULT_KINDS
 from .models.enums import ReportSection
 from . import sections
 from .config import get_pricing_settings
@@ -180,9 +182,12 @@ def _summarise_usage(ledger: dict[str, Any]) -> tuple[RunUsage, list[BundleWarni
 
 # ── Charts ────────────────────────────────────────────────────────────────────
 
+CHART_KIND_NOT_SUPPORTED = "chart_kind_not_supported"
+
 
 def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
-    """Every chart the report places, as renderer-agnostic specs, by key."""
+    """Every chart the report places, as renderer-agnostic specs, by key — drawn as the
+    report draws it, so ``charts`` and the Word document agree."""
     known = {k.value for k in ChartKey}
     specs: list[ChartSpec] = []
     seen: set[str] = set()
@@ -195,15 +200,15 @@ def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
                     seen.add(key)
                     specs.append(ChartSpec(
                         key=key,
-                        kind=chart.get("type", "bar"),
-                        output_id=chart.get("output_id"),
+                        kind=chart["type"],
                         title_ar=chart.get("title_ar", ""),
                         title_en=chart.get("title_en", ""),
                         categories_ar=chart.get("categories_ar", []),
                         categories_en=chart.get("categories_en", []),
                         series=[ChartSeries(name_ar=s.get("name_ar", ""), name_en=s.get("name_en", ""),
-                                            values=[float(v or 0) for v in s.get("data", [])]) for s in chart.get("series", [])],
-                        colors=chart.get("colors", []),
+                                            values=[float(v or 0) for v in s.get("data", [])],
+                                            colors=s.get("colors", []))
+                                for s in chart.get("series", [])],
                     ))
             for value in node.values():
                 visit(value)
@@ -213,6 +218,28 @@ def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
 
     visit(report)
     return specs
+
+
+def _chart_kind_warnings(report: dict[str, Any], requested: dict[ChartKey, ChartKind]) -> list[BundleWarning]:
+    """CDA's ``chart_kind_not_supported``: a kind asked for in ``options.chart_kinds`` that
+    the chart's data cannot take, so the chart was drawn as its default. A chart this run
+    does not draw gets no warning — its absence is the data's, not the request's."""
+    drawn = {spec.key for spec in _collect_charts(report)}
+    warnings: list[BundleWarning] = []
+    for key, wanted in requested.items():
+        key, wanted = ChartKey(key), ChartKind(wanted)
+        allowed = ALLOWED_KINDS[key]
+        if key not in drawn or wanted in allowed:
+            continue
+        returned = DEFAULT_KINDS[key]
+        warnings.append(BundleWarning(
+            code=CHART_KIND_NOT_SUPPORTED,
+            message=(f"'{key.value}' cannot be drawn as '{wanted.value}'; it was returned as its "
+                     f"default '{returned.value}'. Allowed: {', '.join(k.value for k in allowed)}."),
+            detail={"output": key.value, "requested": wanted.value, "returned": returned.value,
+                    "allowed": [k.value for k in allowed]},
+        ))
+    return warnings
 
 
 # ── Storage ───────────────────────────────────────────────────────────────────
@@ -810,8 +837,10 @@ class _Run:
             entity=self.entity, period=self.period, settings=self.settings, method=self.method,
             sources_meta=self.sources_meta, initiative_sources=self.sources, umbrella_meta=self.umbrella_meta,
             primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
-            branding=self.branding, shown=self.shown,
+            branding=self.branding, shown=self.shown, chart_kinds=self.request.options.chart_kinds,
         )
+        if lang is Language.AR:   # each chart once, whichever languages are drawn
+            self.warnings += _chart_kind_warnings(data, self.request.options.chart_kinds)
         self.reports[lang] = data
         json_path = self.workdir / f"report_{lang.value}_data.json"
         json_path.write_text(json.dumps({k: v for k, v in data.items() if k != "branding"}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

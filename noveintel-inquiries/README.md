@@ -116,7 +116,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `narratives` | Per language: the 29 `InquiriesReportNarratives` fields (and `SectionNarratives`, the retired sections' prose, now always empty) |
 | `classification` | Taxonomy, thresholds, provenance split, mean confidence, `deep_review` (cases reviewed, still low-confidence, duplicates reused), the umbrellas (new ones flagged for confirmation) |
 | `report` | The report's sections as data, per language — what the Word documents are drawn from; only the sections in `options.sections` when it is sent |
-| `charts` | Renderer-agnostic specs with Data Mapping §6 identities and Builder output ids (O1–O26) |
+| `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with Data Mapping §6 identities; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
 | `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_export_unavailable`, … |

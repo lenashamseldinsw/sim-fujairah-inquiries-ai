@@ -136,7 +136,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `narratives` | Per language: `ComplaintsReportNarratives` (the core) and `SectionNarratives` (the optional sections) |
 | `classification` | Categories used, thresholds, provenance split, mean confidence, `deep_review`, the umbrellas |
 | `report` | The report's sections as data, per language — what the Word documents are drawn from |
-| `charts` | Renderer-agnostic specs with stable keys and output ids (O8–O32) |
+| `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with stable keys; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
 | `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_export_unavailable`, … |
