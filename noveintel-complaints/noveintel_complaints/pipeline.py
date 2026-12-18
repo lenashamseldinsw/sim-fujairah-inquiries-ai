@@ -880,6 +880,13 @@ class _Run:
                 message="No service guidebook was provided, so the digital-gap table is omitted.",
                 detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
             ))
+        elif "digital_gaps" in self.shown and not _has_text(refs.guidebook):
+            warnings.append(BundleWarning(
+                code="section_omitted",
+                message="The service guidebook arrived without its text (only its document details), so the "
+                        "digital-gap table is omitted.",
+                detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
+            ))
         if not metrics["TIMELINESS"]["available"]:
             warnings.append(BundleWarning(
                 code="section_not_available",
@@ -989,6 +996,13 @@ class _English:
                 glossary=side["glossary"], vocabulary=self.run.vocab["en"], sources=side["sources"], unit=unit.unit,
             ))
         return start
+
+
+def _has_text(guidebook) -> bool:
+    """Whether the guidebook arrived with text to check against, not only its document details."""
+    from .analysis.analyse import guidebook_entries
+
+    return bool(guidebook and guidebook_entries(guidebook))
 
 
 def _staged(stage: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:

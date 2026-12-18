@@ -179,7 +179,7 @@ never as zero.
 | `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the ADPF list; `{}`: none |
 | `transactions` | no | `[{ main_service, sub_service?, service_code?, total_requests, taxonomy_main_service?, taxonomy_sub_classification?, counts_in_denominator }]` |
 | `transaction_crosswalk` | no | `{ transaction service name: taxonomy main service }`, matched on the folded spelling, for volume names that differ from the taxonomy's (BO, 2026-12-18). Order: the row's `taxonomy_main_service`, then this, then a name match. A row that joins nothing is listed in `INQ_PER_100_TX.unjoined_rows` and still counts in the denominator |
-| `guidebook` | no | `{ title, pages, year, topics[], entries: [{title, text}] }`, or the Fujairah `guidebook_final.json` shape unchanged |
+| `guidebook` | no | The uploaded document's details — `{ file?, document_type?, edition?, document_date?, language? }` (BO, 2026-12-18) — with its text as `{ title, pages, year, topics[], entries: [{title, text}] }` or the extracted-guidebook shape unchanged. The methodology lists title (else the file name), edition and date. Its FAQs join FAQ detection; the gap table it feeds is disabled |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set |
 
 **ADPF's codebook** (`tests/fixtures/taxonomy_adpf_codebook_v1.json`) is a full example:

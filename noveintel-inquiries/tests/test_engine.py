@@ -336,3 +336,13 @@ class TestBoSampleLists:
         assert tx["unjoined_rows"] == []
         without = _transactions(rows, in_scope, adpf_metrics[0]["KPI"]["classified"], tax, {})
         assert len(without["unjoined_rows"]) == 6   # the names the crosswalk is for
+
+
+def test_an_uploaded_guidebooks_details_reach_the_methodology():
+    """BO (2026-12-18): the guidebook is an uploaded document — type, edition, date, language."""
+    from noveintel_inquiries.analysis.analyse import guidebook_meta
+    from noveintel_inquiries.models.reference import Guidebook
+
+    meta = guidebook_meta(Guidebook(file="docs/Service Guide.pdf", document_type="TD-01", edition="14",
+                                    document_date="2025-10", language="ar"))
+    assert (meta["title"], meta["edition"], meta["year"], meta["entries"]) == ("Service Guide", "14", "2025-10", 0)

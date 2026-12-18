@@ -141,18 +141,23 @@ def guidebook_faqs(gb: Guidebook) -> list[tuple[str, str]]:
 
 
 def guidebook_meta(gb: Guidebook) -> dict[str, Any]:
+    """What the methodology lists about the guidebook: an uploaded document's own details
+    (type, edition, date, language — BO, 2026-12-18) or the extracted shape's."""
     doc = gb.document or {}
     topics = list(gb.topics) or [
         s.get("name_ar") or s.get("name") for s in (gb.sections or []) if s.get("name_ar") or s.get("name")
     ]
+    stem = gb.file.rsplit("/", 1)[-1].rsplit(".", 1)[0] if gb.file else ""
     return {
-        "title": gb.title or doc.get("title_ar") or doc.get("title") or "",
-        "title_en": doc.get("title_en") or gb.title or "",
+        "title": gb.title or doc.get("title_ar") or doc.get("title") or stem,
+        "title_en": doc.get("title_en") or gb.title or stem,
         "pages": gb.pages or doc.get("total_pages") or doc.get("pages"),
-        "year": gb.year or doc.get("year") or doc.get("source_date") or doc.get("edition"),
+        "year": gb.year or gb.document_date or doc.get("year") or doc.get("source_date") or doc.get("edition"),
         "topics": [t for t in topics if t],
         "faq_count": len(gb.faq or []),
         "entries": len(guidebook_entries(gb)),
+        **{k: v for k, v in (("edition", gb.edition), ("document_type", gb.document_type),
+                             ("language", gb.language)) if v},
     }
 
 
@@ -279,7 +284,7 @@ def analyse(
         # The guidebook gap analysis feeds only the digital-gap section, which is disabled
         # (BO, 2026-10-14), so a run asks for it with gaps=False. The guidebook's FAQs still
         # join the catalogue in FAQ detection, and it is listed in the methodology's sources.
-        if result.frictions and gaps:
+        if result.frictions and gaps and guidebook_entries(guidebook):   # its text, not only its details
             if progress:
                 progress(0.6, "تحليل الفجوات مقابل دليل الخدمات", "Stage 3: Guidebook gap analysis")
             try:

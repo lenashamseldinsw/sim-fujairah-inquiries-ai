@@ -322,9 +322,11 @@ def _methodology(p: _Page) -> dict:
             gb["title"] if ar else (gb.get("title_en") or gb["title"]),
             ("دليل الخدمات المعتمد" + (f" — يغطي {topics}" if topics else "")) if ar
             else ("Approved service guidebook" + (f" — covering {topics}" if topics else "")),
-            (f"{fmt_int(gb['pages'])} صفحة · {fmt_int(gb['faq_count'])} سؤالاً شائعاً في الدليل" if ar
-             else f"{fmt_int(gb['pages'])} pages · {fmt_int(gb['faq_count'])} FAQs in the guidebook"),
-            str(gb.get("year") or "—"),
+            ((f"{fmt_int(gb['pages'])} صفحة · {fmt_int(gb['faq_count'])} سؤالاً شائعاً في الدليل" if ar
+              else f"{fmt_int(gb['pages'])} pages · {fmt_int(gb['faq_count'])} FAQs in the guidebook")
+             if gb.get("pages") is not None or gb.get("faq_count") else "—"),
+            " · ".join(x for x in (str(gb.get("year") or ""), (f"الإصدار {gb['edition']}" if ar else f"edition {gb['edition']}")
+                                   if gb.get("edition") else "") if x) or "—",
         ])
     if sources_meta.get("faq_catalogue"):
         source_rows.append([
@@ -788,7 +790,8 @@ def _digital_gaps(p: _Page) -> dict | None:
         subs.append(b.section(None, "", b.t("s5_roots"), content=s.gap_root_causes_narrative,
                               tables=[b.table(["root_cause_category", "cases"], [[CATEGORY.get(k, {}).get(lang, k), fmt_int(v)] for k, v in sorted(by_cat.items(), key=lambda x: -x[1])])]))
     return b.section("digital_gaps", "", p.title("digital_gaps"), content=s.digital_gaps_narrative,
-                     notes=[] if gaps else [_omitted(lang, "guidebook")], subsections=subs)
+                     notes=[] if gaps else [_omitted(lang, "guidebook_text" if (p.sources_meta.get("guidebook") or {}).get("entries") == 0 else "guidebook")],
+                     subsections=subs)
 
 
 def _digital_transformation(p: _Page) -> dict | None:
@@ -950,6 +953,8 @@ def _omitted(lang: str, what: str) -> str:
     texts = {
         "guidebook": ("لم يُدرج جدول الفجوات الرقمية لعدم تزويد دليل الخدمات المعتمد ضمن القوائم المرجعية.",
                       "The digital gap table is omitted because no approved service guidebook was provided."),
+        "guidebook_text": ("لم يُدرج جدول الفجوات الرقمية لأن دليل الخدمات زُوِّد ببياناته الوصفية دون نصه.",
+                           "The digital gap table is omitted because the service guide arrived without its text."),
         "sla_status": ("لم يُحتسب الالتزام بزمن الاستجابة لعدم تزويد حقل حالة مستوى الخدمة أو الطوابع الزمنية.",
                        "Response-time compliance is not computed: neither the SLA status nor timestamps were provided."),
     }

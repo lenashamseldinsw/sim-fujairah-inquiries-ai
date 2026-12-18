@@ -280,3 +280,21 @@ class TestValidation:
         with pytest.raises(MissingInputs) as exc:
             asyncio.run(generate_report(GenerateComplaintsReportRequest.model_validate(body)))
         assert "crm_service (U5" in str(exc.value)
+
+
+class TestGuidebookDocument:
+    """BO (2026-12-18): the guidebook is an uploaded document — type, edition, date, language."""
+
+    def test_its_details_are_listed_and_a_textless_one_omits_the_gap_table(self, reference_2025, gateway, tmp_path):
+        from .sample_lists import bo_sample
+
+        doc = bo_sample()["guidebook"]
+        request = _request(reference_2025, sections=["digital_gaps"],
+                           reference_lists={**fujairah_lists(), "guidebook": doc})
+        bundle, _ = _run(request, tmp_path)
+        omitted = [w for w in bundle.warnings if w.code == "section_omitted"]
+        assert omitted and "without its text" in omitted[0].message
+        method = json.dumps(bundle.report[Language.AR], ensure_ascii=False)
+        assert "الإصدار 14" in method and "2025-10" in method
+        gaps = _section(bundle, "digital_gaps")
+        assert "دون نصه" in gaps["notes"][0]

@@ -172,6 +172,11 @@ class Guidebook(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
+    file: str | None = Field(default=None, description="The uploaded document's file name.")
+    document_type: str | None = Field(default=None, description="The document type the platform filed it under.")
+    edition: str | None = None
+    document_date: str | None = Field(default=None, description="The edition's date, e.g. '2025-10'.")
+    language: str | None = Field(default=None, description="The document's language, e.g. 'ar'.")
     title: str | None = None
     pages: int | None = None
     year: str | None = None
