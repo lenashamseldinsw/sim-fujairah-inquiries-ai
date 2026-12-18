@@ -9,6 +9,8 @@ import pytest
 
 from noveintel_inquiries.analysis.prompts import analysis_system_prompt
 from noveintel_inquiries.models.narratives import InquiriesReportNarratives, SectionNarratives
+
+ReportModel = InquiriesReportNarratives
 from noveintel_inquiries.narratives import writer
 from noveintel_inquiries.narratives.prompts import narrative_system_prompt, translation_system_prompt
 from noveintel_inquiries.narratives.rules import HARD_RULES, STYLE_RULES
@@ -121,3 +123,61 @@ class TestRetry:
     def test_no_word_and_no_figure_means_no_retry(self):
         _, calls = self._rounds([{"a": "وشكّلت القنوات 5"}])
         assert calls == [None]
+
+
+class TestCombinedFigures:
+    """A sentence that adds figures into a sum the engine did not return is held."""
+
+    CONTEXT = {"KPI": {"total_cases": 10630, "digital_share_pct": 16.6, "period": "الربع الثاني 2026"},
+               "DAYS": {"labels": ["Tuesday", "Wednesday"], "pct": [20.1, 26.5, 46.6]}, "PEAK": [1120, 560]}
+
+    def _held(self, *texts):
+        allowed = writer._allowed_numbers(self.CONTEXT)
+        from noveintel_inquiries.narratives.grounding import combined_sentences
+
+        return combined_sentences(list(texts), self.CONTEXT, allowed)
+
+    @pytest.mark.parametrize("text", [
+        "Wednesday and Tuesday together accounted for 46.6%.",          # lands on a registered figure
+        "The two peak months together came to 1,120.",                    # the exemption trap
+        "Phone and chat combined reached 75%.",
+        "Phone, together with chat, carried 75% of contacts.",            # "together with" is combining
+        "وبلغت حصة اليومين معاً 46.6%.",
+        "وشكّلت القناتان مجتمعتين 75%.",
+        "In total 500 and 300 cases were analysed.",                       # totalling over two counts
+    ])
+    def test_held(self, text):
+        assert self._held(text) == [text]
+
+    @pytest.mark.parametrize("text", [
+        "Phone (60%) and chat (40%) together made up 100% of contacts.",  # parts written out, exact sum
+        "In total, 10,630 cases were analysed, 16.6% of them through digital channels.",
+        "The phone channel, combined with chat, carried most contacts.",  # joins clauses, no sum
+        "Taken together, the findings point to the procedures umbrella.",
+        "سجّلت الخدمة 1,120 معاملة في الربع الثاني 2026.",                 # no combining word
+        "تمت المعاملة معاً مع الجهة دون أرقام.",                              # combining word, no figure
+        "الحالات في الربع الثاني 2026 معاً.",                               # a year in a name is not a figure
+    ])
+    def test_passes(self, text):
+        assert self._held(text) == []
+
+    def test_the_held_sentence_goes_to_the_retry(self):
+        calls = []
+
+        def call(note):
+            calls.append(note)
+            return ({"a": "The two peak months together came to 1,120."} if len(calls) == 1
+                    else {"a": "The peak month recorded 1,120 cases."})
+
+        draft, offenders, _ = writer._rounds(call, lang="en", model=ReportModel, required=["a"], asked=["a"],
+                                             context=self.CONTEXT, label="t")
+        assert len(calls) == 2 and "two peak months together came to 1,120" in calls[1]
+        assert draft == {"a": "The peak month recorded 1,120 cases."}
+
+    def test_no_prompt_line_uses_a_combining_word(self):
+        from noveintel_inquiries.narratives.grounding import _JOIN, _MARKS, _NOT, _TOTAL
+
+        for prompt in _prompts():
+            for line in prompt.splitlines():
+                plain = _NOT.sub(" ", _MARKS.sub("", line))
+                assert not any(p.search(plain) for p in _JOIN + _TOTAL), line

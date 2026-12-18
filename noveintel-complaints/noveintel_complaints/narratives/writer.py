@@ -9,8 +9,9 @@ translation can start while the other part is still being written. Then
 the Full Report Prompt §6 checklist, applied rather than hoped for:
 
 * every number in the prose is checked against the context — a figure that is not
-  there is sent back once with the list of offenders; one that survives the retry is
-  reported as ``narrative_unverified_figures``;
+  there is sent back once with the list of offenders, and so is a sentence that adds
+  figures into a sum the context does not give (``narratives.grounding``); one that
+  survives the retry is reported as ``narrative_unverified_figures``;
 * a banned word (``narratives.terms``) is sent back in the same corrective retry, never
   replaced; one that survives is reported as ``narrative_banned_term``, which blocks
   publication; the platform's fixed terms apply; list items lose any
@@ -41,6 +42,7 @@ from ..core42.tokens import ScopedThreadPoolExecutor
 from ..engine.text import to_western_digits
 from ..engine.wording import clean_list_item, fixed_terms
 from .prompts import narrative_system_prompt, translation_system_prompt
+from .grounding import combined_sentences
 from .terms import APPROVED_REPLACEMENTS, banned_in, banned_words
 
 __all__ = [
@@ -67,6 +69,7 @@ class NarrativeOutcome(BaseModel):
     incomplete: list[str] = []
     banned_hits: list[str] = []
     banned: dict[str, list[str]] = {}   # field → banned words left after the retry, as written
+    combined: list[str] = []            # sentences still adding figures into an unreturned sum
     dropped_initiatives: int = 0
     error: str | None = None
 
@@ -227,6 +230,11 @@ def _texts(narr: dict) -> list[str]:
     return out
 
 
+def check_combined(narr: dict, context: dict) -> list[str]:
+    """Sentences that add figures into a sum the context does not give."""
+    return combined_sentences(_texts(narr), context, _allowed_numbers(context))
+
+
 def check_figures(narr: dict, context: dict) -> list[str]:
     """Numbers in the prose that do not occur anywhere in the context."""
     allowed = _allowed_numbers(context)
@@ -364,8 +372,9 @@ def _filled(data: dict) -> int:
     return sum(1 for v in data.values() if v not in ("", [], None))
 
 
-def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, list[str]] | None = None) -> str:
-    """An edit request: the previous draft, the figures and banned words to fix, everything else kept."""
+def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, list[str]] | None = None,
+                combined: list[str] | None = None) -> str:
+    """An edit request: the previous draft, the figures, sums and banned words to fix, everything else kept."""
     listed = ", ".join(offenders)
     previous = json.dumps(draft, ensure_ascii=False)
     words = sorted({w for found in (banned or {}).values() for w in found})
@@ -373,6 +382,9 @@ def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, 
         fix = []
         if offenders:
             fix.append(f"وردت في مسودتك السابقة أرقام غير موجودة في السياق: {listed}. ")
+        if combined:
+            fix.append("وجمعت هذه الجمل أرقاماً في مجموع لا يرد في السياق: " + " | ".join(f"«{c}»" for c in combined)
+                       + ". اكتب المجموع كما ورد في السياق، أو اذكر أجزاءه ومجموعها الدقيق، أو احذف الجمع. ")
         if words:
             fix.append("ووردت فيها كلمات ممنوعة: " + "، ".join(f"«{w}»" for w in words) + " (في الحقول "
                        + "، ".join(sorted(banned)) + "). أعد صياغة كل جملة تتضمن إحداها دون أي صيغة منها؛ "
@@ -386,6 +398,11 @@ def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, 
     fix = []
     if offenders:
         fix.append(f"Your previous draft contained figures not in the context: {listed}. ")
+    if combined:
+        fix.append("These sentences add figures into a sum the context does not give: "
+                   + " | ".join(f'"{c}"' for c in combined)
+                   + ". Write the total as the context gives it, or write out its parts and their exact sum, or "
+                   "drop the sum. ")
     if words:
         fix.append("It also used banned words: " + ", ".join(f'"{w}"' for w in words) + " (in "
                    + ", ".join(sorted(banned)) + "). Reword each sentence that carries one without any form of "
@@ -431,6 +448,7 @@ class PartOutcome(BaseModel):
     incomplete: list[str] = []
     banned_hits: list[str] = []
     banned: dict[str, list[str]] = {}
+    combined: list[str] = []
     dropped: int = 0
     error: str | None = None
 
@@ -477,14 +495,16 @@ def _rounds(call: Callable[[str | None], dict], *, lang: str, model: type[BaseMo
         return None, [], "empty narrative"
 
     offenders = check_figures(draft, context)
+    combined = check_combined(draft, context)
     banned = banned_in(draft)
-    if offenders or banned:
-        logger.info("Narrative %s: figures not in the context: %s; banned words: %s", label, offenders, banned)
-        answer = attempt(_retry_note(lang, offenders, draft, banned))
+    if offenders or combined or banned:
+        logger.info("Narrative %s: figures not in the context: %s; combined: %s; banned words: %s",
+                    label, offenders, combined, banned)
+        answer = attempt(_retry_note(lang, offenders, draft, banned, combined))
         if answer and quality(answer) >= quality(draft):
-            found, still = check_figures(answer, context), banned_in(answer)
-            # Figures first, then banned words; a tie keeps the first draft's figures.
-            if (len(found), _words(still)) <= (len(offenders), _words(banned)):
+            found, sums, still = check_figures(answer, context), check_combined(answer, context), banned_in(answer)
+            # Figures first (ungrounded and combined), then banned words; a tie keeps the retry.
+            if (len(found) + len(sums), _words(still)) <= (len(offenders) + len(combined), _words(banned)):
                 draft, offenders = answer, found
     return draft, offenders, None
 
@@ -581,7 +601,8 @@ def _finish(part: str, draft: dict, offenders: list[str], context: dict, lang: s
         data, hits, dropped = postprocess_part(part, draft, context, lang, sources, hidden)
         _EMPTY[part].model_validate(data)
         return PartOutcome(part=part, data=data, unverified=offenders, incomplete=incomplete,
-                           banned_hits=hits, banned=banned_in(data), dropped=dropped)
+                           banned_hits=hits, banned=banned_in(data), combined=check_combined(data, context),
+                           dropped=dropped)
     except (ValidationError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Narrative %s/%s unusable: %s", lang, part, exc)
         return PartOutcome(part=part, error=f"{type(exc).__name__}: {str(exc)[:300]}")
@@ -612,6 +633,7 @@ def combine(units: list[PartOutcome] | dict[str, PartOutcome]) -> NarrativeOutco
         incomplete=[f for u in units for f in u.incomplete],
         banned_hits=sorted({h for u in units for h in u.banned_hits}),
         banned={k: v for u in units for k, v in u.banned.items()},
+        combined=[c for u in units for c in u.combined],
         dropped_initiatives=sum(u.dropped for u in units),
     )
 

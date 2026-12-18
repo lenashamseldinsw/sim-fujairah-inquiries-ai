@@ -400,7 +400,7 @@ something that went wrong without costing the run.
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
 | `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
 | `umbrellas_pending_confirmation` | Umbrellas were proposed this run. Store the run's umbrella set and send it back as `reference_lists.umbrellas` next period; nothing needs an admin's entry (BO, 2026-12-18). The code keeps its name |
-| `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output. `detail.figures` lists them — check before publishing |
+| `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them |
 | `section_omitted` | An optional input was absent, so a section or table was left out with a data note |
@@ -418,7 +418,7 @@ built:
 | Gate | Warning | What the service did |
 |---|---|---|
 | Banned words (ruling of 24 Nov 2026) | `narrative_banned_term` — `detail: { language, fields: { field: [word as written] } }` | Every form of «هيمن», «طغى / طغيان», «استأثر / استئثار»; dominate, predominant, overwhelm, surge, skyrocket, plummet — matched by stem after folding, so «وتهيمن» and "surged" are caught and "surgery", «ضغط», «تأثير» are not. «سيطر», «سيطرة», «تفوّق» are allowed. A hit goes to the narrative's one corrective retry with its field and the approved replacements; nothing is replaced in code. A word that survives is reported as written |
-| Content integrity | `narrative_unverified_figures` — `detail: { language, figures }` | Every figure in the prose is checked against the engine output, with one corrective retry |
+| Content integrity | `narrative_unverified_figures` — `detail: { language, figures, combined }` | Every figure in the prose is checked against the engine output, and every sentence that adds figures into a sum the engine did not return is held (`combined`) — joining words (together, combined, «معاً», «مجتمعة») pass only when the total's parts are written out and sum to it exactly; totalling words (in total, altogether, «إجمالاً», «بمجموع») also pass on one registered count beside percentages; "combined with" and "taken together" are not read. One corrective retry for both. It does not catch misattribution or a wrong direction |
 
 The retry is per language: a fault in the English re-translates the English and keeps the
 Arabic. The prompts' word list is built from the same constants as the check

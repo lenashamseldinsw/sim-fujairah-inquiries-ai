@@ -988,12 +988,13 @@ def _faq_figures(faqs) -> dict[str, Any]:
 
 def _narrative_warnings(warnings: list[BundleWarning], lang: str, outcome) -> None:
     """What the narrative checks left standing, as caller-facing warnings."""
-    if outcome.unverified:
+    if outcome.unverified or outcome.combined:
         warnings.append(BundleWarning(
             code="narrative_unverified_figures",
             message=f"The {'Arabic' if lang == 'ar' else 'English'} narrative still carries figure(s) that are not in "
-                    "the engine output after a corrective retry. Check them before publishing.",
-            detail={"language": lang, "figures": outcome.unverified[:50]},
+                    "the engine output, or adds figures into a sum it does not give, after a corrective retry. "
+                    "Check them before publishing.",
+            detail={"language": lang, "figures": outcome.unverified[:50], "combined": outcome.combined[:20]},
         ))
     if outcome.incomplete:
         warnings.append(BundleWarning(
