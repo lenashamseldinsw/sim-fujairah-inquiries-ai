@@ -382,6 +382,13 @@ class TestEnglishByTranslation:
         assert g["آلي - موثوق"] == "Auto — keywords or duplicate" and g["ضمن المهلة"] == "Within deadline"
 
 
+def _only(*keys):
+    """``options.sections`` showing these sections and hiding every other."""
+    from noveintel_inquiries.models import ReportSection
+
+    return {s.value: {"show": s.value in keys} for s in ReportSection if s is not ReportSection.COVER}
+
+
 class TestSectionSelection:
     def _keys(self, bundle, lang=Language.AR):
         return [s["key"] for s in bundle.report[lang]["sections"]]
@@ -394,10 +401,14 @@ class TestSectionSelection:
     def test_sections_are_named_by_key_or_title_in_either_language(self):
         from noveintel_inquiries.models.requests import AnalysisOptions
 
-        options = AnalysisOptions(sections=["Executive summary", "الخلاصة والتوصيات", "root_causes",
-                                            "فرص المحتوى الرقمي الموجه", "Section 05" if False else "improvement roadmap"])
+        options = AnalysisOptions(sections={"Executive summary": {}, "الخلاصة والتوصيات": {"show": False},
+                                            "root_causes": {"show_chart": False}, "فرص المحتوى الرقمي الموجه": {},
+                                            "improvement roadmap": {"show_table": False}})
         assert [x.value for x in options.sections] == [
             "executive_summary", "conclusion", "root_causes", "digital_content_opportunities", "improvement_roadmap"]
+        assert options.section_display("conclusion").show is False
+        assert options.section_display("root_causes").show_chart is False
+        assert options.section_display("statistics").show is True   # left out: shown in full
 
     @pytest.mark.parametrize("name", ["S1", "S12", "customer_journey", "ai_use_cases", "digital_gaps"])
     def test_ids_and_retired_sections_are_refused(self, name):
@@ -405,25 +416,29 @@ class TestSectionSelection:
 
         from noveintel_inquiries.models.requests import AnalysisOptions
 
-        with pytest.raises(ValidationError, match="Unknown report section"):
-            AnalysisOptions(sections=[name])
+        with pytest.raises(ValidationError, match="names a section this service does not produce") as caught:
+            AnalysisOptions(sections={name: {"show": False}})
+        assert name not in str(caught.value).split("Known sections:")[0]
 
-    def test_hidden_sections_are_left_out_and_renumbered_in_both_languages(self, adpf_labelled, gateway, tmp_path):
-        request = _request(adpf_labelled, options={"include_english": True,
-                                                   "sections": ["executive_summary", "statistics", "root_causes",
-                                                                "improvement_roadmap", "conclusion"]})
+    def test_hidden_sections_keep_the_numbers_of_the_full_report_in_both_languages(self, adpf_labelled, gateway, tmp_path):
+        request = _request(adpf_labelled, options={"include_english": True, "sections": {
+            "service_focus": {"show": False}, "digital_content_opportunities": {"show": False}, "appendices": {"show": False}}})
         bundle, _ = _run(request, tmp_path)
-        expected = ["executive_summary", "statistics", "root_causes", "improvement_roadmap", "conclusion"]
+        expected = ["executive_summary", "statistics", "root_causes", "improvement_roadmap", "conclusion", "methodology"]
         assert self._keys(bundle) == expected and self._keys(bundle, Language.EN) == expected
         ids = [s["id"] for s in bundle.report[Language.AR]["sections"]]
-        assert ids == ["executive_summary", "01", "02", "03", "conclusion"]
+        assert ids == ["executive_summary", "01", "03", "05", "conclusion", "methodology"]
+        titles = [s["title"] for s in bundle.report[Language.EN]["sections"]]
+        assert titles[1:4] == ["Section 01 — General statistics and indicator dashboard",
+                               "Section 03 — Root causes and their link to services", "Section 05 — Proposed improvement roadmap"]
         report = bundle.narratives[Language.AR].report
         assert report.friction_points == [] and report.service_focus_narratives == [] and report.priority_faqs == []
+        assert report.event_narratives == [] and report.methodology_note   # the methodology always prints
         # The roadmap draws on the journey and the FAQs, so they ran.
         assert bundle.metrics["JOURNEY_MAP"] and {"map_journey", "judge_faq_groups"} <= set(gateway.calls)
 
     def test_sections_without_analysis_make_no_analysis_call(self, adpf_labelled, gateway, tmp_path):
-        request = _request(adpf_labelled, options={"sections": ["executive_summary", "statistics", "conclusion"]})
+        request = _request(adpf_labelled, options={"sections": _only("executive_summary", "statistics", "conclusion")})
         bundle, _ = _run(request, tmp_path)
         assert not {"map_journey", "judge_faq_groups", "assess_guidebook"} & set(gateway.calls)
         assert bundle.metrics["JOURNEY_MAP"] == [] and bundle.metrics["VALIDATED_FAQS"] == []
@@ -433,17 +448,25 @@ class TestSectionSelection:
         ("digital_content_opportunities", {"judge_faq_groups"}),
     ])
     def test_each_dependency_runs_only_its_own_analysis(self, adpf_labelled, gateway, tmp_path, section, calls):
-        request = _request(adpf_labelled, options={"sections": ["statistics", section]})
+        request = _request(adpf_labelled, options={"sections": _only("statistics", section)})
         _run(request, tmp_path)
         assert {"map_journey", "judge_faq_groups", "assess_guidebook"} & set(gateway.calls) == calls
 
     def test_root_cause_sections_without_x8_are_omitted_with_a_warning(self, adpf_labelled, gateway, tmp_path):
-        request = _request(adpf_labelled, options={"sections": ["executive_summary", "root_causes", "service_focus"]})
+        request = _request(adpf_labelled, options={"sections": _only("executive_summary", "root_causes", "service_focus")})
         request.settings.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
-        assert self._keys(bundle) == ["executive_summary"]
+        assert self._keys(bundle) == ["executive_summary", "methodology"]
         warning = next(w for w in bundle.warnings if w.code == "section_omitted" and "sections" in (w.detail or {}))
         assert warning.detail["sections"] == ["service_focus", "root_causes"]
+        assert bundle.sections["root_causes"].absence_reason == "root_cause_extraction_off"
+
+    def test_without_x8_the_numbers_close_up(self, adpf_labelled, gateway, tmp_path):
+        """X8 off is the report's configuration, not a hidden section: no gap for 02–03."""
+        request = _request(adpf_labelled, options={"include_english": False})
+        request.settings.root_cause_extraction = False
+        bundle, _ = _run(request, tmp_path)
+        assert [s["id"] for s in bundle.report[Language.AR]["sections"] if s["id"].isdigit()] == ["01", "02", "03"]
 
     def test_hidden_root_cause_sections_cost_no_root_cause_tokens(self, adpf_labelled, monkeypatch, tmp_path):
         from .fakes import FakeGateway, install
@@ -456,8 +479,8 @@ class TestSectionSelection:
                 return super().create(**kwargs)
 
         install(monkeypatch, Watch())
-        request = _request(adpf_labelled, options={"include_english": True,
-                                                   "sections": ["executive_summary", "statistics", "improvement_roadmap", "conclusion"]})
+        request = _request(adpf_labelled, options={"include_english": True, "sections": _only(
+            "executive_summary", "statistics", "improvement_roadmap", "conclusion")})
         bundle, _ = _run(request, tmp_path)
         writes = [x for x in sent if x[0] == "write_report_narratives" and '"arabic"' not in x[2]]
         assert writes and all("ROOT_CAUSE_TOP" not in content and "SERVICE_FOCUS" not in content for _, _, content in writes)
@@ -468,7 +491,7 @@ class TestSectionSelection:
         assert bundle.metrics["JOURNEY_MAP"] and "map_journey" in {x[0] for x in sent}
 
     def test_statistics_only_makes_one_writing_call(self, adpf_labelled, gateway, tmp_path):
-        request = _request(adpf_labelled, options={"include_english": False, "sections": ["statistics"]})
+        request = _request(adpf_labelled, options={"include_english": False, "sections": _only("statistics")})
         _run(request, tmp_path)
         assert not {"map_journey", "judge_faq_groups", "assess_guidebook", "translate_labels"} & set(gateway.calls)
         assert gateway.calls.count("write_report_narratives") == 1

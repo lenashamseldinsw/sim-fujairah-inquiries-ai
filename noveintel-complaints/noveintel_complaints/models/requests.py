@@ -22,12 +22,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from .charts import ChartKey, ChartKind
 from .columns import REQUIRED_COLUMNS
 from .entity import EntityInfo
-from .enums import OPTIONAL_SECTIONS, SECTION_TITLES, Language, PeriodGranularity, ReportSection
+from .display import DISPLAY_FLAGS, SectionDisplay
+from .enums import METHODOLOGY, METHODOLOGY_TITLES, OPTIONAL_SECTIONS, SECTION_TITLES, Language, PeriodGranularity, ReportSection
 from .records import ComplaintRecord
 from .reference import History, ReferenceLists
 from .settings import REQUIRED_SETTINGS, TenantSettings
@@ -60,16 +61,23 @@ class AnalysisOptions(BaseModel):
         "the taxonomy — without them the English export is unavailable and a warning "
         "says so (Domain 01 ruling).",
     )
-    sections: list[ReportSection] | None = Field(
-        default=None,
-        description="The optional sections the tenant switches on (Module 06), by name, in "
-        "any order — the report keeps its own order: ``customer_journey``, "
-        "``digital_gaps``, ``ai_use_cases``, or their printed titles in Arabic or English "
-        "(«التحديات في رحلة المتعامل», \"AI-powered use cases\"). The core — cover, "
-        "executive summary, Sections 01–05, conclusion, appendices — is always produced "
-        "(BO ruling C-12); naming a core section is accepted and changes nothing. "
-        "``category_focus`` and ``root_causes`` are core but need root-cause extraction "
-        "(X8). Omit for the core alone. An unknown name is refused.",
+    sections: dict[ReportSection, SectionDisplay] = Field(
+        default_factory=dict,
+        description="What each report section shows, keyed by section — the key "
+        "(``executive_summary``, ``statistics``, ``category_focus``, ``root_causes``, "
+        "``customer_journey``, ``digital_gaps``, ``digital_transformation``, "
+        "``ai_use_cases``, ``improvement_roadmap``, ``conclusion``, ``appendices``) or its "
+        "printed title in Arabic or English («التحديات في رحلة المتعامل», \"AI-powered use "
+        "cases\"). Each entry is ``{show, show_table, show_chart}``, every flag true by "
+        "default. A core section omitted is shown in full; the optional sections "
+        "(``customer_journey``, ``digital_gaps``, ``ai_use_cases``) are off unless an entry "
+        "shows them (``{\"customer_journey\": {\"show\": true}}``). Any section may be hidden "
+        "but the cover and the methodology, which always print in full (asking otherwise is "
+        "refused), and at least one other section must stay shown. With the appendices "
+        "hidden the methodology prints alone. Numbered sections keep their numbers when one "
+        "is hidden or has no data, so the gap shows. ``category_focus`` and ``root_causes`` "
+        "also need root-cause extraction (X8); shown without it they are left out with a "
+        "``section_omitted`` warning. An unknown section or flag is refused.",
     )
 
     granularity: PeriodGranularity | None = Field(
@@ -106,24 +114,75 @@ class AnalysisOptions(BaseModel):
 
     @field_validator("sections", mode="before")
     @classmethod
-    def _section_names(cls, value):
-        if value is None:
-            return None
-        if isinstance(value, str):
-            value = [value]
-        by_name: dict[str, str] = {}
-        for section in ReportSection:
-            by_name[_fold(section.value)] = section.value
-            for title in SECTION_TITLES[section].values():
-                by_name[_fold(title)] = section.value
-        out = []
-        for item in value:
-            key = _fold(str(getattr(item, "value", item)))
-            if key not in by_name:
-                known = ", ".join(s.value for s in ReportSection if s in OPTIONAL_SECTIONS)
-                raise ValueError(f"Unknown report section {item!r}. Known sections: {known}.")
-            out.append(by_name[key])
-        return out
+    def _section_display(cls, value):
+        return _display_entries(value)
+
+    @model_validator(mode="after")
+    def _one_section_is_shown(self) -> "AnalysisOptions":
+        """Any section may be hidden, but a report of the cover and the methodology alone is none."""
+        if not any(self.section_display(s).show for s in ReportSection if s is not ReportSection.COVER):
+            raise ValueError("At least one report section besides the cover and the methodology must be shown.")
+        return self
+
+    def section_display(self, section: ReportSection | str) -> SectionDisplay:
+        """What a section shows — its entry in ``sections``; else everything for a core
+        section, and nothing for an optional one (off unless switched on)."""
+        key = ReportSection(str(getattr(section, "value", section)))
+        return self.sections.get(key) or SectionDisplay(show=key not in OPTIONAL_SECTIONS)
+
+
+# Refused before pydantic reads the map, with fixed messages: pydantic would put an
+# unknown section or flag in the error's location, and the 422 never echoes what was sent.
+_UNKNOWN_SECTION = "options.sections names a section this service does not produce. Known sections: {known}."
+_ALWAYS_PRINTED = {ReportSection.COVER.value, METHODOLOGY}
+
+
+def _display_entries(value):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("options.sections is an object keyed by section, each entry "
+                         "{show, show_table, show_chart}.")
+    by_name: dict[str, str] = {_fold(METHODOLOGY): METHODOLOGY}
+    by_name.update({_fold(t): METHODOLOGY for t in METHODOLOGY_TITLES.values()})
+    for section in ReportSection:
+        by_name[_fold(section.value)] = section.value
+        for title in SECTION_TITLES[section].values():
+            by_name[_fold(title)] = section.value
+    out: dict[str, dict[str, bool]] = {}
+    for name, entry in value.items():
+        key = by_name.get(_fold(str(getattr(name, "value", name))))
+        if key is None:
+            known = ", ".join([s.value for s in ReportSection] + [METHODOLOGY])
+            raise ValueError(_UNKNOWN_SECTION.format(known=known))
+        if key in out:
+            raise ValueError("options.sections names one section twice, by its key and a title or by both titles.")
+        flags = _flags(entry)
+        if key in _ALWAYS_PRINTED and not all(flags.values()):
+            raise ValueError("The cover and the methodology always print in full: they cannot be hidden, "
+                             "and their tables and charts cannot be turned off.")
+        out[key] = flags
+    out.pop(METHODOLOGY, None)
+    return out
+
+
+def _flags(entry) -> dict[str, bool]:
+    if isinstance(entry, SectionDisplay):
+        return entry.model_dump()
+    if entry is None:
+        entry = {}
+    if not isinstance(entry, dict):
+        raise ValueError("Each options.sections entry is an object of display flags: "
+                         f"{', '.join(DISPLAY_FLAGS)}.")
+    if any(str(flag) not in DISPLAY_FLAGS for flag in entry):
+        raise ValueError(f"options.sections has an unknown display flag. Known flags: {', '.join(DISPLAY_FLAGS)}.")
+    try:
+        return {flag: _BOOL.validate_python(entry.get(flag, True)) for flag in DISPLAY_FLAGS}
+    except ValidationError:
+        raise ValueError("options.sections display flags are true or false.") from None
+
+
+_BOOL = TypeAdapter(bool)
 
 
 def _fold(text: str) -> str:

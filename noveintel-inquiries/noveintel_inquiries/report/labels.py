@@ -7,7 +7,7 @@ reports cannot drift, and so a wording ruling is a one-line change.
 """
 from __future__ import annotations
 
-from ..models.enums import SECTION_TITLES as _SECTION_TITLES
+from ..models.enums import METHODOLOGY_TITLES, SECTION_TITLES as _SECTION_TITLES
 
 __all__ = ["SECTION_TITLES", "SECTION_NUMBER", "T", "CATEGORY", "GAP_TYPE", "GUIDEBOOK_STATUS", "PRIORITY",
            "HORIZON", "EFFORT", "FAQ_STATUS", "t"]
@@ -132,7 +132,7 @@ T: dict[str, dict[str, str]] = {
     "rm_medium": {"ar": "الأفق المتوسط — من ثلاثة إلى ستة أشهر", "en": "Medium horizon — three to six months"},
     "cn_findings": {"ar": "أبرز النتائج", "en": "Key findings"},
     "cn_recommendations": {"ar": "التوصيات", "en": "Recommendations"},
-    "ap_methodology": {"ar": "منهجية التحليل", "en": "Analysis methodology"},
+    "ap_methodology": METHODOLOGY_TITLES,
     "ap_events": {"ar": "رصد نوعي", "en": "Qualitative observations"},
     "ap_frictions": {"ar": "نقاط الاحتكاك في رحلة المتعامل", "en": "Friction points in the customer journey"},
     "ap_sources": {"ar": "المصادر المُحلَّلة", "en": "Sources analysed"},

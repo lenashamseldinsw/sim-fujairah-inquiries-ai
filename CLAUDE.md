@@ -125,7 +125,17 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   journey, guidebook gaps, digital transformation, AI use cases) are entries with
   `enabled=False`: real code, never shown and not exercised by any test. Bringing one
   back is `enabled=True` plus its key in `ReportSection` — and a test for it first.
-- **Tenants choose sections by name** (`options.sections`). Sections do not depend on
+- **Tenants say what each section shows** (`options.sections`: CDA's `SectionDisplay`
+  — `show`, `show_table`, `show_chart` — per section, keyed by key or printed title,
+  refused with a fixed 422 that never echoes the value). Any section may be hidden but
+  the cover and the methodology (`Section.always`: `methodology_note` is written and the
+  methodology prints alone when the appendices are hidden). Numbered sections keep
+  their number in the full report (`sections.numbers`), so a hidden one leaves a gap;
+  `show_table`/`show_chart` off drop tables or charts (and `charts` entries) in
+  `assemble._apply_display`, and a sub-heading they empty; a field tied to a chart
+  (`Section.chart_text`, empty today) goes with it. The bundle's `sections`
+  (`ReportSectionItems`, `sections.items`) lists every section with its status, absence
+  reason, table ids, chart keys and notes. Sections do not depend on
   each other: a section's `analysis` lists what it needs from the qualitative analysis
   (Section 04 → FAQs, Section 05 → journey + FAQs, appendices → journey), and only
   those items run. The narrative tools carry only the fields asked for (shown section,
@@ -247,8 +257,11 @@ on the open points are in the code where they apply.
   01 is the delivered §3 (categories, channels, handling + SLA by class, departments,
   mis-routed), Section 04 the transformation plan (six FAQs + the notification pathway
   titled by O31); `customer_journey`, `digital_gaps`, `ai_use_cases` are `optional=True`
-  and `options.sections` switches them on. The journey analysis always runs: the plan,
-  roadmap and conclusion need it.
+  and off unless an `options.sections` entry shows them. Lena's ruling of 2026-12-18
+  supersedes C-12's mandatory core: any core section may be hidden, as in inquiries,
+  but the cover and the methodology. Numbers are fixed by the full report — the core
+  and the optional sections switched on. The journey analysis runs whenever the plan,
+  the roadmap, the conclusion or the appendices is shown — by default always.
 - **Analysis.** Topic groups (`analysis/groups.py`): subjects embedded and leader-grouped
   inside each category at `topic_similarity` (0.70, measured); only recurring groups (≥ 2)
   are sent, at most 60 — pooling the leftovers made one friction swallow two thirds of

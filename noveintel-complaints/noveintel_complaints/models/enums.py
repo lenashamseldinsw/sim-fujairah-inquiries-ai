@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-__all__ = ["JobStatus", "Language", "OPTIONAL_SECTIONS", "PeriodGranularity", "ReportSection", "SECTION_TITLES"]
+__all__ = ["JobStatus", "Language", "METHODOLOGY", "METHODOLOGY_TITLES", "OPTIONAL_SECTIONS", "PeriodGranularity", "ReportSection", "SECTION_TITLES"]
 
 
 class Language(StrEnum):
@@ -40,17 +40,20 @@ class PeriodGranularity(StrEnum):
 class ReportSection(StrEnum):
     """A section of the generated report, in report order.
 
-    The five-section core is the Inquiries core, mandatory for every tenant (BO ruling
-    C-12): Section 01 general statistics — which carries the delivered report's §3, the
-    complaint classification map with its handling and department subsections — 02 and
-    03 (root causes, with X8 only), 04 the digital-transformation plan (the priority
-    FAQs and the proactive-notification opportunities) and 05 the roadmap, with the
-    executive summary, the conclusion and the appendices. The customer journey, the
-    guidebook digital gaps and the AI use cases are optional sections a tenant switches
-    on; the reference tenant has them on.
+    The five-section core is the Inquiries core (BO ruling C-12): Section 01 general
+    statistics — which carries the delivered report's §3, the complaint classification
+    map with its handling and department subsections — 02 and 03 (root causes, with X8
+    only), 04 the digital-transformation plan (the priority FAQs and the
+    proactive-notification opportunities) and 05 the roadmap, with the executive
+    summary, the conclusion and the appendices. Since Lena's ruling of 2026-12-18 any of
+    it may be hidden but the cover. The customer journey, the guidebook digital gaps and
+    the AI use cases are optional sections a tenant switches on; the reference tenant
+    has them on.
 
-    Numbered sections are numbered at render time among those shown, so an optional
-    section that is off leaves no gap. Match on these values, never on position.
+    Numbered sections are numbered by their place in the full report — the core and the
+    optional sections switched on, less 02–03 when X8 is off — so a section hidden or
+    without data leaves a gap and an optional one that is off leaves none. Match on
+    these values, never on position.
     ``sections.SECTIONS`` says everything else about each one.
     """
 
@@ -91,6 +94,13 @@ SECTION_TITLES: dict[ReportSection, dict[str, str]] = {
 OPTIONAL_SECTIONS: frozenset[ReportSection] = frozenset({
     ReportSection.CUSTOMER_JOURNEY, ReportSection.DIGITAL_GAPS, ReportSection.AI_USE_CASES,
 })
+
+#: The methodology (R1) is the appendices' first part, not a section of its own, and it
+#: always prints: with the appendices hidden it prints alone, after the last section. A
+#: request may name it, by this key or its printed title, only to leave it shown.
+METHODOLOGY = "methodology"
+METHODOLOGY_TITLES: dict[str, str] = {"ar": "منهجية التحليل وطبيعة المصادر", "en": "Methodology and nature of sources"}
+
 
 class JobStatus(StrEnum):
     """Where an analysis job has got to.

@@ -18,8 +18,16 @@ Implementation* v1.1.
 | `settings` | `TenantSettings` | no | X1–X16, each with its default. |
 | `reference_lists` | `ReferenceLists` | no | Without categories the run uses the platform's neutral set. |
 | `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
-| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (the optional sections to switch on), `chart_kinds` (the kind per chart key). |
+| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (`SectionDisplay` per section — below), `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
+
+#### `SectionDisplay` — one entry of `options.sections`
+
+CDA's model, `extra` forbidden: `show`, `show_table`, `show_chart`, each a boolean,
+default `true`. The map is keyed by `ReportSection` (or a section's printed title, read
+as its key). A core section left out shows in full; an optional one left out is off.
+`cover` and `methodology` may be named only with every flag `true` — they always print
+in full. [`api.md`](api.md) has the rules and refusals.
 
 A request missing a required column is refused with `422 missing_required_columns`
 and the message *"The following input field(s) were missing or unmapped: …"*, naming
@@ -216,6 +224,7 @@ platform-locked.
 | `classification` | `ClassificationSummary` — below. |
 | `charts` | `ChartSpec[]` — select by `key`. |
 | `report` | `{ ar, en? }` — the report's sections as data. |
+| `sections` | `{ ReportSection: ReportSectionItems }` — every section, printed or not — below. |
 | `documents` | `RunDocuments`. |
 | `snapshot` | `PeriodSnapshot` — store it; send it back as `history`. |
 | `usage` | `RunUsage`. |
@@ -316,7 +325,44 @@ Each section has `id`, `key` (`ReportSection`), `title`, and any of `content`, `
 | `conclusion` | الخلاصة — من البيانات إلى القرار · Conclusion — from data to decision | always — findings, recommendations, the three axes, the KPI summary |
 | `appendices` | الملاحق · Appendices | always — methodology (sources, parse log, method, the SLA registry used, fields with the duplicate-indicator line, quality — R1), qualitative observations, friction points |
 
-Numbered sections are numbered among those shown («القسم 01 — …», "Section 01 — …").
+A section hidden in `options.sections` (or optional and not switched on) is not in
+`sections[]`; with `appendices` hidden, the methodology is its own last entry (`id` and
+`key` `methodology`, its title «منهجية التحليل وطبيعة المصادر» · "Methodology and nature
+of sources"). Numbered sections keep the number they have in the full report — the core
+and the optional sections switched on, less 02–03 without X8 («القسم 01 — …»,
+"Section 01 — …") — so a section hidden or without data leaves a gap. Subsection ids
+follow their section and are renumbered when one is dropped.
+
+### `sections` — `ReportSectionItems` per section
+
+Always every `ReportSection` key (the cover included), whatever the run printed — CDA's
+fields, plus the titles:
+
+| Field | Notes |
+|---|---|
+| `section` | The key. |
+| `title_ar`, `title_en` | The printed title, without its number. |
+| `status` | `available` (printed) or `absent`. |
+| `absence_reason` | `null` when available; else `hidden` (`options.sections` hid it, or an optional section was not switched on), `root_cause_extraction_off` (`category_focus`, `root_causes` with X8 off) or `no_data` (the run had nothing for it, e.g. no bundles). |
+| `narrative_fields` | The `narratives.*.report` / `.sections` fields it prints, in order — empty in `narratives` when hidden. The appendices list `methodology_note`, which is written even when they are hidden. |
+| `outputs` | Always `[]` — this module has no outputs layer. |
+| `tables` | The table ids it printed, in order (below). `[]` when absent or `show_table` is off. |
+| `charts` | The `ChartKey`s it drew, in order — each in `charts`. `[]` when absent or `show_chart` is off. |
+| `display` | The `SectionDisplay` the request gave it, or the default (`show` false for an optional section left out). |
+| `data_notes` | `{ ar, en? }` — the data notes it printed, in order: under a table, a subsection or the section. |
+
+With `appendices` hidden, what the methodology printed alone is listed on `appendices`
+(absent, `hidden`).
+
+Table ids: `cover_indicators` (cover); `comparison` (executive summary); `monthly`,
+`categories`, `channels`, `outcomes`, `handling_indicators`, `rejection_reasons`,
+`sla_by_class`, `sla_summary`, `severity`, `departments`, `owners`, `contact_types`,
+`misrouted_cases` (01); `focus_{1–5}_facts` (02); `bundles`, `bundle_by_category`,
+`bundle_{n}_root_causes`, `top_root_causes`, `late_by_bundle` (03); `friction_points`
+(customer journey, appendices); `digital_gaps`, `gap_root_causes`; `faqs`,
+`notifications` (digital transformation); `ai_use_cases`, `period_comparison`;
+`roadmap`; `transformation_axes`, `kpi_summary` (conclusion); `sources`, `parse_log`,
+`sla_registry`, `fields`, `classification_quality` (appendices).
 
 ### `charts` — `ChartSpec[]`
 

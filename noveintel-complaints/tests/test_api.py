@@ -384,3 +384,34 @@ class TestPackageBoundaries:
             "assert m.EntityInfo(name_ar='a', name_en='b')"
         )
         assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def _hide_all():
+    from noveintel_complaints.models import ReportSection
+
+    return {s.value: {"show": False} for s in ReportSection if s is not ReportSection.COVER}
+
+
+class TestSectionDisplay:
+    """``options.sections`` is refused with a fixed message: pydantic would put an unknown
+    section or flag in the error's location, and the error must not echo it."""
+
+    @pytest.mark.parametrize("sections,secret", [
+        ({"section_xq7_secret": {"show": True}}, "section_xq7_secret"),
+        ({"statistics": {"flag_xq7_secret": True}}, "flag_xq7_secret"),
+        ({"statistics": {"show": "value_xq7_secret"}}, "value_xq7_secret"),
+        ({"statistics": "entry_xq7_secret"}, "entry_xq7_secret"),
+    ])
+    def test_an_unknown_section_or_flag_is_422_without_the_value(self, client, request_body, sections, secret):
+        request_body["options"] = {**request_body.get("options", {}), "sections": sections}
+        response = client.post("/v1/complaints", json=request_body)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "invalid_request"
+        assert secret not in response.text and "sections" in response.text
+        assert client.runner.submitted == []
+
+    @pytest.mark.parametrize("sections", [{"cover": {"show": False}}, {"methodology": {"show": False}}, _hide_all()])
+    def test_hiding_the_cover_the_methodology_or_everything_is_422(self, client, request_body, sections):
+        request_body["options"] = {**request_body.get("options", {}), "sections": sections}
+        response = client.post("/v1/complaints", json=request_body)
+        assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_request"

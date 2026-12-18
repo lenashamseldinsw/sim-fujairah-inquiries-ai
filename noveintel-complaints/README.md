@@ -51,7 +51,8 @@ Self-contained: nothing here imports from the Inquiries service or the ingestion
 - **The conclusion** gains the three transformation axes and a KPI summary.
 - **Optional sections** (C-12): the customer journey, the guidebook digital gaps and the
   AI use cases — the reference tenant has them on. Sections 02–03 need X8, off by
-  default for complaints (C-8).
+  default for complaints (C-8). Since Lena's ruling of 2026-12-18 any core section may
+  be hidden too, but the cover and the methodology.
 - **No client is named** in a prompt, a label, a template or the code (BO v1.1 §0): the
   reference tenant's values are defaults and fixtures only.
 
@@ -98,7 +99,9 @@ uv run pytest                                                # 414 tests, no net
                        "rejection_keywords": { "مكرر": "duplicate" }, "guidebook": { "…": "…" } },
   "history":   { "previous_period": { "label_ar": "عام 2024", "total_cases": 230, "on_time_pct": 88.1 } },
   "entity":    { "name_ar": "…", "name_en": "…" },
-  "options":   { "include_english": true, "sections": ["customer_journey", "digital_gaps", "ai_use_cases"] }
+  "options":   { "include_english": true,
+                 "sections": { "customer_journey": { "show": true }, "digital_gaps": { "show": true },
+                               "ai_use_cases": { "show": true } } }
 }
 ```
 
@@ -115,7 +118,9 @@ uv run pytest                                                # 414 tests, no net
   and the formal rejection rate.
 - **`history`** — the stored snapshot of an earlier run, for the comparison (R9).
 - **`entity`** — identity and branding.
-- **`options.sections`** — the optional sections to switch on; the core is always shown.
+- **`options.sections`** — what each section shows: `show`, `show_table`, `show_chart`
+  per section, by key or title. An optional section is off unless an entry shows it; a
+  core section is shown unless hidden; the cover and the methodology always print.
 
 **Required inputs** are the columns U1 `case_id`, U2 `description`, U3 `resolution_text`,
 U5 `crm_service` and U9 `opened_datetime` (BO v1.1 §3). A request missing one is refused
@@ -135,7 +140,8 @@ lists every column, setting, reference list, engine key and bundle field.
 | `metrics` | The engine output: `KPI`, `MONTHLY`, `CATEGORY`, `ACTUAL_TYPE`, `MISROUTED`, `SERVICE`, `CHANNEL`, `SEVERITY`, `CLOSED`, `OUTCOME`, `REJECTION`, `REJECTION_REASONS`, `DUPLICATES`, `TIMELINESS`, `SLA_BY_CLASS`, `SLA_BANDS`, `ACKNOWLEDGEMENT`, `SATISFACTION`, `DEPARTMENT`, `SLA_REGISTRY`, `CLASSIFICATION_QUALITY`, `EVENTS`, `COMPARISON`; the analysis: `JOURNEY_MAP`, `NOTIFICATION_OPPORTUNITIES`, `PREVENTABLE`, `VALIDATED_FAQS`, `GAP_TABLE`; with X8 `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_CATEGORY`, `CATEGORY_FOCUS`, `LATE_BY_BUNDLE`; `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` |
 | `narratives` | Per language: `ComplaintsReportNarratives` (the core) and `SectionNarratives` (the optional sections) |
 | `classification` | Categories used, thresholds, provenance split, mean confidence, `deep_review`, the umbrellas |
-| `report` | The report's sections as data, per language — what the Word documents are drawn from |
+| `report` | The report's sections as data, per language — what the Word documents are drawn from; without the sections, tables or charts `options.sections` turned off |
+| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields, the tables, charts and data notes it printed, and its `options.sections` entry |
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with stable keys; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
@@ -148,8 +154,9 @@ digital gaps · **04** the digital-transformation plan · the optional AI use ca
 the improvement roadmap (horizon · recommendation · source · cases · impact · effort) ·
 the conclusion (findings, recommendations, the three axes, the KPI summary) · the
 appendices (the methodology generated from run data with the SLA registry used — R1 —
-qualitative observations, the friction points). Numbered sections are numbered among
-those shown.
+qualitative observations, the friction points). A numbered section keeps the number it
+has in the full report — the core and the optional sections switched on — so a hidden
+one leaves a gap.
 
 The companion workbook keeps the layout the client accepted (C-9): a summary, every
 case, one sheet per category, then the mis-routed contacts, the unclassified and the

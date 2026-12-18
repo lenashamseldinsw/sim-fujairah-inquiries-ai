@@ -11,8 +11,9 @@ creates numbers, the narrative writer creates neither.
 ``metrics`` is the engine output — every Data Mapping key, with the complaints outputs O1–O33 — and is the ground
 truth the prose is checked against. ``narratives`` is the prose, per language.
 ``report`` is both languages of the assembled report the Word documents were drawn
-from. ``documents`` carries references, not content: artefacts go to storage and a
-storage failure is a warning, never a lost run.
+from, and ``sections`` what each section printed. ``documents`` carries references,
+not content: artefacts go to storage and a storage failure is a warning, never a lost
+run.
 """
 from __future__ import annotations
 
@@ -21,8 +22,9 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .charts import ChartSpec
+from .display import ReportSectionItems
 from .documents import DocumentRef
-from .enums import Language
+from .enums import Language, ReportSection
 from .narratives import ReportNarratives
 from .period import Period
 from .reference import PeriodSnapshot
@@ -168,6 +170,14 @@ class ComplaintsBundle(BaseModel):
     classification: ClassificationSummary
     charts: list[ChartSpec] = Field(default_factory=list)
     report: dict[Language, dict[str, Any]] = Field(default_factory=dict)
+    sections: dict[ReportSection, ReportSectionItems] = Field(
+        default_factory=dict,
+        description="Every report section, keyed by section — always all of them: whether "
+        "this run printed it and, when not, why ('hidden', 'root_cause_extraction_off', "
+        "'no_data'); the narrative fields it prints; the tables, charts and data notes it "
+        "printed; and the ``options.sections`` entry it was printed with (for an optional "
+        "section not switched on, ``show`` false).",
+    )
     documents: RunDocuments = Field(default_factory=RunDocuments)
     snapshot: PeriodSnapshot = Field(
         description="This run's comparable figures. Store it and send it back as "

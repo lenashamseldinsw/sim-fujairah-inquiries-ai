@@ -16,6 +16,7 @@ from .columns import (
     ColumnSpec,
     resolve_header,
 )
+from .display import AbsenceReason, ReportSectionItems, SectionDisplay, SectionStatus
 from .documents import (
     DOCX_CONTENT_TYPE,
     JSON_CONTENT_TYPE,
@@ -30,7 +31,7 @@ from .entity import (
     BrandColors,
     EntityInfo,
 )
-from .enums import OPTIONAL_SECTIONS, SECTION_TITLES, JobStatus, Language, PeriodGranularity, ReportSection
+from .enums import METHODOLOGY, METHODOLOGY_TITLES, OPTIONAL_SECTIONS, SECTION_TITLES, JobStatus, Language, PeriodGranularity, ReportSection
 from .jobs import JobAccepted, JobError, JobState
 from .narratives import (
     AiUseCase,
@@ -94,6 +95,8 @@ __all__ = [
     "JSON_CONTENT_TYPE",
     "LABEL_COLUMNS",
     "LARGE_RUN_RECORDS",
+    "METHODOLOGY",
+    "METHODOLOGY_TITLES",
     "NOVEAI_MAGENTA",
     "NOVEAI_NAVY",
     "OPTIONAL_SECTIONS",
@@ -103,6 +106,7 @@ __all__ = [
     "STATUS_COLORS",
     "TIMELINESS_COLORS",
     "XLSX_CONTENT_TYPE",
+    "AbsenceReason",
     "AiUseCase",
     "AnalysisOptions",
     "Axis",
@@ -149,10 +153,13 @@ __all__ = [
     "ReferenceLists",
     "ReportNarratives",
     "ReportSection",
+    "ReportSectionItems",
     "RequiredStr",
     "RunDocuments",
     "RunUsage",
+    "SectionDisplay",
     "SectionNarratives",
+    "SectionStatus",
     "SlaClass",
     "SlaUnit",
     "StageUsage",

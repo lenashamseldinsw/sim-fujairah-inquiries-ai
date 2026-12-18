@@ -8,7 +8,7 @@ named here (BO v1.1 §0).
 """
 from __future__ import annotations
 
-from ..models.enums import SECTION_TITLES as _SECTION_TITLES
+from ..models.enums import METHODOLOGY_TITLES, SECTION_TITLES as _SECTION_TITLES
 
 __all__ = ["SECTION_TITLES", "SECTION_NUMBER", "T", "CATEGORY", "GAP_TYPE", "GUIDEBOOK_STATUS", "PRIORITY",
            "HORIZON", "EFFORT", "PUBLISHED", "AXIS", "t"]
@@ -150,7 +150,7 @@ T: dict[str, dict[str, str]] = {
     "cn_recommendations": {"ar": "التوصيات", "en": "Recommendations"},
     "cn_axes": {"ar": "المحاور الثلاثة للتحول", "en": "Three transformation pillars"},
     "cn_kpis": {"ar": "ملخص مؤشرات الأداء", "en": "KPI summary"},
-    "ap_methodology": {"ar": "منهجية التحليل وطبيعة المصادر", "en": "Methodology and nature of sources"},
+    "ap_methodology": METHODOLOGY_TITLES,
     "ap_events": {"ar": "رصد نوعي", "en": "Qualitative observations"},
     "ap_frictions": {"ar": "نقاط الاحتكاك في رحلة المتعامل", "en": "Friction points in the customer journey"},
     "ap_sources": {"ar": "المصادر المُحلَّلة", "en": "Analysed sources"},

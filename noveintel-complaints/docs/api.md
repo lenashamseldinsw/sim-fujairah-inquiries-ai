@@ -170,7 +170,8 @@ curl -s -X POST localhost:8000/v1/complaints \
                          "on_time_pct": 88.1, "digital_share_pct": 93.5, "formal_rejection_rate": 31.0 }
   },
   "options": { "language": "ar", "include_english": true, "granularity": null,
-               "sections": ["customer_journey", "digital_gaps", "ai_use_cases"], "chart_kinds": {} },
+               "sections": { "customer_journey": { "show": true }, "digital_gaps": { "show": true },
+                             "ai_use_cases": { "show": true } }, "chart_kinds": {} },
   "entity": {
     "name_ar": "…", "name_en": "…",
     "logo_base64": "data:image/png;base64,...",
@@ -208,32 +209,67 @@ is written once, in Arabic, in three groups side by side; each group's English
 translation starts the moment that group is final. It needs English names for the
 categories (the request's categories carry them; the neutral set has them).
 
-**`sections`** switches on the optional sections (Module 06) by name: the key or its
-printed title in Arabic or English — case, spacing, hyphens and Arabic diacritics do not
-matter. The core is always produced (BO ruling C-12); naming a core section is accepted
-and changes nothing.
+**`sections`** says what each report section shows (Module 06; CDA's `SectionDisplay`),
+keyed by section — the key or its printed title in Arabic or English; case, spacing,
+hyphens and Arabic diacritics do not matter. Each entry is `{ "show", "show_table",
+"show_chart" }`, every flag `true` by default.
 
-| Key | Title | |
+```json
+"sections": {
+  "التحديات في رحلة المتعامل": { "show": true },
+  "statistics": { "show_chart": false },
+  "conclusion": { "show": false }
+}
+```
+
+| Key | Title | Left out of the map |
 |---|---|---|
-| `executive_summary` | الملخص التنفيذي · Executive summary | core |
-| `statistics` | الإحصاءات العامة وخريطة تصنيف الشكاوى · General statistics and complaint classification map | core |
-| `category_focus` | تركيز فئات الشكاوى ذات الأولوية · Priority category focus | core, X8 |
-| `root_causes` | الأسباب الجذرية وارتباطها بفئات الشكاوى · Root causes and their link to complaint categories | core, X8 |
-| `customer_journey` | التحديات في رحلة المتعامل · Challenges in the customer journey | **optional** |
-| `digital_gaps` | تحليل الفجوات الرقمية · Digital gap analysis | **optional** |
-| `digital_transformation` | خطة التحويل الرقمي · Digital transformation plan | core |
-| `ai_use_cases` | حالات الاستخدام المدعومة بالذكاء الاصطناعي · AI-powered use cases | **optional** |
-| `improvement_roadmap` | خارطة الطريق التحسينية المقترحة · Proposed improvement roadmap | core |
-| `conclusion` | الخلاصة — من البيانات إلى القرار · Conclusion — from data to decision | core |
-| `appendices` | الملاحق · Appendices | core |
+| `executive_summary` | الملخص التنفيذي · Executive summary | shown |
+| `statistics` | الإحصاءات العامة وخريطة تصنيف الشكاوى · General statistics and complaint classification map | shown |
+| `category_focus` | تركيز فئات الشكاوى ذات الأولوية · Priority category focus | shown with X8 |
+| `root_causes` | الأسباب الجذرية وارتباطها بفئات الشكاوى · Root causes and their link to complaint categories | shown with X8 |
+| `customer_journey` | التحديات في رحلة المتعامل · Challenges in the customer journey | **off** (optional) |
+| `digital_gaps` | تحليل الفجوات الرقمية · Digital gap analysis | **off** (optional) |
+| `digital_transformation` | خطة التحويل الرقمي · Digital transformation plan | shown |
+| `ai_use_cases` | حالات الاستخدام المدعومة بالذكاء الاصطناعي · AI-powered use cases | **off** (optional) |
+| `improvement_roadmap` | خارطة الطريق التحسينية المقترحة · Proposed improvement roadmap | shown |
+| `conclusion` | الخلاصة — من البيانات إلى القرار · Conclusion — from data to decision | shown |
+| `appendices` | الملاحق · Appendices | shown |
+| `cover`, `methodology` | الغلاف والمؤشرات · منهجية التحليل وطبيعة المصادر | always printed in full |
 
-The report keeps its own order and numbers the numbered sections among those shown.
-`category_focus` and `root_causes` need `settings.root_cause_extraction`; asked for
-without it they are left out with a `section_omitted` warning. An unknown name is a `422`.
+- **An optional section is off unless an entry shows it**: `{"customer_journey": {"show":
+  true}}` (or any entry without `show: false`) switches it on. A core section left out
+  is shown in full.
+- **Any section may be hidden but the cover and the methodology** (Lena's ruling of
+  2026-12-18, superseding C-12's mandatory core). `show: false` leaves the section out
+  of both Word reports and the report data and returns its narrative fields empty; its
+  figures are still computed and stay in `metrics`, because the sections that remain
+  draw on them. Any flag `false` on the cover or the methodology (by `methodology` or
+  its title) is a `422`. With `appendices` hidden the methodology prints alone, after
+  the last section (`key: "methodology"`); the appendices' flags never touch it. Every
+  section hidden is a `422`: at least one besides the cover and the methodology must
+  stay shown.
+- **`show_table: false`** leaves out the section's tables with the notes printed under
+  them; **`show_chart: false`** its charts (titles included), which then leave the
+  bundle's `charts` too — it lists what the documents draw. Paragraphs and data notes
+  stay; a sub-heading left with nothing under it goes. Neither flag changes the prompts.
+- **Numbers stay fixed.** A numbered section keeps the number it has in the full report
+  — the core and the optional sections switched on — when one is hidden or has no data,
+  so the gap shows. Without root-cause extraction the full report has no 02–03 and the
+  others close up; an optional section that is off leaves no gap.
+- `category_focus` and `root_causes` need `settings.root_cause_extraction`; named
+  without it they are left out with a `section_omitted` warning.
+- **Refusals never echo what was sent.** An unknown section or flag, a flag that is not
+  true or false, a section named twice, or a list instead of the map is a
+  `422 invalid_request` with a fixed message.
+
+The bundle's `sections` says, per section, what the run printed — see
+[`schema.md`](schema.md#sections).
 
 A section that is off costs nothing in the narrative: its fields are left out of the
 writing and translation tools, the data only it reads is left out of the prompt. The
-qualitative analysis always runs, because the core needs it: the journey analysis (the
+qualitative analysis runs whenever a section that needs it is shown, and the default core
+needs it: the journey analysis (the
 frictions, the notification opportunities and so the preventable count) for Section 04,
 the roadmap, the conclusion and the appendices; FAQ detection for Section 04 and the
 roadmap; the guidebook gaps only when `digital_gaps` is on.

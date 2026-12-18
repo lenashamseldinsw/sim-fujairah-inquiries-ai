@@ -161,7 +161,7 @@ curl -s -X POST localhost:8000/v1/inquiries \
                          "within_deadline_pct": 98.8, "digital_share_pct": 16.3 }
   },
   "options": { "language": "ar", "include_english": true, "granularity": null,
-               "sections": null, "chart_kinds": {} },
+               "sections": {}, "chart_kinds": {} },
   "entity": {
     "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund",
     "logo_base64": "data:image/png;base64,...",
@@ -193,13 +193,18 @@ translation starts the moment that group is final, while the others are still be
 written, and the Arabic documents are built while the translations finish. The translation uses the English
 names the taxonomy and the run already hold, so it needs English names in the taxonomy.
 
-**`sections`** chooses the report's sections (Module 06's "which sections show") by
-name: the section key or its printed title in Arabic or English, in any order — case,
-spacing, hyphens and Arabic diacritics do not matter. Ids such as `S1` are not accepted.
+**`sections`** says what each report section shows (Module 06's "which sections show";
+CDA's `SectionDisplay`), keyed by section — the key or its printed title in Arabic or
+English; case, spacing, hyphens and Arabic diacritics do not matter, and ids such as
+`S1` are not accepted. Each entry is `{ "show", "show_table", "show_chart" }`, every flag
+`true` by default; omit a section, or the whole map, to show it in full.
 
 ```json
-"sections": ["executive_summary", "statistics", "Root causes and their link to services",
-             "فرص المحتوى الرقمي الموجَّه", "improvement_roadmap", "conclusion", "appendices"]
+"sections": {
+  "service_focus": { "show": false },
+  "Root causes and their link to services": { "show_chart": false },
+  "الخلاصة والتوصيات": { "show_table": false }
+}
 ```
 
 | Key | Title |
@@ -212,12 +217,34 @@ spacing, hyphens and Arabic diacritics do not matter. Ids such as `S1` are not a
 | `improvement_roadmap` | خارطة الطريق التحسينية المقترحة · Proposed improvement roadmap |
 | `conclusion` | الخلاصة والتوصيات · Conclusion and recommendations |
 | `appendices` | الملاحق · Appendices |
+| `cover`, `methodology` | الغلاف والمؤشرات · منهجية التحليل — always printed in full |
 
-Omit it for every section the run can produce. The report keeps its own order, the cover
-is always included, and Sections 01–05 are numbered among those shown. `service_focus`
-and `root_causes` also need `settings.root_cause_extraction`; asked for without it they
-are left out with a `section_omitted` warning. An unknown name — including a retired
-section such as `customer_journey`, `digital_gaps` or `ai_use_cases` — is a `422`.
+- **`show: false`** leaves the section out of both Word reports and the report data,
+  and returns its narrative fields empty. Its figures are still computed and stay in
+  `metrics`, because the sections that remain draw on them.
+- **`show_table: false`** leaves out the section's tables with the notes printed under
+  them; **`show_chart: false`** its charts (titles included), which then leave the
+  bundle's `charts` too — it lists what the documents draw. Paragraphs and data notes
+  stay; a sub-heading left with nothing under it goes. Neither flag changes the prompts.
+- **Any section may be hidden but the cover and the methodology**, which always print
+  in full: `{"cover": {"show": false}}`, or any flag `false` on the cover or the
+  methodology (by `methodology` or its title), is a `422`. With `appendices` hidden the
+  methodology prints alone, after the last section (`key: "methodology"`); the
+  appendices' flags never touch it. Every section hidden is a `422`: at least one
+  besides the cover and the methodology must stay shown.
+- **Numbers stay fixed.** Sections 01–05 keep the number they have in the full report
+  when one is hidden or has no data, so the gap shows («القسم 01», «القسم 03» with
+  Section 02 hidden). Without root-cause extraction the full report has no Sections
+  02–03, and the others close up (01–03).
+- `service_focus` and `root_causes` also need `settings.root_cause_extraction`; named
+  without it they are left out with a `section_omitted` warning.
+- **Refusals never echo what was sent.** An unknown section — including a retired one
+  such as `customer_journey`, `digital_gaps` or `ai_use_cases` — or an unknown flag, a
+  flag that is not true or false, a section named twice (by key and title), or a list
+  instead of the map is a `422 invalid_request` with a fixed message.
+
+The bundle's `sections` says, per section, what the run printed — see
+[`schema.md`](schema.md#sections).
 
 A hidden section costs nothing in the narrative: its fields are left out of the writing
 and translation tools (as is any field whose input is absent), the data only it reads is

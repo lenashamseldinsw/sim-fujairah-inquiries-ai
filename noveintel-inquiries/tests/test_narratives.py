@@ -291,13 +291,14 @@ class TestPartsAndSections:
         outcome = write_narratives(context, root_causes=False, sources=[{"id": "F1", "cases": 3, "name": "x"}],
                                    hidden=hidden_fields(shown))
         report, sections = outcome.narratives.report, outcome.narratives.sections
-        assert report.friction_points == [] and report.methodology_note == ""
+        assert report.friction_points == [] and report.event_narratives == []
         assert sections.ai_use_cases == [] and sections.journey_narrative == ""  # retired: never written
         assert report.executive_summary and report.initiatives
         # Hidden fields are not in the tool at all, so the model spends nothing on them.
         report_tool = next(props for name, props in seen if name == "write_report_narratives")
-        assert not {"friction_points", "methodology_note", "event_narratives"} & report_tool
-        assert "executive_summary" in report_tool
+        assert not {"friction_points", "event_narratives"} & report_tool
+        # The methodology note prints with the appendices hidden (R1), so it is written.
+        assert {"executive_summary", "methodology_note"} <= report_tool and report.methodology_note
         assert [name for name, _ in seen] == ["write_report_narratives"]  # the retired part makes no call
 
     def test_a_part_with_every_section_hidden_makes_no_call(self, monkeypatch):

@@ -104,7 +104,7 @@ def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any
         references["taxonomy"] = args.taxonomy
     if args.guidebook:
         references["guidebook"] = json.loads(args.guidebook.read_text(encoding="utf-8"))
-    sections = ["customer_journey", "digital_gaps", "ai_use_cases"] if args.optional else None
+    sections = {k: {"show": True} for k in ("customer_journey", "digital_gaps", "ai_use_cases")} if args.optional else None
     return {
         "records": records,
         "settings": {"root_cause_extraction": args.x8},

@@ -57,6 +57,7 @@ from .models import (
     missing_required_fields,
 )
 from .models.charts import ALLOWED_KINDS, DEFAULT_KINDS
+from .models.display import ReportSectionItems
 from .models.enums import ReportSection
 from . import sections
 from .config import get_pricing_settings
@@ -331,6 +332,7 @@ class _RunOutput:
     files: dict[str, Path]
     warnings: list[BundleWarning] = field(default_factory=list)
     total_cases: int = 0
+    sections: dict[ReportSection, ReportSectionItems] = field(default_factory=dict)
 
 
 async def generate_report(
@@ -378,6 +380,7 @@ async def generate_report(
         classification=output.classification,
         charts=charts,
         report=output.reports,
+        sections=output.sections,
         documents=documents,
         snapshot=PeriodSnapshot.model_validate(output.snapshot),
         usage=usage,
@@ -581,7 +584,8 @@ class _Run:
 
     def choose_sections(self) -> None:
         """Which sections the tenant asked for, and what they need from the analysis."""
-        self.shown = sections.resolve(self.request.options.sections, self.settings, self.warnings)
+        self.shown = sections.resolve(self.request.options, self.settings, self.warnings)
+        self.numbers = sections.numbers(self.request.options, self.settings)
         self.needs = sections.analysis_needed(self.shown)
 
     # ── Stage 3: the qualitative analysis, in the background ──────────────────
@@ -771,6 +775,7 @@ class _Run:
         _narrative_warnings(self.warnings, "ar", outcome_ar)
         self.narratives: dict[Language, ReportNarratives] = {Language.AR: outcome_ar.narratives}
         self.reports: dict[Language, dict[str, Any]] = {}
+        self.contents: dict[Language, dict[str, dict[str, list]]] = {}
         self.files: dict[str, Path] = {}
         refs, tax, umbrellas, classified = self.refs, self.tax, self.umbrellas, self.classified
 
@@ -838,6 +843,7 @@ class _Run:
             sources_meta=self.sources_meta, initiative_sources=self.sources, umbrella_meta=self.umbrella_meta,
             primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
             branding=self.branding, shown=self.shown, chart_kinds=self.request.options.chart_kinds,
+            display=self.request.options.sections, numbers=self.numbers, contents=self.contents.setdefault(lang, {}),
         )
         if lang is Language.AR:   # each chart once, whichever languages are drawn
             self.warnings += _chart_kind_warnings(data, self.request.options.chart_kinds)
@@ -919,7 +925,8 @@ class _Run:
         )
         self.report(1.0, "اكتمل التحليل", "Stage 6: Analysis complete")
         return _RunOutput(metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
-                          snapshot=self.snapshot, files=self.files, warnings=warnings, total_cases=len(cases))
+                          snapshot=self.snapshot, files=self.files, warnings=warnings, total_cases=len(cases),
+                          sections=sections.items(self.request.options, settings, self.contents))
 
 
 class _English:

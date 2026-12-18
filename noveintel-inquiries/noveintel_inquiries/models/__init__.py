@@ -16,6 +16,7 @@ from .columns import (
     ColumnSpec,
     resolve_header,
 )
+from .display import AbsenceReason, ReportSectionItems, SectionDisplay, SectionStatus
 from .documents import (
     DOCX_CONTENT_TYPE,
     JSON_CONTENT_TYPE,
@@ -30,7 +31,7 @@ from .entity import (
     BrandColors,
     EntityInfo,
 )
-from .enums import SECTION_TITLES, JobStatus, Language, PeriodGranularity, ReportSection
+from .enums import METHODOLOGY, METHODOLOGY_TITLES, SECTION_TITLES, JobStatus, Language, PeriodGranularity, ReportSection
 from .jobs import JobAccepted, JobError, JobState
 from .narratives import (
     AiUseCase,
@@ -93,6 +94,8 @@ __all__ = [
     "JSON_CONTENT_TYPE",
     "LABEL_COLUMNS",
     "LARGE_RUN_RECORDS",
+    "METHODOLOGY",
+    "METHODOLOGY_TITLES",
     "NOVEAI_MAGENTA",
     "NOVEAI_NAVY",
     "REQUIRED_COLUMNS",
@@ -101,6 +104,7 @@ __all__ = [
     "STATUS_COLORS",
     "TIMELINESS_COLORS",
     "XLSX_CONTENT_TYPE",
+    "AbsenceReason",
     "AiUseCase",
     "AnalysisOptions",
     "BrandColors",
@@ -114,6 +118,7 @@ __all__ = [
     "ClassificationSummary",
     "ColumnSpec",
     "ComparisonBasis",
+    "DeepReview",
     "DigitalChannelDefinition",
     "DocumentRef",
     "Effort",
@@ -125,10 +130,10 @@ __all__ = [
     "Guidebook",
     "History",
     "Horizon",
+    "Initiative",
     "InquiriesBundle",
     "InquiriesReportNarratives",
     "InquiryRecord",
-    "Initiative",
     "JobAccepted",
     "JobError",
     "JobState",
@@ -146,11 +151,13 @@ __all__ = [
     "ReferenceLists",
     "ReportNarratives",
     "ReportSection",
+    "ReportSectionItems",
     "RequiredStr",
-    "DeepReview",
     "RunDocuments",
     "RunUsage",
+    "SectionDisplay",
     "SectionNarratives",
+    "SectionStatus",
     "ServiceFocusNarrative",
     "StageUsage",
     "SubClassification",

@@ -1,10 +1,11 @@
 """
 The report's sections — one entry each, and everything a run needs to know about one.
 
-A section declares its title, whether it is numbered (01–05 among those shown), whether
-it needs root causes (X8), what it needs from the qualitative analysis, the narrative
-fields it prints and which narrative call writes them, and the context keys only it
-reads. The pipeline, the narrative writer and the assembler all read this table, so
+A section declares its title, whether it is numbered (01–05, fixed: a hidden section's
+number is left unused), whether it needs root causes (X8), what it needs from the
+qualitative analysis, the narrative fields it prints and which narrative call writes
+them, the context keys only it reads, the fields that print even when it is hidden and
+the fields that go with its charts. The pipeline, the narrative writer and the assembler all read this table, so
 adding a section is an entry here, a builder in ``report/assemble.BUILDERS`` and its
 prompt lines; ``tests/test_sections.py`` fails when one of the three is missing.
 
@@ -23,12 +24,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .models import BundleWarning
-from .models.enums import SECTION_TITLES, ReportSection as RS
+from .models.display import AbsenceReason, ReportSectionItems, SectionStatus
+from .models.enums import METHODOLOGY, SECTION_TITLES, ReportSection as RS
 from .models.narratives import InquiriesReportNarratives, SectionNarratives
 
 __all__ = [
     "Section", "SECTIONS", "PARTS", "ANALYSIS_ITEMS", "EARLY_GROUPS", "LATE_GROUP",
-    "section", "resolve", "present", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
+    "section", "resolve", "numbers", "present", "items", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
 ]
 
 #: The narrative's two parts: the Full Report Prompt's 29 fields, and the prose of the
@@ -68,6 +70,13 @@ class Section:
     #: when none of its readers is shown; a key no section lists is always kept (the KPI
     #: block and the figures every section may cite).
     reads: frozenset[str] = frozenset()
+    #: Narrative fields that print even when the section is hidden: the methodology
+    #: note (R1), which prints alone when the appendices are hidden.
+    always: frozenset[str] = frozenset()
+    #: A narrative field that only describes one of the section's charts → that chart's
+    #: key: it goes with the charts when ``show_chart`` is off. None does today — every
+    #: paragraph states figures the tables carry too — so the map is empty.
+    chart_text: dict[str, str] = field(default_factory=dict)
 
     def fields(self, part: str) -> tuple[str, ...]:
         return self.narrative.get(part, ())
@@ -165,6 +174,7 @@ _ALL: tuple[Section, ...] = (
         narrative={"report": ("methodology_note", "event_narratives", "friction_points")},
         group_of={"friction_points": LATE_GROUP},
         reads=frozenset({"EVENTS", "JOURNEY_MAP"}),
+        always=frozenset({"methodology_note"}),
     ),
 )
 
@@ -181,21 +191,29 @@ def _enabled() -> list[Section]:
     return [s for s in SECTIONS.values() if s.enabled]
 
 
-def resolve(requested: list[Any] | None, settings: Any, warnings: list[BundleWarning]) -> list[str]:
-    """The tenant's section list, in report order: the cover always; the root-cause
-    sections only with X8; a section that is not enabled never."""
-    wanted = {str(getattr(x, "value", x)) for x in requested} if requested else {s.key for s in _enabled()}
-    wanted.add(RS.COVER.value)
+def resolve(options: Any, settings: Any, warnings: list[BundleWarning]) -> list[str]:
+    """The sections this run builds, in report order: the cover always; every other
+    section the tenant did not hide (``options.sections``); the root-cause sections only
+    with X8; a section that is not enabled never."""
+    wanted = [s.key for s in _enabled() if s.key == RS.COVER.value or options.section_display(s.key).show]
     if not settings.root_cause_extraction:
-        asked = [s.key for s in _enabled() if s.needs_bundles and requested and s.key in wanted]
+        asked = [s.key for s in _enabled() if s.needs_bundles and s.key in wanted and s.key in options.sections]
         if asked:
             warnings.append(BundleWarning(
                 code="section_omitted",
                 message="Root-cause sections were requested but root-cause extraction (X8) is off, so they are left out.",
                 detail={"sections": asked, "input": "settings.root_cause_extraction"},
             ))
-        wanted -= {s.key for s in SECTIONS.values() if s.needs_bundles}
-    return [s.key for s in _enabled() if s.key in wanted]
+        wanted = [k for k in wanted if not SECTIONS[k].needs_bundles]
+    return wanted
+
+
+def numbers(options: Any, settings: Any) -> dict[str, int]:
+    """Each numbered section's number: its place among the numbered sections of the full
+    report — every enabled one, less the root-cause sections when X8 is off. A section
+    hidden, or left out for want of data, keeps its number unused, so the gap shows."""
+    full = [s.key for s in _enabled() if s.numbered and (settings.root_cause_extraction or not s.needs_bundles)]
+    return {key: i for i, key in enumerate(full, 1)}
 
 
 def present(shown: list[str], metrics: dict[str, Any]) -> list[str]:
@@ -226,9 +244,11 @@ def hidden_fields(shown: list[Any] | set[Any]) -> dict[str, set[str]]:
     keys = {str(getattr(x, "value", x)) for x in shown}
     printed: dict[str, set[str]] = {part: set() for part in PARTS}
     for s in SECTIONS.values():
-        if s.key in keys:
-            for part in PARTS:
+        for part in PARTS:
+            if s.key in keys:
                 printed[part].update(s.fields(part))
+            elif s.enabled:
+                printed[part].update(f for f in s.fields(part) if f in s.always)
     return {part: set(model.model_fields) - printed[part] for part, model in PARTS.items()}
 
 
@@ -255,3 +275,35 @@ def narrative_calls(shown: list[str]) -> dict[str, Any]:
         "early_hidden": {part: hidden[part] | (every[part] - early[part]) for part in PARTS},
         "late_hidden": {part: hidden[part] | (every[part] - late[part]) for part in PARTS},
     }
+
+
+def items(options: Any, settings: Any, contents: dict[str, dict[str, dict[str, list]]]) -> dict[RS, ReportSectionItems]:
+    """The bundle's ``sections``: every section the tenant can ask for, printed or not.
+
+    ``contents`` is what ``report.assemble.assemble_report`` printed, per language and
+    section key. A section is available when the report printed it; otherwise it was
+    hidden, needs X8, or had no data. With the appendices hidden, the methodology still
+    prints, and what it holds is listed on the appendices.
+    """
+    out: dict[RS, ReportSectionItems] = {}
+    for key in RS:
+        spec, view = section(key), options.section_display(key)
+        held = {lang: c.get(key.value) or (c.get(METHODOLOGY) if key is RS.APPENDICES else None)
+                for lang, c in contents.items()}
+        first = next(iter(held.values()), None)
+        if key is RS.COVER or any(key.value in c for c in contents.values()):
+            reason = None
+        elif not view.show:
+            reason = AbsenceReason.HIDDEN
+        elif spec.needs_bundles and not settings.root_cause_extraction:
+            reason = AbsenceReason.ROOT_CAUSE_EXTRACTION_OFF
+        else:
+            reason = AbsenceReason.NO_DATA
+        out[key] = ReportSectionItems(
+            section=key, title_ar=spec.title["ar"], title_en=spec.title["en"],
+            status=SectionStatus.ABSENT if reason else SectionStatus.AVAILABLE, absence_reason=reason,
+            narrative_fields=[f for part in PARTS for f in spec.fields(part)],
+            tables=first["tables"] if first else [], charts=first["charts"] if first else [],
+            display=view, data_notes={lang: h["notes"] for lang, h in held.items() if h},
+        )
+    return out

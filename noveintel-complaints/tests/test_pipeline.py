@@ -43,6 +43,11 @@ def _records(reference, n=60):
     return rows
 
 
+def _on(*keys):
+    """``options.sections`` showing these sections (an optional one is switched on)."""
+    return {k: {"show": True} for k in keys}
+
+
 def _request(reference, *, sections=None, catalogue=False, x8=False, english=True, **overrides):
     body = {
         "records": _records(reference),
@@ -87,7 +92,7 @@ def _sub(section, title):
 
 @pytest.fixture
 def run(reference_2025, gateway, tmp_path):
-    bundle, files = _run(_request(reference_2025, sections=["customer_journey", "digital_gaps", "ai_use_cases"]), tmp_path)
+    bundle, files = _run(_request(reference_2025, sections=_on("customer_journey", "digital_gaps", "ai_use_cases")), tmp_path)
     return bundle, files, gateway
 
 
@@ -227,7 +232,7 @@ class TestSections:
         assert bundle.classification.umbrellas
 
     def test_root_cause_sections_asked_for_without_x8(self, reference_2025, gateway, tmp_path):
-        bundle, _ = _run(_request(reference_2025, english=False, sections=["root_causes"]), tmp_path)
+        bundle, _ = _run(_request(reference_2025, english=False, sections=_on("root_causes")), tmp_path)
         assert "root_causes" not in [s["key"] for s in bundle.report[Language.AR]["sections"]]
         assert any(w.code == "section_omitted" for w in bundle.warnings)
 
@@ -289,7 +294,7 @@ class TestGuidebookDocument:
         from .sample_lists import bo_sample
 
         doc = bo_sample()["guidebook"]
-        request = _request(reference_2025, sections=["digital_gaps"],
+        request = _request(reference_2025, sections=_on("digital_gaps"),
                            reference_lists={**fujairah_lists(), "guidebook": doc})
         bundle, _ = _run(request, tmp_path)
         omitted = [w for w in bundle.warnings if w.code == "section_omitted"]

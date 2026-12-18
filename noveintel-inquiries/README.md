@@ -65,7 +65,8 @@ uv run pytest                                                # 413 tests, no net
   "reference_lists": { "taxonomy": { "main_services": [ "…" ] } },
   "history":   { "previous_period": { "label_ar": "الربع الأول 2026", "total_cases": 11799, "within_deadline_pct": 98.8 } },
   "entity":    { "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund" },
-  "options":   { "include_english": true, "sections": ["executive_summary", "statistics", "improvement_roadmap", "conclusion"] }
+  "options":   { "include_english": true,
+                 "sections": { "service_focus": { "show": false }, "root_causes": { "show_chart": false } } }
 }
 ```
 
@@ -115,7 +116,8 @@ lists every column, setting, reference list, engine key and bundle field.
 | `metrics` | The engine output — every Data Mapping §4 key: `KPI`, `MONTHLY`, `CHANNEL`, `CASE_TYPE_RECORDED`, `MAIN_SERVICE`, `SUB_CLASS`, `TIMELINESS`, `RECORDED_VS_TRUE`, `OUT_OF_SCOPE_DETECTED`, `CLASSIFICATION_QUALITY`, `EVENTS`, (X8) `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_SERVICE`, `SERVICE_FOCUS`, `NEAR_OVER_BY_BUNDLE`, `DEFLECTABLE_PCT`, (conditional) `INQ_PER_100_TX`, `FAQ_COVERAGE`, `FAQ_CATALOGUE_VOLUME`, `AGENT`, `COMPARISON`; the Fujairah-native `RECORDED_VS_ACTUAL`, `RECLASSIFICATION`, `ACTUAL_TYPE`, `SUB_CLASS_BY_TYPE`, `SLA`, `SEVERITY`, `CLOSED`, `DEPARTMENT`, `JOURNEY_MAP`, `GAP_TABLE`, `VALIDATED_FAQS`, `NOTIFICATION_OPPORTUNITIES`, `PATTERNS`; `FRAMEWORKS`, `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` |
 | `narratives` | Per language: the 29 `InquiriesReportNarratives` fields (and `SectionNarratives`, the retired sections' prose, now always empty) |
 | `classification` | Taxonomy, thresholds, provenance split, mean confidence, `deep_review` (cases reviewed, still low-confidence, duplicates reused), the umbrellas (new ones flagged for confirmation) |
-| `report` | The report's sections as data, per language — what the Word documents are drawn from; only the sections in `options.sections` when it is sent |
+| `report` | The report's sections as data, per language — what the Word documents are drawn from; without the sections, tables or charts `options.sections` turned off |
+| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields, the tables, charts and data notes it printed, and its `options.sections` entry |
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with Data Mapping §6 identities; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
@@ -126,8 +128,10 @@ The report has the sections of the ADPF Q2 2026 sample output, which the BO conf
 dashboard · **02** priority service focus and **03** root causes (with root-cause
 extraction) · **04** targeted digital-content opportunities · **05** the improvement
 roadmap by horizon · the conclusion · the appendices (methodology generated from run
-data — R1, qualitative observations, journey friction points). Tenants choose sections
-by name (`options.sections`). The Definition Sheet's other sections — the Fujairah
+data — R1, qualitative observations, journey friction points). Tenants say what each
+section shows (`options.sections`: `show`, `show_table`, `show_chart` per section, by key
+or title); any section may be hidden but the cover and the methodology, and numbered
+sections keep their numbers. The Definition Sheet's other sections — the Fujairah
 classification-map subsections, customer journey, guidebook digital gaps, digital
 transformation, AI use cases — are retired: disabled entries in `sections.py`, kept as
 code but never shown.

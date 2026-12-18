@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-__all__ = ["JobStatus", "Language", "PeriodGranularity", "ReportSection", "SECTION_TITLES"]
+__all__ = ["JobStatus", "Language", "METHODOLOGY", "METHODOLOGY_TITLES", "PeriodGranularity", "ReportSection", "SECTION_TITLES"]
 
 
 class Language(StrEnum):
@@ -41,8 +41,9 @@ class ReportSection(StrEnum):
     """A section of the generated report, in report order — the structure of the
     ADPF Q2 2026 sample output, which the BO confirmed as the report's sections.
 
-    The five numbered sections (01–05) are numbered at render time among those shown,
-    so hiding one does not leave a gap. Match on these values, never on position.
+    The five numbered sections (01–05) keep their numbers when one is hidden or has no
+    data, so the gap shows (X8 off closes up 02–03: they are not part of that report).
+    Match on these values, never on position.
 
     These are the sections a tenant can ask for — the enabled entries of
     ``sections.SECTIONS``, which says everything else about each one. The Definition
@@ -77,6 +78,13 @@ SECTION_TITLES: dict[ReportSection, dict[str, str]] = {
     ReportSection.CONCLUSION: {"ar": "الخلاصة والتوصيات", "en": "Conclusion and recommendations"},
     ReportSection.APPENDICES: {"ar": "الملاحق", "en": "Appendices"},
 }
+
+#: The methodology (R1) is the appendices' first part, not a section of its own, and it
+#: always prints: with the appendices hidden it prints alone, after the last section. A
+#: request may name it, by this key or its printed title, only to leave it shown.
+METHODOLOGY = "methodology"
+METHODOLOGY_TITLES: dict[str, str] = {"ar": "منهجية التحليل", "en": "Analysis methodology"}
+
 
 class JobStatus(StrEnum):
     """Where an analysis job has got to.
