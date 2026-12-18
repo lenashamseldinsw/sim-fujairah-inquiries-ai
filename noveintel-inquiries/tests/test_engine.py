@@ -303,3 +303,36 @@ class TestInvisibleMarks:
         for marked in ("‏‏مغلق ", "؜مغلق ", "‫مغلق‬", "﻿مغلق"):
             assert fold_text(marked) == fold_text("مغلق")
             assert clean_label(marked) == "مغلق"
+
+
+class TestBoSampleLists:
+    """The BO's reference-list test sample (2026-12-18)."""
+
+    def test_the_sample_is_a_valid_request(self, request_body):
+        from noveintel_inquiries.models import GenerateInquiriesReportRequest
+
+        from .sample_lists import from_bo_sample
+
+        request_body["reference_lists"] = from_bo_sample()
+        refs = GenerateInquiriesReportRequest.model_validate(request_body).reference_lists
+        assert len(refs.taxonomy.main_services) == 13 and len(refs.transactions) == 14
+        assert len(refs.umbrellas.umbrellas) == 8
+
+    def test_the_crosswalk_joins_every_row_and_the_rows_give_19_2(self, adpf_metrics):
+        """The rows sum to 55,492 (the file's own total says 141,506; the BO is checking
+        with ADPF), so inquiries per 100 transactions is 19.2 from the rows."""
+        from noveintel_inquiries.engine.compute import _transactions
+        from noveintel_inquiries.models import TransactionRow
+
+        from .sample_lists import from_bo_sample
+
+        lists = from_bo_sample()
+        _, cases = adpf_metrics
+        tax = load_taxonomy(Taxonomy.model_validate(adpf_taxonomy()))
+        in_scope = [c for c in cases if c.main_service]
+        rows = [TransactionRow(**r) for r in lists["transactions"]]
+        tx = _transactions(rows, in_scope, adpf_metrics[0]["KPI"]["classified"], tax, lists["transaction_crosswalk"])
+        assert tx["transactions_total"] == 55492 and tx["overall"] == 19.2
+        assert tx["unjoined_rows"] == []
+        without = _transactions(rows, in_scope, adpf_metrics[0]["KPI"]["classified"], tax, {})
+        assert len(without["unjoined_rows"]) == 6   # the names the crosswalk is for

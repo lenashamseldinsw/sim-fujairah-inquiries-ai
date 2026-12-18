@@ -178,6 +178,7 @@ never as zero.
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, main_service?, keywords[] }]` — what FAQ detection judges coverage against (the answers are read, never written); enables `FAQ_COVERAGE` and `FAQ_CATALOGUE_VOLUME`. `keywords` is accepted and no longer used. `noveintel-ingest faq-catalogue` builds it from the tenant's FAQ workbook |
 | `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the ADPF list; `{}`: none |
 | `transactions` | no | `[{ main_service, sub_service?, service_code?, total_requests, taxonomy_main_service?, taxonomy_sub_classification?, counts_in_denominator }]` |
+| `transaction_crosswalk` | no | `{ transaction service name: taxonomy main service }`, matched on the folded spelling, for volume names that differ from the taxonomy's (BO, 2026-12-18). Order: the row's `taxonomy_main_service`, then this, then a name match. A row that joins nothing is listed in `INQ_PER_100_TX.unjoined_rows` and still counts in the denominator |
 | `guidebook` | no | `{ title, pages, year, topics[], entries: [{title, text}] }`, or the Fujairah `guidebook_final.json` shape unchanged |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set |
 
@@ -265,7 +266,7 @@ request.
 | `NEAR_OVER_BY_BUNDLE` (X8) | share of near + over within each umbrella |
 | `SERVICE_FOCUS` (X8) | per top-N service: count, share, months, peak, within-deadline (1 − over / count), sub-classes, umbrellas, phone and live-chat % |
 | `DEFLECTABLE_PCT` (X8) | cases in deflectable umbrellas / \|L\| |
-| `INQ_PER_100_TX` | \|L\| / Σ transactions (rows with `counts_in_denominator`) × 100; per main and sub service by join |
+| `INQ_PER_100_TX` | \|L\| / Σ transactions (rows with `counts_in_denominator`) × 100; per main and sub service by join. With the BO's ADPF sample the rows sum to 55,492, so the Q2 ratio is 19.2 (the file's own total says 141,506; open with ADPF) |
 | `FAQ_COVERAGE` (catalogue) | per main service: the coverage cases (the procedures umbrella with X8, else inquiry-type cases), those `covered` and `partial`, and their % — a sum of each case's `faq_status`; a case whose question group was not judged counts as not covered |
 | `FAQ_CATALOGUE_VOLUME` (catalogue) | every catalogue (and guidebook) FAQ: `cases` it covers, and `partial_cases` it touches without fully answering, listed beside and never added in — sums of `faq_match`; entries nobody asked about are listed at zero. Partial is the less certain verdict: on the Q2 master, partial and not covered swapped for about one group in eight between two judging configurations, while covered held |
 | `AGENT` (X9) | per non-queue owner: count, %, within-deadline %; alphabetical, never ranked |

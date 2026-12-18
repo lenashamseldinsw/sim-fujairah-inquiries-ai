@@ -14,6 +14,9 @@ identity pack.
 * **vocabulary** — optional. Tenant wording overrides; omitted means the ADPF list
   the Prerequisites ship as the default, sent as ``{}`` means none.
 * **transactions** — optional, period-stamped. Enables inquiries per 100 transactions.
+* **transaction_crosswalk** — optional. A transaction-volume service name → the
+  taxonomy main service it counts under, for names that differ from the taxonomy's
+  (BO, 2026-12-18).
 * **guidebook** — optional. The service guidebook the digital-gap analysis (S5) is
   checked against. Without it S5's gap table is omitted with a data note.
 * **umbrellas** — optional. The tenant's confirmed umbrella set, carried forward so
@@ -234,6 +237,11 @@ class ReferenceLists(BaseModel):
         description="Omitted: the ADPF default list. {}: no overrides.",
     )
     transactions: list[TransactionRow] | None = None
+    transaction_crosswalk: dict[str, str] | None = Field(
+        default=None,
+        description="Transaction service name → taxonomy main service, matched on the folded "
+        "spelling. A row's own taxonomy_main_service wins; then this; then a name match.",
+    )
     guidebook: Guidebook | None = None
     umbrellas: UmbrellaSet | None = None
 

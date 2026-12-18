@@ -425,7 +425,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
 
     # ── Transactions ratio (conditional) ───────────────────────────────────────
     if inputs.reference.transactions:
-        out["INQ_PER_100_TX"] = _transactions(inputs.reference.transactions, L_cases, L, tax)
+        out["INQ_PER_100_TX"] = _transactions(inputs.reference.transactions, L_cases, L, tax,
+                                              inputs.reference.transaction_crosswalk or {})
 
     # FAQ_COVERAGE is not computed here: it sums the FAQ labels that FAQ detection
     # (analysis.faqs) puts on the cases, which runs after this — see ``faq_coverage``.
@@ -582,13 +583,14 @@ def _service_focus(L_cases, main, ordered_umbrellas, settings, has_sla, has_chan
     return focus
 
 
-def _transactions(rows, L_cases, L, tax: TaxonomyIndex) -> dict[str, Any]:
+def _transactions(rows, L_cases, L, tax: TaxonomyIndex, crosswalk: dict[str, str]) -> dict[str, Any]:
     denominator = sum(r.total_requests for r in rows if r.counts_in_denominator)
     by_main: dict[str, float] = defaultdict(float)
     by_sub: dict[str, float] = defaultdict(float)
     unjoined = []
+    walk = {fold_text(name): main for name, main in crosswalk.items()}
     for r in rows:
-        main_name = tax.main(r.taxonomy_main_service or r.main_service)
+        main_name = tax.main(r.taxonomy_main_service or walk.get(fold_text(r.main_service)) or r.main_service)
         sub_name = tax.sub(r.taxonomy_sub_classification or r.sub_service) if (r.taxonomy_sub_classification or r.sub_service) else None
         if sub_name and not main_name:
             mains = tax.mains_for_sub(sub_name)
