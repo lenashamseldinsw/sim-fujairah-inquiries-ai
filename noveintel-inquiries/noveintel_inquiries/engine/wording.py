@@ -1,10 +1,9 @@
 """
 Wording the report is not allowed to improvise (Prerequisites §3, Full Report Prompt §5).
 
-Fixed terms, the exact timeliness labels, channel names, the platform's banned words
-and the fixed terms. Applied in two
+Fixed terms, the exact timeliness labels and channel names. Applied in two
 places: given to the narrative model as instructions, and enforced on what it returns
-(``fixed_terms``, ``replace_banned``, ``clean_list_item``), so a slip in the prose
+(``fixed_terms``, ``clean_list_item``; the banned words are ``narratives.terms``), so a slip in the prose
 is corrected rather than shipped.
 """
 from __future__ import annotations
@@ -14,8 +13,6 @@ import re
 from .text import fold_text
 
 __all__ = [
-    "BANNED_AR",
-    "BANNED_EN",
     "CONTACT_TYPES",
     "CONTACT_TYPE_EN",
     "PROVENANCE",
@@ -29,7 +26,6 @@ __all__ = [
     "is_walk_in_channel",
     "is_live_chat_or_self_service",
     "month_name",
-    "replace_banned",
     "NOT_PROVIDED",
     "UNCLASSIFIED",
 ]
@@ -95,28 +91,6 @@ TIMELINESS_LABELS: dict[str, dict[str, str]] = {
     "unspecified": {"ar": "غير محدد", "en": "Unspecified"},
 }
 
-# Platform banned words (Domain 01 test round; guardrail #10) → neutral replacements.
-BANNED_AR: dict[str, str] = {
-    "هيمنت": "استحوذت",
-    "تهيمن": "تستحوذ",
-    "يهيمن": "يستحوذ",
-    "هيمنة": "الحصة الأكبر",
-    "الهيمنة": "الحصة الأكبر",
-    "سيطرة": "الحصة الأكبر",
-    "السيطرة": "الحصة الأكبر",
-    "سيطرت": "استحوذت",
-    "تسيطر": "تستحوذ",
-}
-BANNED_EN: dict[str, str] = {
-    "dominated": "formed the largest share of",
-    "dominates": "forms the largest share of",
-    "dominating": "forming the largest share of",
-    "dominant": "largest",
-    "dominance": "largest share",
-    "commanding": "leading",
-    "overwhelming": "large",
-    "overwhelmingly": "largely",
-}
 
 
 _LEADING_SYMBOLS = re.compile(r"^\s*(?:[-–—•·*▪►✓✔]|\(?\d+[.)\-]|\(?[a-zA-Z][.)])\s*")
@@ -132,26 +106,6 @@ def clean_list_item(item: str) -> str:
         text = _LEADING_SYMBOLS.sub("", text).strip()
     return text
 
-
-def replace_banned(text: str, lang: str) -> tuple[str, list[str]]:
-    """Replace banned dramatic words with the neutral term. Returns what was hit."""
-    hits: list[str] = []
-    table = BANNED_AR if lang == "ar" else BANNED_EN
-    for word in sorted(table, key=len, reverse=True):
-        replacement = table[word]
-        if lang == "ar":
-            # A conjunction glued to the word («وهيمنت») is kept on the replacement.
-            pattern = re.compile(
-                r"(?<![؀-ۿ])([وف]?)" + re.escape(word) + r"(?![؀-ۿ])"
-            )
-            repl = lambda m, r=replacement: m.group(1) + r  # noqa: E731
-        else:
-            pattern = re.compile(rf"\b{re.escape(word)}\b", re.IGNORECASE)
-            repl = replacement
-        if pattern.search(text):
-            hits.append(word)
-            text = pattern.sub(repl, text)
-    return text, hits
 
 
 def fixed_terms(text: str, lang: str) -> str:

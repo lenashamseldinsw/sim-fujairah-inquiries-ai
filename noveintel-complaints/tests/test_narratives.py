@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from noveintel_complaints.models import ComplaintsReportNarratives, SectionNarratives
-from noveintel_complaints.engine.wording import clean_list_item, fixed_terms, replace_banned
+from noveintel_complaints.engine.wording import clean_list_item, fixed_terms
 from noveintel_complaints.narratives.prompts import narrative_system_prompt, translation_system_prompt
 from noveintel_complaints.narratives.rules import style_block
 from noveintel_complaints.narratives.writer import check_figures, postprocess
@@ -89,14 +89,6 @@ class TestPrompts:
 
 
 class TestWording:
-    def test_banned_words_are_replaced_keeping_the_conjunction(self):
-        text, hits = replace_banned("وهيمنت الخدمة على التواصل وسيطرة القنوات", "ar")
-        assert "هيمنت" not in text and "واستحوذت" in text and hits
-
-    def test_english_banned_words(self):
-        text, _ = replace_banned("Phone dominated the mix", "en")
-        assert "dominat" not in text.lower()
-
     def test_the_fixed_terms_and_no_tenant_vocabulary(self):
         """BO (2026-12-18): the tenant vocabulary is dropped; "AI" is still written out."""
         assert fixed_terms("خطة التحول الرقمي وAI", "ar") == "خطة التحول الرقمي والذكاء الاصطناعي"

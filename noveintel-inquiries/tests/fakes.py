@@ -45,6 +45,8 @@ class FakeGateway:
     calls: list[str] = field(default_factory=list)
     fail_tools: set[str] = field(default_factory=set)
     narrative_figure: str | None = None  # a figure to plant in the prose, for the fidelity check
+    banned_word: str | None = None  # a banned word to plant in the Arabic prose, for the publish gate
+    banned_stays: bool = False      # whether it survives the corrective retry
     faq_payloads: list[dict] = field(default_factory=list)  # what FAQ judging was shown
 
     def create(self, *, model=None, messages=None, max_tokens=None, system=None, tools=None,
@@ -148,6 +150,14 @@ class FakeGateway:
                           "recommendation_ar": "إضافة المتطلبات إلى الدليل", "recommendation_en": "Add the requirements to the guidebook"}
                          for f in frictions]}
 
+    def _banned(self, user: str) -> str | None:
+        """The planted banned word, unless this is the retry that asked to reword it."""
+        if not self.banned_word:
+            return None
+        if "كلمات ممنوعة" in user and not self.banned_stays:
+            return None
+        return self.banned_word
+
     # ── narratives ──
     def _translate_labels(self, user: str, tool: dict, system: str) -> dict:
         return {"labels": [{"id": x["id"], "en": f"EN {x['id']}"} for x in json.loads(user)]}
@@ -159,8 +169,9 @@ class FakeGateway:
         total = ctx["KPI"]["total_cases"]
         en = "Use only" in system or "You are a specialist" in system
         figure = self.narrative_figure or str(total)
-        para = (f"The run analysed {figure} cases; customer contacts dominated the phone channel." if en
-                else f"جرى تحليل {figure} حالة وهيمنت القنوات الهاتفية على التواصل.")
+        verb = self._banned(user)
+        para = (f"The run analysed {figure} cases; the phone channel carried most customer contacts." if en
+                else f"جرى تحليل {figure} حالة و{verb or 'شكّلت'} القنوات الهاتفية النسبة الأكبر من التواصل.")
         sources = ctx.get("INITIATIVE_SOURCES") or [{"id": "none", "cases": 0}]
         data = {name: para for name, f in InquiriesReportNarratives.model_fields.items()}
         data.update({

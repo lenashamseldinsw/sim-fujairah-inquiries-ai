@@ -52,6 +52,8 @@ class BundleWarning(BaseModel):
             "they are counted with their best labels and listed in ``classification.deep_review``. "
             "'umbrellas_pending_confirmation': umbrellas were proposed this run; the "
             "platform stores the set and sends it back next period (nothing for an admin to enter). "
+            "'narrative_banned_term': a banned word survived the corrective retry; ``detail.fields`` "
+            "names each field and the word as written. Blocking: reword before publishing. "
             "'narrative_unverified_figures': a figure in the prose did not match the "
             "engine output after a retry; it is listed in ``detail``. "
             "'narrative_incomplete': the model left out narrative fields even after a "

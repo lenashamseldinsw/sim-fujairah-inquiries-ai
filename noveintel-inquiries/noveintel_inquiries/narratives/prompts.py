@@ -24,6 +24,7 @@ The KPI rule, the banned words and the hard rules are unchanged; the tenant voca
 from __future__ import annotations
 
 from .rules import HARD_RULES, STYLE_RULES
+from .terms import prompt_line
 
 __all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
 
@@ -41,7 +42,7 @@ _AR_HEAD = """\
 - لا تخترع أرقاماً أو نسباً — استند حصراً إلى البيانات المقدَّمة
 - الأرقام والنسب الواردة في النص يجب أن تطابق البيانات المدخلة بدقة؛ لا تقريب ولا «نحو» ولا «قرابة» بديلاً عن الرقم
 - في حقول القوائم (key_findings, recommendations, initiatives, priority_faqs, friction_points): كل عنصر نص عادي فقط — لا أرقام أو رموز في البداية
-- الكلمات الممنوعة وبدائلها: «هيمنت / تُهيمن / سيطرة» → «استحوذت» أو «شكّلت النسبة الأكبر»؛ تجنب أفعال الهيمنة والدراما — استخدم أفعالاً وصفية محايدة (أظهر، سجّل، بلغ، شكّل، مثّل)
+{banned_ar}
 - الحزم الموضوعية (المُولَّدة آلياً والمعتمدة من الجهة لهذه الفترة، بأسمائها كما وردت في BUNDLE) تُوصف بوصفها دوافع تواصل لا أخطاء من المتعاملين؛ لا يُذكر موظف أو فريق بصفة سلبية أو تُقارن أسماء الموظفين
 - الأسلوب المطلوب: اللغة الإدارية الرسمية — دقيقة، محايدة، بيروقراطية بالمعنى الإيجابي
 
@@ -115,6 +116,7 @@ def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
         root_cause_block_ar=_AR_ROOT_ON if root_causes else _AR_ROOT_OFF,
         roots_step_ar="الجذور والحزم، " if root_causes else "",
         steps_ar="خمس خطوات" if root_causes else "أربع خطوات",
+        banned_ar=prompt_line("ar"),
     )
     parts = [text + (_AR_NINE_SECTION_FIELDS if section_fields else ""), HARD_RULES["ar"]]
     parts.append("أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة.")

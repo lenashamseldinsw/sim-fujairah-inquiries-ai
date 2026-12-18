@@ -46,6 +46,8 @@ class FakeGateway:
     calls: list[str] = field(default_factory=list)
     fail_tools: set[str] = field(default_factory=set)
     narrative_figure: str | None = None  # a figure to plant in the prose, for the fidelity check
+    banned_word: str | None = None  # a banned word to plant in the Arabic prose, for the publish gate
+    banned_stays: bool = False      # whether it survives the corrective retry
     faq_payloads: list[dict] = field(default_factory=list)  # what FAQ judging was shown
 
     def create(self, *, model=None, messages=None, max_tokens=None, system=None, tools=None,
@@ -158,6 +160,14 @@ class FakeGateway:
                           "recommendation_en": "Add a case-tracking section to the guide"}
                          for f in frictions]}
 
+    def _banned(self, user: str) -> str | None:
+        """The planted banned word, unless this is the retry that asked to reword it."""
+        if not self.banned_word:
+            return None
+        if "كلمات ممنوعة" in user and not self.banned_stays:
+            return None
+        return self.banned_word
+
     # ── narratives ──
     def _translate_labels(self, user: str, tool: dict, system: str) -> dict:
         return {"labels": [{"id": x["id"], "en": f"EN {x['id']}"} for x in json.loads(user)]}
@@ -168,7 +178,8 @@ class FakeGateway:
             return _translate(ctx["arabic"], ctx.get("glossary") or {})
         total = ctx["KPI"]["total_cases"]
         figure = self.narrative_figure or str(total)
-        para = f"جرى تحليل {figure} شكوى وهيمنت القنوات الرقمية على التقديم."
+        verb = self._banned(user)
+        para = f"جرى تحليل {figure} شكوى و{verb or 'شكّلت'} القنوات الرقمية النسبة الأكبر من التقديم."
         sources = ctx.get("INITIATIVE_SOURCES") or [{"id": "none", "cases": 0}]
         data = {name: para for name in ComplaintsReportNarratives.model_fields}
         data.update({

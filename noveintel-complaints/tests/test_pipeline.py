@@ -298,3 +298,23 @@ class TestGuidebookDocument:
         assert "الإصدار 14" in method and "2025-10" in method
         gaps = _section(bundle, "digital_gaps")
         assert "دون نصه" in gaps["notes"][0]
+
+
+class TestBannedWords:
+    """The ruling of 24 Nov 2026: a banned word goes to the retry; one that survives blocks publication."""
+
+    def test_reworded_by_the_retry(self, reference_2025, monkeypatch, tmp_path):
+        from .fakes import FakeGateway, install
+
+        install(monkeypatch, FakeGateway(banned_word="هيمنت"))
+        bundle, _ = _run(_request(reference_2025), tmp_path)
+        assert "هيمنت" not in bundle.narratives[Language.AR].report.executive_summary
+        assert not any(w.code == "narrative_banned_term" for w in bundle.warnings)
+
+    def test_reported_as_written_when_it_survives(self, reference_2025, monkeypatch, tmp_path):
+        from .fakes import FakeGateway, install
+
+        install(monkeypatch, FakeGateway(banned_word="هيمنت", banned_stays=True))
+        bundle, _ = _run(_request(reference_2025), tmp_path)
+        warning = next(w for w in bundle.warnings if w.code == "narrative_banned_term")
+        assert warning.detail["fields"]["executive_summary"] == ["وهيمنت"]

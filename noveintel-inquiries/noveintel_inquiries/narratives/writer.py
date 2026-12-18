@@ -10,7 +10,9 @@ the Full Report Prompt §6 checklist, applied rather than hoped for:
 * every number in the prose is checked against the context — a figure that is not
   there is sent back once with the list of offenders; one that survives the retry is
   reported as ``narrative_unverified_figures``;
-* banned words are replaced; the platform's fixed terms apply; list items lose any
+* a banned word (``narratives.terms``) is sent back in the same corrective retry, never
+  replaced; one that survives is reported as ``narrative_banned_term``, which blocks
+  publication; the platform's fixed terms apply; list items lose any
   leading number or bullet;
 * conditional fields are emptied when their input is absent, whatever the model wrote;
 * an initiative's ``addresses_cases`` and a use case's ``impact_cases`` are set from the
@@ -34,8 +36,9 @@ from ..models.narratives import (
 from ..core42 import CHAT_MODEL, Core42Client, tool_input
 from ..core42.tokens import ScopedThreadPoolExecutor
 from ..engine.text import to_western_digits
-from ..engine.wording import clean_list_item, fixed_terms, replace_banned
+from ..engine.wording import clean_list_item, fixed_terms
 from .prompts import narrative_system_prompt, translation_system_prompt
+from .terms import APPROVED_REPLACEMENTS, banned_in, banned_words
 
 __all__ = [
     "NarrativeOutcome", "PartOutcome", "write_narratives", "translate_part", "translate_narratives",
@@ -57,6 +60,7 @@ class NarrativeOutcome(BaseModel):
     unverified: list[str] = []
     incomplete: list[str] = []
     banned_hits: list[str] = []
+    banned: dict[str, list[str]] = {}   # field → banned words left after the retry, as written
     dropped_initiatives: int = 0
     error: str | None = None
 
@@ -222,8 +226,7 @@ def check_figures(narr: dict, context: dict) -> list[str]:
 
 
 def _clean_text(text: str, lang: str, hits: list[str]) -> str:
-    text, found = replace_banned(text, lang)
-    hits.extend(found)
+    hits.extend(banned_words(text))   # reported as written, never replaced
     return fixed_terms(text, lang)
 
 
@@ -357,20 +360,35 @@ def _filled(data: dict) -> int:
     return sum(1 for v in data.values() if v not in ("", [], None))
 
 
-def _retry_note(lang: str, offenders: list[str], draft: dict) -> str:
-    """An edit request: the previous draft, the figures to fix, everything else kept."""
+def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, list[str]] | None = None) -> str:
+    """An edit request: the previous draft, the figures and banned words to fix, everything else kept."""
     listed = ", ".join(offenders)
     previous = json.dumps(draft, ensure_ascii=False)
+    words = sorted({w for found in (banned or {}).values() for w in found})
     if lang == "ar":
+        fix = []
+        if offenders:
+            fix.append(f"وردت في مسودتك السابقة أرقام غير موجودة في السياق: {listed}. ")
+        if words:
+            fix.append("ووردت فيها كلمات ممنوعة: " + "، ".join(f"«{w}»" for w in words) + " (في الحقول "
+                       + "، ".join(sorted(banned)) + "). أعد صياغة كل جملة تتضمن إحداها دون أي صيغة منها؛ "
+                       "استخدم بدلاً منها: " + "، ".join(f"«{w}»" for w in APPROVED_REPLACEMENTS["ar"]) + ". ")
         return (
-            f"وردت في مسودتك السابقة أرقام غير موجودة في السياق: {listed}. "
-            "أعد المسودة نفسها كاملة بجميع حقولها ونصوصها كما هي، مع استبدال كل رقم من هذه الأرقام بالقيمة "
+            "".join(fix)
+            + "أعد المسودة نفسها كاملة بجميع حقولها ونصوصها كما هي، مع استبدال كل رقم من هذه الأرقام بالقيمة "
             "المطابقة في السياق حرفياً أو حذف العبارة التي تتضمنه. لا تترك حقلاً فارغاً كان مكتوباً.\n"
             f"المسودة السابقة:\n{previous}\n\nالسياق:"
         )
+    fix = []
+    if offenders:
+        fix.append(f"Your previous draft contained figures not in the context: {listed}. ")
+    if words:
+        fix.append("It also used banned words: " + ", ".join(f'"{w}"' for w in words) + " (in "
+                   + ", ".join(sorted(banned)) + "). Reword each sentence that carries one without any form of "
+                   "it; write instead: " + ", ".join(f'"{w}"' for w in APPROVED_REPLACEMENTS["en"]) + ". ")
     return (
-        f"Your previous draft contained figures not in the context: {listed}. "
-        "Return the same draft in full — every field and its text as written — replacing each of these "
+        "".join(fix)
+        + "Return the same draft in full — every field and its text as written — replacing each of these "
         "figures with the matching context value verbatim, or removing the phrase that carries it. Do not "
         "empty a field that had text.\n"
         f"Previous draft:\n{previous}\n\nContext:"
@@ -408,6 +426,7 @@ class PartOutcome(BaseModel):
     unverified: list[str] = []
     incomplete: list[str] = []
     banned_hits: list[str] = []
+    banned: dict[str, list[str]] = {}
     dropped: int = 0
     error: str | None = None
 
@@ -454,14 +473,20 @@ def _rounds(call: Callable[[str | None], dict], *, lang: str, model: type[BaseMo
         return None, [], "empty narrative"
 
     offenders = check_figures(draft, context)
-    if offenders:
-        logger.info("Narrative %s: figures not in the context: %s", label, offenders)
-        answer = attempt(_retry_note(lang, offenders, draft))
+    banned = banned_in(draft)
+    if offenders or banned:
+        logger.info("Narrative %s: figures not in the context: %s; banned words: %s", label, offenders, banned)
+        answer = attempt(_retry_note(lang, offenders, draft, banned))
         if answer and quality(answer) >= quality(draft):
-            found = check_figures(answer, context)
-            if len(found) <= len(offenders):
+            found, still = check_figures(answer, context), banned_in(answer)
+            # Figures first, then banned words; a tie keeps the first draft's figures.
+            if (len(found), _words(still)) <= (len(offenders), _words(banned)):
                 draft, offenders = answer, found
     return draft, offenders, None
+
+
+def _words(found: dict[str, list[str]]) -> int:
+    return sum(len(w) for w in found.values())
 
 
 def write_narratives(
@@ -550,7 +575,7 @@ def _finish(part: str, draft: dict, offenders: list[str], context: dict, lang: s
         data, hits, dropped = postprocess_part(part, draft, context, lang, sources, hidden)
         _EMPTY[part].model_validate(data)
         return PartOutcome(part=part, data=data, unverified=offenders, incomplete=incomplete,
-                           banned_hits=hits, dropped=dropped)
+                           banned_hits=hits, banned=banned_in(data), dropped=dropped)
     except (ValidationError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Narrative %s/%s unusable: %s", lang, part, exc)
         return PartOutcome(part=part, error=f"{type(exc).__name__}: {str(exc)[:300]}")
@@ -580,6 +605,7 @@ def combine(units: list[PartOutcome] | dict[str, PartOutcome]) -> NarrativeOutco
         unverified=sorted({f for u in units for f in u.unverified}),
         incomplete=[f for u in units for f in u.incomplete],
         banned_hits=sorted({h for u in units for h in u.banned_hits}),
+        banned={k: v for u in units for k, v in u.banned.items()},
         dropped_initiatives=sum(u.dropped for u in units),
     )
 

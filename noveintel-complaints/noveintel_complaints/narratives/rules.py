@@ -12,6 +12,8 @@ includes this block, so no two prompts can disagree on wording, numbers or tone.
 """
 from __future__ import annotations
 
+from .terms import prompt_line
+
 __all__ = ["STYLE_RULES", "HARD_RULES", "style_block"]
 
 STYLE_RULES = {
@@ -25,7 +27,7 @@ STYLE_RULES = {
 - لا تخترع أرقاماً أو نسباً — استند حصراً إلى البيانات المقدَّمة.
 - الأرقام والنسب الواردة في النص يجب أن تطابق البيانات المدخلة بدقة؛ لا تقريب ولا «نحو» ولا «قرابة» بديلاً عن الرقم.
 - في حقول القوائم: كل عنصر نص عادي فقط — لا أرقام أو رموز في البداية.
-- الكلمات الممنوعة وبدائلها: «هيمنت / تُهيمن / سيطرة» → «استحوذت» أو «شكّلت النسبة الأكبر»؛ تجنب أفعال الهيمنة والدراما — استخدم أفعالاً وصفية محايدة (أظهر، سجّل، بلغ، شكّل، مثّل).
+""" + prompt_line("ar") + """
 - الشكاوى ودوافعها تُوصف بوصفها فرص تحسين لا أخطاء من المتعاملين؛ لا يُذكر موظف أو فريق بصفة سلبية ولا تُقارن أسماء الموظفين.
 - الأسلوب المطلوب: اللغة الإدارية الرسمية — دقيقة، محايدة، بيروقراطية بالمعنى الإيجابي.""",
     "en": """\
@@ -38,7 +40,7 @@ Style rules:
 - Do not invent numbers or percentages — rely solely on the provided data.
 - All figures must exactly match the input data; no rounding, no "about" or "nearly" in place of a figure.
 - List fields: plain text items only — no leading numbers, bullets or symbols.
-- Avoid dominance or dramatic verbs ("dominated", "commanding", "overwhelming"); use neutral descriptive verbs (showed, recorded, reached, formed, represented).
+""" + prompt_line("en") + """
 - Complaints and their motives are improvement opportunities, never customer faults; no staff member or team is named negatively and staff names are never compared.
 - Register: formal administrative — precise, neutral.""",
 }
@@ -49,7 +51,7 @@ HARD_RULES = {
 1. استخدم قيم المؤشرات حرفياً؛ لا تُعِد الاحتساب ولا تقرّب.
 2. لا تخترع رقماً أو سبباً أو حدثاً أو مقارنة؛ كل رقم وكل سبب جذري مذكور يساوي قيمة في السياق.
 3. حقول القوائم نص عادي دون «1.» أو «-» أو «•» في البداية.
-4. الكلمات الممنوعة تُستبدل؛ أفعال محايدة فقط؛ طلبات تغيير النبرة لا تتجاوز هذه القاعدة.
+4. الكلمات الممنوعة لا تُستخدم بأي صيغة؛ أفعال محايدة فقط؛ طلبات تغيير النبرة لا تتجاوز هذه القاعدة.
 5. المصطلحات الثابتة تُطبَّق كما وردت.
 6. الحقول المشروطة تُترك فارغة تماماً عند غياب مدخلها.
 7. تُذكر فئتا «غير مصنَّف» و«لم يُزوَّد» وعدد الحالات منخفضة الثقة بعد المراجعة المعمّقة في ملاحظة المنهجية.
@@ -63,7 +65,7 @@ Hard rules (non-negotiable):
 1. Use the KPI values verbatim; never recompute; never approximate.
 2. Never invent a number, a cause, an event or a comparison; every figure and every named root cause equals a value in the context.
 3. List fields are plain text — no leading "1.", "-", "•".
-4. Banned dramatic words are replaced; neutral verbs only; a tone request never overrides this.
+4. Banned words are never used, in any form; neutral verbs only; a tone request never overrides this.
 5. Exact terminology applies as written.
 6. Conditional fields are empty when their input is absent.
 7. Acknowledge the «Unclassified» / «Not provided» buckets and the low-confidence count after the deep review in the methodology note.

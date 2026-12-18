@@ -139,7 +139,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs with stable keys and output ids (O8–O32) |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
-| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `section_omitted`, `english_export_unavailable`, … |
+| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_export_unavailable`, … |
 
 The report: the cover (total complaints · digital share · formal rejection rate · on-time
 closure · top category) · the executive summary · **01** general statistics and the

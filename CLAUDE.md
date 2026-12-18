@@ -78,7 +78,9 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   restates a rule differently is how two prompts start contradicting each other.
 - **The narrative pre-flight checklist is code** (`narratives/writer.py`): figures
   checked against the context with one corrective retry (a retry never replaces a more
-  complete draft), banned words replaced, fixed terms applied, lists cleaned,
+  complete draft; banned words go to the same retry and are never replaced —
+  `narratives/terms.py`, the 24 Nov 2026 list, matched by stem; a survivor is
+  `narrative_banned_term`, a publish gate), fixed terms applied, lists cleaned,
   conditional fields emptied, initiative counts taken from their reference.
 - **Required inputs are decided in one place**, `models/requests.py::
   missing_required_fields`: columns U1–U4 + U9, settings X2–X4, the taxonomy. The

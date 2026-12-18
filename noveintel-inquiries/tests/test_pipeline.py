@@ -253,6 +253,25 @@ class TestWarningsAndRules:
         warning = next(w for w in bundle.warnings if w.code == "narrative_unverified_figures")
         assert "98765" in warning.detail["figures"]
 
+    def test_a_banned_word_is_reworded_by_the_retry(self, adpf_labelled, monkeypatch, tmp_path):
+        from .fakes import FakeGateway, install
+
+        gateway = install(monkeypatch, FakeGateway(banned_word="هيمنت"))
+        bundle, _ = _run(_request(adpf_labelled), tmp_path)
+        assert "هيمنت" not in bundle.narratives[Language.AR].report.executive_summary
+        assert not any(w.code == "narrative_banned_term" for w in bundle.warnings)
+        assert gateway.calls.count("write_report_narratives") > 3   # the groups, then their retries
+
+    def test_a_banned_word_that_survives_blocks_publication(self, adpf_labelled, monkeypatch, tmp_path):
+        """Reported as written, never replaced; the platform treats the warning as blocking."""
+        from .fakes import FakeGateway, install
+
+        install(monkeypatch, FakeGateway(banned_word="هيمنت", banned_stays=True))
+        bundle, _ = _run(_request(adpf_labelled), tmp_path)
+        assert "وهيمنت" in bundle.narratives[Language.AR].report.executive_summary
+        warning = next(w for w in bundle.warnings if w.code == "narrative_banned_term")
+        assert warning.detail["language"] == "ar" and warning.detail["fields"]["executive_summary"] == ["وهيمنت"]
+
     def test_the_guidebook_gap_analysis_is_retired(self, adpf_labelled, gateway, tmp_path):
         bundle, _ = _run(_request(adpf_labelled), tmp_path)  # a guidebook is sent
         assert "assess_guidebook" not in gateway.calls and bundle.metrics["GAP_TABLE"] == []

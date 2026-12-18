@@ -119,7 +119,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs with Data Mapping §6 identities and Builder output ids (O1–O26) |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
-| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `section_omitted`, `metric_gap`, `english_export_unavailable`, … |
+| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_export_unavailable`, … |
 
 The report has the sections of the ADPF Q2 2026 sample output, which the BO confirmed
 (2026-10-14): the executive summary · **Section 01** general statistics and indicator

@@ -1002,6 +1002,13 @@ def _narrative_warnings(warnings: list[BundleWarning], lang: str, outcome) -> No
                     "field(s) unwritten even after a retry; they are empty in the report.",
             detail={"language": lang, "fields": outcome.incomplete},
         ))
+    if outcome.banned:
+        warnings.append(BundleWarning(
+            code="narrative_banned_term",
+            message=f"The {'Arabic' if lang == 'ar' else 'English'} narrative still uses banned word(s) after a "
+                    "corrective retry. Reword them before publishing.",
+            detail={"language": lang, "fields": outcome.banned},
+        ))
 
 
 def _glossary(metrics: dict[str, Any], tax, umbrellas, translations: dict[str, str], entity: EntityInfo,
