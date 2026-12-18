@@ -259,6 +259,7 @@ class TestPolling:
         response = client.get("/v1/jobs/nosuchjob")
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "job_not_found"
+        assert "nosuchjob" not in response.text   # an error never echoes a request value
 
     def test_a_failed_run_is_a_200_describing_a_failure(
         self, client, request_body, tmp_path

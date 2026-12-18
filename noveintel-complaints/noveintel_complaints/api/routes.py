@@ -329,7 +329,7 @@ async def get_job(job_id: str, jobs: JobStoreDep) -> JobState:
         raise ApiError(
             status.HTTP_404_NOT_FOUND,
             "job_not_found",
-            f"No job {job_id!r}. It was never accepted here, or it has expired.",
+            "No such job. It was never accepted here, or it has expired.",
         ) from exc
 
 
