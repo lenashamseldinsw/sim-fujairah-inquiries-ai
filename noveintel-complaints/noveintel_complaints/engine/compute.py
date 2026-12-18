@@ -165,6 +165,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     L = len(L_cases)
     supplied = set(inputs.parse_log.columns_mapped)
     has = lambda col: col in supplied and col not in inputs.parse_log.columns_present_but_empty  # noqa: E731
+    sla_classes = inputs.reference.sla_classes()
+    statuses = inputs.reference.status_vocabulary()
     out: dict[str, Any] = {}
     umbrella_by_id = {u.id: u for u in inputs.umbrellas}
     x8 = settings.root_cause_extraction or any(c.bundle for c in cases)
@@ -265,7 +267,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     }
 
     # ── O27 · Handling outcome — exclusive, summing to S ───────────────────────
-    has_status = has("status")
+    has_status = has("status") and bool(statuses.approved or statuses.rejected or statuses.completed)
     outcome_counter = Counter(c.outcome or UNSPECIFIED for c in cases)
     outcome_keys = [k for k in OUTCOMES if k != UNSPECIFIED or outcome_counter.get(k)]
     out["OUTCOME"] = {
@@ -315,7 +317,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     }
 
     # ── O4 / O10 / O32 · Timeliness against the SLA registry ───────────────────
-    out.update(_timeliness(cases, settings, has_severity, has_closed, has("sla_status")))
+    out.update(_timeliness(cases, sla_classes, has_severity, has_closed, has("sla_status")))
 
     # ── X16 · Acknowledgement ──────────────────────────────────────────────────
     if has("accepted_datetime") and settings.acknowledgement_target_hours:
@@ -457,13 +459,13 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
                 "target_en": sla_target_label(c.target, c.unit, "en"),
                 "kpi_target_pct": c.kpi_target_pct,
             }
-            for c in settings.sla_classes
+            for c in sla_classes
         ],
         "working_calendar": settings.working_calendar,
         "public_holidays": len(settings.public_holidays),
         "acknowledgement_target_hours": settings.acknowledgement_target_hours,
         "duplicate_keywords": list(settings.duplicate_keywords),
-        "status_vocabulary": settings.status_vocabulary.model_dump(),
+        "status_vocabulary": statuses.model_dump(),
     }
 
     # ── O20 · Comparison (R9) ──────────────────────────────────────────────────
@@ -481,11 +483,11 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
 # ── Timeliness ───────────────────────────────────────────────────────────────
 
 
-def _timeliness(cases: list[Case], settings: TenantSettings, has_severity: bool, has_closed: bool,
+def _timeliness(cases: list[Case], sla_classes: list, has_severity: bool, has_closed: bool,
                 has_flag: bool) -> dict[str, Any]:
     """O4 (overall and per class), O10 (bands per class), O32 (compliance by class), and
     the CRM flag as a separate figure over the same closed cases (C-2)."""
-    available = has_severity and has_closed
+    available = has_severity and has_closed and bool(sla_classes)
     closed = [c for c in cases if c.is_closed]
     measured = [c for c in closed if c.on_time is not None]
     on_time = sum(1 for c in measured if c.on_time)
@@ -499,11 +501,11 @@ def _timeliness(cases: list[Case], settings: TenantSettings, has_severity: bool,
     }
 
     classes = []
-    keys = [c.key for c in settings.sla_classes]
+    keys = [c.key for c in sla_classes]
     present = Counter(c.sla_class for c in cases)
     if present.get(UNSPECIFIED):
         keys.append(UNSPECIFIED)
-    by_key = {c.key: c for c in settings.sla_classes}
+    by_key = {c.key: c for c in sla_classes}
     for key in keys:
         members = [c for c in cases if c.sla_class == key]
         cls = by_key.get(key)
@@ -846,7 +848,7 @@ def _gaps(inputs: ComputeInputs, out: dict[str, Any], has) -> tuple[list[dict[st
             "en": f"The CRM flags {n} case(s) as on time that the opening and closure timestamps show past their class target.",
         })
     if not inputs.settings.public_holidays and any(
-        c.unit.value != "calendar_hours" for c in inputs.settings.sla_classes
+        c.unit.value != "calendar_hours" for c in inputs.reference.sla_classes()
     ):
         notes.append({
             "column": "public_holidays",

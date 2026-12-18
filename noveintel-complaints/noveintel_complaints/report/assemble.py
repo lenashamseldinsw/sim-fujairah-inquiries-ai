@@ -729,7 +729,7 @@ def _methodology(p: _Page) -> dict:
     source_rows.append([
         framework[0] if ar else framework[1],
         "فئات مستوى الخدمة ومستهدفاتها ومؤشرات الأداء" if ar else "SLA classes, targets and KPIs",
-        f"{len(settings.sla_classes)} " + ("فئات" if ar else "classes"),
+        f"{len(m['SLA_REGISTRY']['classes'])} " + ("فئات" if ar else "classes"),
         "—",
     ])
     gb = sources_meta.get("guidebook")

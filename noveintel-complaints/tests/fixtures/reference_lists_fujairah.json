@@ -1,0 +1,58 @@
+{
+ "_note": "Fujairah's lists as the tests send them: the values the service used as defaults before the BO ruled out client presets (2026-12-18). The categories are tests/fixtures/complaint_categories_fujairah.json.",
+ "deadline_registry": [
+  {
+   "key": "urgent",
+   "name_ar": "عاجلة",
+   "name_en": "Urgent",
+   "severity_values": [
+    "طلب حرج",
+    "حرج",
+    "عاجل"
+   ],
+   "target": 24,
+   "unit": "calendar_hours",
+   "kpi_target_pct": 100
+  },
+  {
+   "key": "normal",
+   "name_ar": "عادية",
+   "name_en": "Normal",
+   "severity_values": [
+    "طلب روتيني",
+    "روتيني",
+    "عادي"
+   ],
+   "target": 5,
+   "unit": "working_days",
+   "kpi_target_pct": 100
+  },
+  {
+   "key": "complex",
+   "name_ar": "معقدة",
+   "name_en": "Complex",
+   "severity_values": [
+    "طلب معقد",
+    "معقد"
+   ],
+   "target": 15,
+   "unit": "working_days",
+   "kpi_target_pct": 100
+  }
+ ],
+ "status_values": {
+  "تم الموافقة على الحل": "approved",
+  "طلب مرفوض": "rejected",
+  "طلب منجز": "completed"
+ },
+ "rejection_keywords": {
+  "مكرر": "duplicate",
+  "مكررة": "duplicate",
+  "سبق تقديم": "duplicate",
+  "سبق وأن تم": "duplicate",
+  "خارج الاختصاص": "out_of_jurisdiction",
+  "خارج اختصاص": "out_of_jurisdiction",
+  "ليس من اختصاص": "out_of_jurisdiction",
+  "غير مختص": "out_of_jurisdiction"
+ }
+}

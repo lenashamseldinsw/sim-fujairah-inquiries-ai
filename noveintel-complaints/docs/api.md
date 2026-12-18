@@ -100,7 +100,7 @@ curl -s -X POST localhost:8000/v1/complaints/validate \
     "label_columns_supplied": [], "system_columns_dropped": [],
     "sensitive_columns_excluded": ["resolved_by"], "scope": "complaints"
   },
-  "taxonomy": "complaint_categories_v1",
+  "taxonomy": "complaint_categories",
   "root_cause_extraction": false
 }
 ```
@@ -148,19 +148,20 @@ curl -s -X POST localhost:8000/v1/complaints \
   ],
   "settings": {
     "source_system": "CRM",
-    "sla_classes": [
-      { "key": "urgent",  "name_ar": "عاجلة",  "name_en": "Urgent",  "severity_values": ["طلب حرج"],    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 },
-      { "key": "normal",  "name_ar": "عادية",  "name_en": "Normal",  "severity_values": ["طلب روتيني"], "target": 5,  "unit": "working_days",   "kpi_target_pct": 100 },
-      { "key": "complex", "name_ar": "معقدة",  "name_en": "Complex", "severity_values": ["طلب معقد"],   "target": 15, "unit": "working_days",   "kpi_target_pct": 100 }
-    ],
     "working_calendar": "Mon–Fri 07:30–15:30",
     "public_holidays": ["2025-12-02", "2025-12-03"],
-    "status_vocabulary": { "approved": ["تم الموافقة على الحل"], "rejected": ["طلب مرفوض"], "completed": ["طلب منجز"] },
     "duplicate_keywords": ["مكرر"],
     "root_cause_extraction": false
   },
   "reference_lists": {
-    "taxonomy": "complaint_categories_v1",
+    "taxonomy": { "id": "complaint_categories", "categories": [{ "name_ar": "شكاوى أمنية وجنائية", "name_en": "Security and criminal complaints" }, "…"] },
+    "deadline_registry": [
+      { "key": "urgent",  "name_ar": "عاجلة",  "name_en": "Urgent",  "severity_values": ["طلب حرج"],    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 },
+      { "key": "normal",  "name_ar": "عادية",  "name_en": "Normal",  "severity_values": ["طلب روتيني"], "target": 5,  "unit": "working_days",   "kpi_target_pct": 100 },
+      { "key": "complex", "name_ar": "معقدة",  "name_en": "Complex", "severity_values": ["طلب معقد"],   "target": 15, "unit": "working_days",   "kpi_target_pct": 100 }
+    ],
+    "status_values": { "تم الموافقة على الحل": "approved", "طلب مرفوض": "rejected", "طلب منجز": "completed" },
+    "rejection_keywords": { "مكرر": "duplicate", "خارج الاختصاص": "out_of_jurisdiction" },
     "faq_catalogue": [{ "question_ar": "كيف أتابع بلاغاً قدمته سابقاً؟" }],
     "guidebook": { "title": "دليل الخدمات", "pages": 160, "year": "2025", "entries": [{ "title": "…", "text": "…" }] }
   },
@@ -205,7 +206,7 @@ documented NoveAI palette. Send the logo as `logo_base64`.
 **`include_english=false`** skips the English translation and document. The narrative
 is written once, in Arabic, in three groups side by side; each group's English
 translation starts the moment that group is final. It needs English names for the
-categories (the preset has them).
+categories (the request's categories carry them; the neutral set has them).
 
 **`sections`** switches on the optional sections (Module 06) by name: the key or its
 printed title in Arabic or English — case, spacing, hyphens and Arabic diacritics do not

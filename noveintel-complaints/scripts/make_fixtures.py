@@ -99,7 +99,9 @@ def to_records(frame: Any, key) -> list[dict[str, Any]]:
 
 
 def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any) -> dict[str, Any]:
-    references: dict[str, Any] = {"taxonomy": args.taxonomy}
+    references: dict[str, Any] = {k: v for k, v in args.lists.items() if not k.startswith("_")} if args.lists else {}
+    if args.taxonomy:
+        references["taxonomy"] = args.taxonomy
     if args.guidebook:
         references["guidebook"] = json.loads(args.guidebook.read_text(encoding="utf-8"))
     sections = ["customer_journey", "digital_gaps", "ai_use_cases"] if args.optional else None
@@ -126,8 +128,11 @@ def main() -> int:
     parser.add_argument("--sample", type=int, default=25)
     parser.add_argument("--map", action="append", default=[], metavar="HEADER=FIELD",
                         help="Map a header to a canonical field; repeatable.")
-    parser.add_argument("--taxonomy", default="complaint_categories_v1",
-                        help="A preset name, or a path to a category-list JSON.")
+    parser.add_argument("--taxonomy", type=Path, default=None,
+                        help="The tenant's categories, a JSON file. Omitted: the platform's neutral set.")
+    parser.add_argument("--lists", type=Path, default=None,
+                        help="A JSON file with the tenant's deadline_registry, status_values and "
+                             "rejection_keywords (tests/fixtures/reference_lists_fujairah.json).")
     parser.add_argument("--guidebook", type=Path, default=None, help="A guidebook JSON for the gap analysis.")
     parser.add_argument("--optional", action="store_true", help="Switch on the optional sections.")
     parser.add_argument("--x8", action="store_true", help="Turn root-cause extraction on.")
@@ -136,8 +141,10 @@ def main() -> int:
     args = parser.parse_args()
 
     overrides = dict(item.split("=", 1) for item in args.map)
-    if Path(args.taxonomy).is_file():
-        args.taxonomy = json.loads(Path(args.taxonomy).read_text(encoding="utf-8"))
+    if args.taxonomy:
+        args.taxonomy = json.loads(args.taxonomy.read_text(encoding="utf-8"))
+    if args.lists:
+        args.lists = json.loads(args.lists.read_text(encoding="utf-8"))
     key = mapper(overrides)
     records = to_records(read_export(args.export, args.header, args.sheet, key), key)
     if not records:

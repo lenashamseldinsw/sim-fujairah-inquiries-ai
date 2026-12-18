@@ -119,8 +119,8 @@ class GenerateComplaintsReportRequest(BaseModel):
     )
     reference_lists: ReferenceLists = Field(
         default_factory=ReferenceLists,
-        description="The tenant's reference lists. ``taxonomy`` defaults to the preset "
-        "'complaint_categories_v1'.",
+        description="The tenant's reference lists. Without ``taxonomy`` the run uses the "
+        "platform's neutral categories.",
     )
     history: History | None = Field(
         default=None,

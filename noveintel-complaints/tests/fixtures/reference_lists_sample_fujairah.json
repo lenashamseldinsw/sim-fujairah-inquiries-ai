@@ -1,0 +1,31 @@
+{
+  "taxonomy": [
+    {"ar": "شكاوى على الخدمات المرورية", "en": "Traffic services complaints"},
+    {"ar": "شكاوى أمنية وجنائية", "en": "Security and criminal complaints"},
+    {"ar": "شكاوى شهادات وتصاريح", "en": "Certificates and permits complaints"},
+    {"ar": "شكاوى خارج الاختصاص والأخرى", "en": "Out-of-jurisdiction and other complaints"},
+    {"ar": "شكاوى مكررة (مرفوضة)", "en": "Duplicate complaints (rejected)"},
+    {"ar": "شكاوى بلا تصنيف خدمي", "en": "Complaints with no service class"}
+  ],
+  "deadline_registry": [
+    {"class": {"ar": "عاجلة", "en": "Urgent"}, "severity_value": "طلب حرج", "target": 24, "unit": "hours", "kpi_target": 100},
+    {"class": {"ar": "عادية", "en": "Normal"}, "severity_value": "طلب روتينى", "target": 5, "unit": "working_days", "kpi_target": 100},
+    {"class": {"ar": "معقدة", "en": "Complex"}, "severity_value": "طلب معقد", "target": 15, "unit": "working_days", "kpi_target": 100}
+  ],
+  "status_values": {
+    "تم الموافقة على الحل": "approved",
+    "طلب مرفوض": "rejected",
+    "طلب منجز": "completed"
+  },
+  "rejection_keywords": {
+    "مكرر": "duplicate",
+    "خارج الاختصاص": "out_of_jurisdiction"
+  },
+  "guidebook": {
+    "file": "Fujairah Police - Customer Services Guidebook (160 pp, digital-gap reference list).pdf",
+    "document_type": "TD-01",
+    "edition": "14",
+    "document_date": "2025-10",
+    "language": "ar"
+  }
+}

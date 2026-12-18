@@ -33,10 +33,9 @@ Self-contained: nothing here imports from the Inquiries service or the ingestion
   requests are; inquiries, suggestions and praise that arrived in the complaints queue
   are **mis-routed** — counted, listed by redacted case id, never analysed (C-5). The
   hand-over to Domain 03 is not built yet (the BO will settle it in person).
-- **Timeliness is an SLA registry** (X2): one class per severity group, each with its
+- **Timeliness is an SLA registry** (`reference_lists.deadline_registry`): one class per severity group, each with its
   target, unit (calendar hours · working hours · working days) and KPI target, set by the
-  tenant. Default: urgent 24 calendar hours, normal 5 working days, complex 15 working
-  days, 100% each. On-time is always computed from the timestamps over closed cases; the
+  tenant — there is no default; without it timeliness reads "not available". On-time is always computed from the timestamps over closed cases; the
   CRM's own flag (U11) is shown beside it as "as recorded by the CRM", over the same
   closed cases (C-2, re-ruled). Overdue is measured at the end of the period, so a re-run
   reproduces it. A single-target tenant is a one-class registry.
@@ -91,10 +90,12 @@ uv run pytest                                                # 414 tests, no net
                    "شدة الطلب": "طلب روتينى", "الحالة": "تم الموافقة على الحل", "نوع المكالمة": "شكاوى",
                    "تاريخ الإنشاء": "2025-04-21 10:22:23", "تاريخ إغلاق الطلب": "2025-04-25 08:10:35",
                    "إغلاق الطلب خلال الوقت المحدد": "نعم", "قناه تقديم الخدمة": "تطبيق الهاتف" } ],
-  "settings":  { "sla_classes": [ { "key": "urgent", "name_ar": "عاجلة", "severity_values": ["طلب حرج"],
-                                    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
-                 "public_holidays": ["2025-12-02"] },
-  "reference_lists": { "taxonomy": "complaint_categories_v1", "guidebook": { "…": "…" } },
+  "settings":  { "public_holidays": ["2025-12-02"] },
+  "reference_lists": { "taxonomy": { "categories": [ "…" ] },
+                       "deadline_registry": [ { "key": "urgent", "name_ar": "عاجلة", "severity_values": ["طلب حرج"],
+                                                "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
+                       "status_values": { "تم الموافقة على الحل": "approved", "طلب مرفوض": "rejected" },
+                       "rejection_keywords": { "مكرر": "duplicate" }, "guidebook": { "…": "…" } },
   "history":   { "previous_period": { "label_ar": "عام 2024", "total_cases": 230, "on_time_pct": 88.1 } },
   "entity":    { "name_ar": "…", "name_en": "…" },
   "options":   { "include_english": true, "sections": ["customer_journey", "digital_gaps", "ai_use_cases"] }
@@ -107,9 +108,12 @@ uv run pytest                                                # 414 tests, no net
   them. Identity columns — and *resolved by*, which names staff — redact their own row's
   text and are dropped (R3).
 - **`settings`** — X1–X16, every one with its default (see `docs/schema.md`).
-- **`reference_lists`** — the complaint categories (default: the preset
-  `complaint_categories_v1`, the reference tenant's six), and optionally the published
-  FAQ catalogue, vocabulary overrides, the service guidebook and the confirmed umbrellas.
+- **`reference_lists`** — the tenant's complaint categories (none sent: the platform's
+  neutral set — there are no client presets), the deadline registry, the status values
+  and the rejection keywords, and optionally the published FAQ catalogue, vocabulary
+  overrides, the service guidebook and the confirmed umbrellas. Without the registry
+  timeliness reads "not available"; without the status values so do the handling outcome
+  and the formal rejection rate.
 - **`history`** — the stored snapshot of an earlier run, for the comparison (R9).
 - **`entity`** — identity and branding.
 - **`options.sections`** — the optional sections to switch on; the core is always shown.
@@ -171,7 +175,6 @@ noveintel_complaints/
 │                          gaps), faqs (the six priority questions)
 ├── narratives/            LAYER 3 — prompts, rules, context, writer, translate
 ├── report/                assemble, labels, word (sword-word-builder, the wheel in vendor/), workbook
-├── resources/             complaint_categories_v1.json — the default categories
 ├── core42/                the Core42 gateway integration
 ├── jobs/  storage/        the async job layer and document stores
 fixtures/                  the guidebook; request bodies made locally (git-ignored)
@@ -195,7 +198,7 @@ duplicates and near-duplicates work as in Inquiries.
 
 **The rules D9–D12** (`engine/handling.py`) run after classification, because D11 reads
 the category: the category's implied reason first (a duplicate or out-of-jurisdiction
-category), then the resolution keywords (X13), else "other" — no model (C-15). Working
+category), then the resolution keywords (`reference_lists.rejection_keywords`), else "other" — no model (C-15). Working
 days start the day after the opening, skip the tenant's weekend and holidays, and end at
 the close of the n-th working day.
 

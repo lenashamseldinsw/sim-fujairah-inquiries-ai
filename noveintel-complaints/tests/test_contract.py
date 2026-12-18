@@ -17,6 +17,7 @@ from noveintel_complaints.models import (
     EntityInfo,
     GenerateComplaintsReportRequest,
     ComplaintRecord,
+    ReferenceLists,
     TenantSettings,
     missing_fields_message,
     missing_required_fields,
@@ -152,8 +153,7 @@ class TestSettings:
         assert s.focus_categories_count == 2
         assert s.calendar().weekdays == [0, 1, 2, 3, 4]   # the UAE federal working week
         assert not s.root_cause_extraction and not s.agent_level_reporting   # X8 off for complaints (C-8)
-        assert [(c.key, c.target, c.unit.value) for c in s.sla_classes] == [
-            ("urgent", 24, "calendar_hours"), ("normal", 5, "working_days"), ("complex", 15, "working_days")]
+        assert not hasattr(s, "sla_classes") and not hasattr(s, "status_vocabulary")   # reference lists now
         assert (s.frictions_count, s.priority_faqs, s.initiatives_count) == (6, 6, 6)
         assert s.duplicate_keywords == ["مكرر"] and s.acknowledgement_target_hours == 24
 
@@ -174,27 +174,51 @@ class TestSettings:
 
     def test_sla_class_keys_are_unique(self):
         with pytest.raises(ValidationError):
-            TenantSettings(sla_classes=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "working_days"},
-                                        {"key": "a", "name_ar": "ب", "target": 2, "unit": "working_days"}])
+            ReferenceLists(deadline_registry=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "working_days"},
+                                              {"key": "a", "name_ar": "ب", "target": 2, "unit": "working_days"}])
 
     def test_an_sla_class_needs_a_known_unit(self):
         with pytest.raises(ValidationError):
-            TenantSettings(sla_classes=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "fortnights"}])
+            ReferenceLists(deadline_registry=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "fortnights"}])
 
 
 class TestReferenceLists:
-    def test_the_preset_and_a_list_are_both_accepted(self, request_body):
-        request_body["reference_lists"] = {"taxonomy": "complaint_categories_v1"}
+    def test_a_list_is_accepted_and_a_preset_name_refused(self, request_body):
+        """BO (2026-12-18): no client presets."""
+        request_body["reference_lists"] = {"taxonomy": {"categories": [{"name_ar": "فئة", "rejection_reason": "duplicate"}]}}
         GenerateComplaintsReportRequest.model_validate(request_body)
-        request_body["reference_lists"]["taxonomy"] = {
-            "categories": [{"name_ar": "فئة", "rejection_reason": "duplicate"}]
-        }
-        GenerateComplaintsReportRequest.model_validate(request_body)
+        for name in ("complaint_categories_v1", "no_such_preset"):
+            request_body["reference_lists"] = {"taxonomy": name}
+            with pytest.raises(ValidationError):
+                GenerateComplaintsReportRequest.model_validate(request_body)
 
-    def test_an_unknown_preset_is_refused(self, request_body):
-        request_body["reference_lists"] = {"taxonomy": "no_such_preset"}
+    def test_no_categories_means_the_neutral_set(self):
+        from noveintel_complaints.engine.taxonomy import load_taxonomy
+
+        tax = load_taxonomy(None)
+        assert [c.name_en for c in tax.taxonomy.categories] == [
+            "Service quality", "Delay in completion", "Staff conduct", "Digital channels and systems",
+            "Policies and fees", "Other"]
+        assert tax.other == "أخرى"
+
+    def test_status_values_and_keywords_take_the_bo_shape(self):
+        refs = ReferenceLists(status_values={"تم الموافقة على الحل": "approved", "طلب مرفوض": "rejected"},
+                              rejection_keywords={"مكرر": "duplicate", "خارج الاختصاص": "out_of_jurisdiction"})
+        vocab = refs.status_vocabulary()
+        assert vocab.approved == ["تم الموافقة على الحل"] and vocab.rejected == ["طلب مرفوض"] and vocab.completed == []
+        assert vocab.rejection_keywords == {"duplicate": ["مكرر"], "out_of_jurisdiction": ["خارج الاختصاص"]}
         with pytest.raises(ValidationError):
-            GenerateComplaintsReportRequest.model_validate(request_body)
+            ReferenceLists(status_values={"مغلق": "closed"})
+
+    def test_the_bo_sample_is_a_valid_request(self, request_body):
+        from .sample_lists import from_bo_sample
+
+        request_body["reference_lists"] = from_bo_sample()
+        request = GenerateComplaintsReportRequest.model_validate(request_body)
+        refs = request.reference_lists
+        assert [c.key for c in refs.deadline_registry] == ["urgent", "normal", "complex"]
+        assert refs.deadline_registry[0].unit.value == "calendar_hours"
+        assert len(refs.taxonomy.categories) == 6
 
 
 class TestEntity:

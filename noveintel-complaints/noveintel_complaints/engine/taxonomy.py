@@ -4,24 +4,40 @@ The complaint categories (D2), indexed for the rule chain, the model and the eng
 The tenant's categories are a Module 03 reference list (BO ruling C-4): one flat list,
 each category with its assignment signals, the rejection reason it implies (D11), and
 the description and digital-transformation potential the category table prints (O13).
-A request names a built-in preset or sends its own list; either way the run works from
-one ``CategoryIndex``.
+Every tenant sends its own list; a request that sends none is classified into the
+platform's neutral set (BO, 2026-12-18). Either way the run works from one
+``CategoryIndex``.
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from functools import lru_cache
-from pathlib import Path
 
 from ..models.reference import ComplaintCategory, ComplaintTaxonomy
 from .text import clean_label, fold_header, fold_text
 
-__all__ = ["CategoryIndex", "DEFAULT_PRESET", "load_taxonomy", "PRESETS"]
+__all__ = ["CategoryIndex", "NEUTRAL_CATEGORIES", "load_taxonomy"]
 
-_RESOURCES = Path(__file__).resolve().parent.parent / "resources"
-PRESETS = {"complaint_categories_v1": _RESOURCES / "complaint_categories_v1.json"}
-DEFAULT_PRESET = "complaint_categories_v1"
+# The platform's neutral categories, for a tenant that sends none (BO, 2026-12-18). The
+# BO named them in English; the Arabic names are ours, awaiting the BO's confirmation.
+NEUTRAL_CATEGORIES = ComplaintTaxonomy(
+    id="neutral_categories",
+    version="v1",
+    other_category="أخرى",
+    categories=[
+        ComplaintCategory(name_ar="جودة الخدمة", name_en="Service quality",
+                          guidance="The service itself fell short: wrong, incomplete or poor outcome."),
+        ComplaintCategory(name_ar="التأخر في الإنجاز", name_en="Delay in completion",
+                          guidance="The service or a reply took longer than promised or expected."),
+        ComplaintCategory(name_ar="سلوك الموظفين", name_en="Staff conduct",
+                          guidance="How an employee treated the customer: manner, attitude, conduct."),
+        ComplaintCategory(name_ar="القنوات والأنظمة الرقمية", name_en="Digital channels and systems",
+                          guidance="The app, website, portal or another system failed or could not be used."),
+        ComplaintCategory(name_ar="السياسات والرسوم", name_en="Policies and fees",
+                          guidance="The rule, requirement, decision or fee itself is what the customer objects to."),
+        ComplaintCategory(name_ar="أخرى", name_en="Other",
+                          guidance="None of the above."),
+    ],
+)
 
 _OTHER_NAMES = {fold_text("أخرى"), fold_text("اخرى"), fold_text("other")}
 
@@ -117,21 +133,10 @@ class CategoryIndex:
         return next((name for marker, name in self.markers if marker and marker in folded_resolution), None)
 
 
-@lru_cache(maxsize=4)
-def _preset(name: str) -> ComplaintTaxonomy:
-    data = json.loads(PRESETS[name].read_text(encoding="utf-8"))
-    return ComplaintTaxonomy.model_validate(data)
-
-
-def load_taxonomy(value: ComplaintTaxonomy | str | None) -> CategoryIndex:
-    """Index a request's categories — a list, a preset's name, or the default preset."""
+def load_taxonomy(value: ComplaintTaxonomy | None) -> CategoryIndex:
+    """Index a request's categories, or the neutral set when it sent none."""
     if value is None:
-        value = DEFAULT_PRESET
-    if isinstance(value, str):
-        if value not in PRESETS:
-            raise ValueError(f"Unknown taxonomy preset {value!r}.")
-        taxonomy = _preset(value)
-        return CategoryIndex.build(taxonomy, label=f"{value} ({taxonomy.version or 'v1'})")
+        value = NEUTRAL_CATEGORIES
     label = value.id or "tenant categories"
     if value.version:
         label = f"{label} ({value.version})"

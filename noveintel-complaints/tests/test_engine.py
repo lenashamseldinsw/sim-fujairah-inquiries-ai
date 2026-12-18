@@ -23,18 +23,20 @@ from noveintel_complaints.engine.taxonomy import load_taxonomy
 from noveintel_complaints.engine.text import clean_label, fold_text
 from noveintel_complaints.models import ComplaintRecord, ReferenceLists, SlaClass, TenantSettings
 from noveintel_complaints.models.settings import WorkingCalendar
+from .sample_lists import fujairah_lists
 
 
-def _engine(rows, settings=None):
+def _engine(rows, settings=None, refs=None):
     settings = settings or TenantSettings()
+    refs = refs or ReferenceLists.model_validate(fujairah_lists())
     records = [ComplaintRecord.model_validate(r) for r in rows]
     parsed = parse_records(records, settings)
-    tax = load_taxonomy(None)
+    tax = load_taxonomy(refs.taxonomy)
     apply_frozen(parsed.cases, tax, UmbrellaRegistry([]))
     period = period_from_datetimes([r.opened_datetime for r in records])
-    apply_handling(parsed.cases, settings, tax, period_close(period))
+    apply_handling(parsed.cases, settings, tax, period_close(period), refs)
     metrics = compute(ComputeInputs(cases=parsed.cases, settings=settings, taxonomy=tax, period=period,
-                                    parse_log=parsed.log, reference=ReferenceLists()))
+                                    parse_log=parsed.log, reference=refs))
     return metrics, parsed.cases
 
 
@@ -214,7 +216,7 @@ class TestRules:
         return Calendar(WorkingCalendar.parse("Mon–Fri 07:30–15:30"), list(holidays))
 
     def test_d9_through_the_registry(self):
-        registry = TenantSettings().sla_classes
+        registry = ReferenceLists.model_validate(fujairah_lists()).sla_classes()
         assert sla_class_of("طلب حرج", registry) == "urgent"
         assert sla_class_of("طلب روتيني", registry) == "normal"   # ي / ى fold alike
         assert sla_class_of("طلب معقد", registry) == "complex"
@@ -241,10 +243,10 @@ class TestRules:
 
     def test_a_single_target_tenant_is_a_one_class_registry(self, reference_2025):
         """§5 rule 5: the Inquiries case — one target — is the same engine."""
-        settings = TenantSettings(sla_classes=[SlaClass(key="all", name_ar="الكل", name_en="All",
-                                                        severity_values=["طلب روتينى", "طلب حرج", "طلب معقد"],
-                                                        target=2, unit="working_days")])
-        m, _ = _engine(reference_2025, settings)
+        refs = ReferenceLists.model_validate({**fujairah_lists(), "deadline_registry": [
+            SlaClass(key="all", name_ar="الكل", name_en="All", severity_values=["طلب روتينى", "طلب حرج", "طلب معقد"],
+                     target=2, unit="working_days")]})
+        m, _ = _engine(reference_2025, refs=refs)
         assert [c["key"] for c in m["SLA_BY_CLASS"]] == ["all"]
         assert m["SLA_BY_CLASS"][0]["cases"] == 241
 
@@ -313,3 +315,41 @@ class TestComputeOthers:
 
     def test_pct(self):
         assert pct(1, 3) == 33.3 and pct(0, 0) is None and pct(3999, 4000) == 99.98
+
+
+class TestReferenceListsNotPresets:
+    """BO (2026-12-18): the deadline registry, status values and rejection keywords are the
+    tenant's reference lists; there are no client defaults."""
+
+    _KEYS = ("TIMELINESS", "OUTCOME", "REJECTION", "REJECTION_REASONS", "SLA_BY_CLASS")
+
+    @pytest.mark.parametrize("period", ["reference_2025", "reference_q1_2026"])
+    def test_the_bo_sample_lists_give_the_same_figures(self, period, request):
+        from .sample_lists import from_bo_sample
+
+        rows = request.getfixturevalue(period)
+        bo = {**from_bo_sample(), "taxonomy": fujairah_lists()["taxonomy"]}
+        a, _ = _engine(rows)
+        b, _ = _engine(rows, refs=ReferenceLists.model_validate(bo))
+        for key in self._KEYS:
+            assert a[key] == b[key], key
+
+    def test_without_a_registry_timeliness_is_not_available(self, reference_2025):
+        lists = fujairah_lists()
+        lists.pop("deadline_registry")
+        m, cases = _engine(reference_2025, refs=ReferenceLists.model_validate(lists))
+        assert not m["TIMELINESS"]["available"]
+        assert all(c.deadline is None and c.on_time is None for c in cases)
+
+    def test_without_status_values_the_outcome_is_not_available(self, reference_2025):
+        lists = fujairah_lists()
+        lists.pop("status_values")
+        m, _ = _engine(reference_2025, refs=ReferenceLists.model_validate(lists))
+        assert not m["OUTCOME"]["available"] and not m["REJECTION"]["available"]
+
+    def test_a_status_with_hidden_direction_marks_and_a_trailing_space_matches(self, reference_2025):
+        """The BO's note: «تم الموافقة على الحل» arrives with RTL marks and a trailing space."""
+        rows = [dict(r) for r in reference_2025 if r.get("closed_datetime")][:1]
+        rows[0]["status"] = "‏‏تم الموافقة على الحل "
+        _, cases = _engine(rows)
+        assert [c.outcome for c in cases] == ["approved"]

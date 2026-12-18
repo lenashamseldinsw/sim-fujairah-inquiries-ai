@@ -5,11 +5,17 @@ The Domain Definition Sheet §7 routes these to Module 03's reference-list amend
 (OCL). Until that store exists the platform sends them on the request, like the
 identity pack.
 
-* **taxonomy** — the complaint categories (D2), a Module 03 reference list (BO ruling
-  C-4). Either the list itself or the name of a built-in preset;
-  ``"complaint_categories_v1"`` — the reference tenant's six categories — is the
-  default content and is used when the request sends none. Each category can carry
-  the rejection reason it implies (D11) and its digital-transformation potential (O13).
+* **taxonomy** — the complaint categories (D2), the tenant's own. There are no client
+  presets (BO, 2026-12-18): a request that sends none is classified into the platform's
+  neutral set (``engine.taxonomy.NEUTRAL_CATEGORIES``). Each category can carry the
+  rejection reason it implies (D11) and its digital-transformation potential (O13).
+* **deadline_registry** — the SLA classes: severity values, target, unit, KPI target.
+  Without it no deadline is computed and timeliness reads "not available".
+* **status_values** — recorded status → approved / rejected / completed. Without it the
+  handling outcome and the formal rejection rate read "not available".
+* **rejection_keywords** — a keyword in the resolution → the rejection reason it
+  implies, read after the category. Without it a rejection is "other" unless its
+  category implies a reason.
 * **faq_catalogue** — optional. The tenant's published FAQs: with it each priority
   FAQ is marked published / not published; without it that column is omitted
   (BO ruling C-18).
@@ -27,7 +33,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .settings import SlaClass, StatusVocabulary
 
 __all__ = [
     "ComplaintCategory",
@@ -40,13 +48,13 @@ __all__ = [
     "ReferenceLists",
     "RejectionReason",
     "TaxonomyExample",
-    "TaxonomyPreset",
+    "HandlingOutcome",
     "Umbrella",
     "UmbrellaSet",
     "VocabularyOverrides",
 ]
 
-TaxonomyPreset = Literal["complaint_categories_v1"]
+HandlingOutcome = Literal["approved", "rejected", "completed"]
 RejectionReason = Literal["duplicate", "out_of_jurisdiction"]
 
 
@@ -195,10 +203,27 @@ class UmbrellaSet(BaseModel):
 class ReferenceLists(BaseModel):
     """The tenant's reference lists for this run."""
 
-    taxonomy: ComplaintTaxonomy | TaxonomyPreset | None = Field(
+    taxonomy: ComplaintTaxonomy | None = Field(
         default=None,
-        description="The complaint categories, or the name of a built-in preset. Omitted: "
-        "'complaint_categories_v1', the reference tenant's six categories (C-4).",
+        description="The tenant's complaint categories. Omitted: the platform's neutral set "
+        "(service quality, delay in completion, staff conduct, digital channels and systems, "
+        "policies and fees, other). There are no client presets.",
+    )
+    deadline_registry: list[SlaClass] | None = Field(
+        default=None, min_length=1,
+        description="The SLA classes: one per severity group, each with its target, unit and "
+        "KPI target. Omitted: no deadline is computed; timeliness reads 'not available'.",
+    )
+    status_values: dict[str, HandlingOutcome] | None = Field(
+        default=None,
+        description="Recorded status → 'approved', 'rejected' or 'completed'. Matched after "
+        "folding (direction marks and spacing ignored). Omitted: the handling outcome and the "
+        "formal rejection rate read 'not available'.",
+    )
+    rejection_keywords: dict[str, RejectionReason] | None = Field(
+        default=None,
+        description="A keyword in the resolution → the rejection reason it implies "
+        "('duplicate' or 'out_of_jurisdiction'), read after the category's own reason.",
     )
     faq_catalogue: list[FaqEntry] | None = None
     vocabulary: VocabularyOverrides | None = Field(
@@ -207,6 +232,28 @@ class ReferenceLists(BaseModel):
     )
     guidebook: Guidebook | None = None
     umbrellas: UmbrellaSet | None = None
+
+    @field_validator("deadline_registry")
+    @classmethod
+    def _unique_classes(cls, value: list[SlaClass] | None) -> list[SlaClass] | None:
+        keys = [c.key for c in value or []]
+        if len(set(keys)) != len(keys):
+            raise ValueError("deadline_registry: each class needs its own key.")
+        return value
+
+    def sla_classes(self) -> list[SlaClass]:
+        """The deadline registry, or none."""
+        return list(self.deadline_registry or [])
+
+    def status_vocabulary(self) -> StatusVocabulary:
+        """The status values and rejection keywords, grouped the way the rules read them."""
+        groups: dict[str, list[str]] = {"approved": [], "rejected": [], "completed": []}
+        for value, outcome in (self.status_values or {}).items():
+            groups[outcome].append(value)
+        keywords: dict[str, list[str]] = {}
+        for word, reason in (self.rejection_keywords or {}).items():
+            keywords.setdefault(reason, []).append(word)
+        return StatusVocabulary(**groups, rejection_keywords=keywords)
 
 
 class PeriodSnapshot(BaseModel):

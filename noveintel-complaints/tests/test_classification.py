@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from noveintel_complaints.models import ComplaintRecord, TenantSettings
+from noveintel_complaints.models import ComplaintRecord, ComplaintTaxonomy, TenantSettings
 from noveintel_complaints.classification.classify import classify_cases, group_umbrellas
 from noveintel_complaints.classification.rootcause import check_root_cause
 from noveintel_complaints.classification.rules import classify_by_rules
@@ -14,7 +14,9 @@ from noveintel_complaints.engine.compute import Umbrella
 from noveintel_complaints.engine.parse import parse_records
 from noveintel_complaints.engine.taxonomy import load_taxonomy
 
-TAX = load_taxonomy(None)
+from .sample_lists import fujairah_categories
+
+TAX = load_taxonomy(ComplaintTaxonomy.model_validate(fujairah_categories()))
 SECURITY, TRAFFIC, JURISDICTION, CERTIFICATES, NO_SERVICE, DUPLICATE = TAX.names
 TRAFFIC_TEXT = ("أعترض على مخالفة مرورية سُجّلت على مركبتي بالخطأ",
                 "بعد التدقيق على المخالفات المرورية تبين أن المخالفة صحيحة على المركبة")

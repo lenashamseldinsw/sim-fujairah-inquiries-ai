@@ -9,17 +9,19 @@ tenant's values are only the defaults.
 
 What differs from Inquiries (BO, *Differences from the Inquiries Implementation* v1.1):
 
-* **X2 is an SLA registry** — one class per severity group, each with its own target,
-  unit and KPI target. Inquiries' single target is a registry with one class.
+* **The deadline registry** — one class per severity group, each with its own target,
+  unit and KPI target — is a reference list (``reference_lists.deadline_registry``).
 * **X4 is fixed** to recorded complaints; a Domain Admin cannot widen it.
 * **X11 is required in substance** when any class counts working time; it has a UAE
   default (Monday–Friday) so it is never missing.
-* **X13–X16 are new**: the status vocabulary behind the handling outcome (and the
-  rejection-reason keywords), the duplicate marker, the satisfaction target and the
-  acknowledgement target.
+* **X14–X16 are new**: the duplicate marker, the satisfaction target and the
+  acknowledgement target. The status values behind the handling outcome and the
+  rejection-reason keywords are reference lists.
 
 Nothing here is required: every field carries its default, and the report's
-methodology section prints the values a run used.
+methodology section prints the values a run used. The deadline registry, the status
+values and the rejection keywords are reference lists, not settings (BO, 2026-12-18),
+and carry no client defaults.
 """
 from __future__ import annotations
 
@@ -40,7 +42,6 @@ __all__ = [
     "TimelinessFramework",
     "WorkingCalendar",
     "REQUIRED_SETTINGS",
-    "DEFAULT_SLA_CLASSES",
 ]
 
 
@@ -106,32 +107,18 @@ class SlaClass(BaseModel):
     )
 
 
-# The reference tenant's complaints methodology (§5.3, §6.0 KPIs 1–3): the default
-# registry, never a constant. A tenant replaces it whole.
-DEFAULT_SLA_CLASSES: tuple[SlaClass, ...] = (
-    SlaClass(key="urgent", name_ar="عاجلة", name_en="Urgent", severity_values=["طلب حرج", "حرج", "عاجل"],
-             target=24, unit=SlaUnit.CALENDAR_HOURS),
-    SlaClass(key="normal", name_ar="عادية", name_en="Normal", severity_values=["طلب روتيني", "روتيني", "عادي"],
-             target=5, unit=SlaUnit.WORKING_DAYS),
-    SlaClass(key="complex", name_ar="معقدة", name_en="Complex", severity_values=["طلب معقد", "معقد"],
-             target=15, unit=SlaUnit.WORKING_DAYS),
-)
-
-
 class StatusVocabulary(BaseModel):
-    """X13 — the status values (U12) behind the handling outcome, and the keywords the
-    rejection-reason rule reads in the resolution text (D11)."""
+    """The status values behind the handling outcome and the rejection-reason keywords,
+    as the run reads them — built from the request's reference lists
+    (``ReferenceLists.status_vocabulary``). Empty means the tenant sent none."""
 
-    approved: list[str] = Field(default_factory=lambda: ["تم الموافقة على الحل"])
-    rejected: list[str] = Field(default_factory=lambda: ["طلب مرفوض"])
-    completed: list[str] = Field(default_factory=lambda: ["طلب منجز"])
+    approved: list[str] = Field(default_factory=list)
+    rejected: list[str] = Field(default_factory=list)
+    completed: list[str] = Field(default_factory=list)
     rejection_keywords: dict[str, list[str]] = Field(
-        default_factory=lambda: {
-            "duplicate": ["مكرر", "مكررة", "سبق تقديم", "سبق وأن تم"],
-            "out_of_jurisdiction": ["خارج الاختصاص", "خارج اختصاص", "ليس من اختصاص", "غير مختص"],
-        },
-        description="D11's second step: reason → keywords in the resolution (U3). Keys "
-        "'duplicate' and 'out_of_jurisdiction'; a rejected case matching none is 'other'.",
+        default_factory=dict,
+        description="Reason → keywords in the resolution. Keys 'duplicate' and "
+        "'out_of_jurisdiction'; a rejected case matching none is 'other'.",
     )
 
 
@@ -180,15 +167,6 @@ class TenantSettings(BaseModel):
         default=None,
         description="X1 · Source system / نظام المصدر. Printed in the introduction and "
         "the methodology sources table.",
-    )
-    sla_classes: list[SlaClass] = Field(
-        default_factory=lambda: [c.model_copy() for c in DEFAULT_SLA_CLASSES],
-        min_length=1,
-        description="X2 · The SLA registry: one class per severity group, each with its "
-        "target, unit and KPI target. On-time is always computed from the timestamps "
-        "against this registry (BO v1.1, C-2). Default: the reference tenant's methodology "
-        "— urgent 24 calendar hours, normal 5 working days, complex 15 working days, 100% "
-        "each. A single-target tenant sends one class.",
     )
     timeliness_framework: TimelinessFramework = Field(
         default=TimelinessFramework.ENTITY_METHODOLOGY,
@@ -241,12 +219,6 @@ class TenantSettings(BaseModel):
     comparison_basis: ComparisonBasis = Field(
         default=ComparisonBasis.PREVIOUS_PERIOD,
         description="X12 · Which stored run the comparison reads from ``history``.",
-    )
-    status_vocabulary: StatusVocabulary = Field(
-        default_factory=StatusVocabulary,
-        description="X13 · The status values meaning approved, rejected and completed, and "
-        "the rejection-reason keywords. A closed case whose status matches none is "
-        "'unspecified'.",
     )
     duplicate_keywords: list[str] = Field(
         default_factory=lambda: ["مكرر"],
@@ -339,14 +311,6 @@ class TenantSettings(BaseModel):
     @classmethod
     def _pattern(cls, value: str) -> str:
         re.compile(value)
-        return value
-
-    @field_validator("sla_classes")
-    @classmethod
-    def _unique_classes(cls, value: list[SlaClass]) -> list[SlaClass]:
-        keys = [c.key for c in value]
-        if len(set(keys)) != len(keys):
-            raise ValueError("sla_classes: each class needs its own key.")
         return value
 
     @model_validator(mode="after")

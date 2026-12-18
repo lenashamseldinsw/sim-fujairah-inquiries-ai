@@ -27,7 +27,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noveintel_complaints.models import canonical_key  # noqa: E402
-from noveintel_complaints.models.settings import StatusVocabulary  # noqa: E402
 
 PERIODS = {
     "2025": ("Sample Input - Fujairah Complaints 2025 (241 cases, redacted).xlsx", "Complaints Report 2025 (extracted)"),
@@ -37,10 +36,9 @@ _FREE_TEXT = {"description", "resolution_text"}
 
 
 def _keywords() -> list[str]:
-    vocab = StatusVocabulary()
-    words = ["مكرر"]
-    for group in vocab.rejection_keywords.values():
-        words += group
+    lists = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/reference_lists_fujairah.json")
+                       .read_text(encoding="utf-8"))
+    words = ["مكرر", *lists["rejection_keywords"]]
     return sorted(set(words), key=len, reverse=True)
 
 

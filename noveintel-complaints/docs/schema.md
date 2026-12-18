@@ -16,7 +16,7 @@ Implementation* v1.1.
 |---|---|---|---|
 | `records` | `ComplaintRecord[]` | yes, ≥ 1 | One per case. |
 | `settings` | `TenantSettings` | no | X1–X16, each with its default. |
-| `reference_lists` | `ReferenceLists` | no | The categories default to the preset `complaint_categories_v1`. |
+| `reference_lists` | `ReferenceLists` | no | Without categories the run uses the platform's neutral set. |
 | `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
 | `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (the optional sections to switch on). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
@@ -48,12 +48,12 @@ available" and the run goes on (`section_not_available`).
 | U4 | `case_type` | نوع المكالمة / Recorded type | text |  | `Case Type`, `contact_type`, نوع الحالة | The CRM's own type label. Read only to confirm the scope: recorded complaints (X4 is fixed). |
 | U5 | `crm_service` | الخدمة / Recorded service | text | **yes** | `Service Name`, `service` | The CRM's service tag. The service distribution and the gap table key on it. |
 | U6 | `crm_service_group` | الخدمة الرئيسية / Recorded main service | text |  | `Service Category`, `main_service` | The CRM's service grouping. Classifier context and the main-service chart. |
-| U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, شدة الشكوى | Severity distribution, and the SLA class (D9) through the registry (X2). |
+| U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, شدة الشكوى | Severity distribution, and the SLA class (D9) through the deadline registry (`reference_lists.deadline_registry`). |
 | U8 | `channel` | قناة تقديم الخدمة / Channel | text |  | `Case Channel`, `service_channel`, قناه تقديم الخدمة, القناة | Channel mix and the digital-channel share. |
 | U9 | `opened_datetime` | تاريخ الإنشاء / Opened date-time | datetime | **yes** | `Date Opened`, `date_opened`, `Created On` | Period anchor and the monthly distribution. |
 | U10 | `closed_datetime` | تاريخ إغلاق الطلب / Closed date-time | datetime |  | `date_closed`, تاريخ الإغلاق, `Date Closed` | Closed-cases count and the on-time computation. Blank means open. |
 | U11 | `sla_status` | إغلاق الطلب خلال الوقت المحدد / SLA status | text |  | `SLA Color`, `sla_compliance`, سلا امتثال, `SLA Status` | The CRM's own on-time flag. Shown beside the computed on-time rate, never instead of it (BO ruling C-2, re-ruled 2026-11-11). |
-| U12 | `status` | الحالة / Status | text |  | `Status`, الحالة SLA, `Case Status` | The handling outcome (D10) through the status vocabulary (X13) and the formal rejection rate. |
+| U12 | `status` | الحالة / Status | text |  | `Status`, الحالة SLA, `Case Status` | The handling outcome (D10) through `reference_lists.status_values` and the formal rejection rate. |
 | U13 | `department` | الإدارة العامة / Department | text |  | `general_administration`, إدارة عامة, `Department` | Department distribution (§3.4), with each department's dominant category. |
 | U14 | `owner` | المالك / Owner | text |  | `Owner` | A queue or a person; read only for agent-level reporting (X9). |
 | U16 | `sub_classification_hint` | التصنيف الفرعي / Sub-classification hint | text |  | `sub_classification` | A hint for the rule chain when it names a complaint category. |
@@ -137,7 +137,6 @@ boolean in a text column is stringified; a dict or list is rejected.
 | Id | Field | Default | Notes |
 |---|---|---|---|
 | X1 | `source_system` | — | Printed in the introduction and the sources table. |
-| X2 | `sla_classes` | urgent · normal · complex | The SLA registry: `[{ key, name_ar, name_en?, severity_values[], target, unit, kpi_target_pct }]`. `unit` is `calendar_hours` · `working_hours` · `working_days`. Default — urgent («طلب حرج») 24 calendar hours, normal («طلب روتيني») 5 working days, complex («طلب معقد») 15 working days, 100% each. A severity no class lists is «unspecified», reported, never dropped. One class is the single-target case. |
 | X3 | `timeliness_framework` | `entity_methodology` | Or `tamm` · `gsr` · `other`: names where the registry comes from, in the methodology. |
 | X4 | — | recorded complaints | Fixed; not a setting. |
 | X5 | `llm_threshold` | 0.75 | Rule-chain confidence below this → the model. |
@@ -149,7 +148,6 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X10 | `focus_categories_count` | 2 | Section 02 (1–5). |
 | X11 | `working_calendar`, `public_holidays` | `"Mon–Fri 07:30–15:30"`, `[]` | The working week and hours for the working-day and working-hour classes; holidays maintained by the Client Admin. Without a holiday list the methodology says so. |
 | X12 | `comparison_basis` | `previous_period` | Or `same_period_last_year`. |
-| X13 | `status_vocabulary` | approved «تم الموافقة على الحل» · rejected «طلب مرفوض» · completed «طلب منجز» | Lists per outcome; `rejection_keywords` — `duplicate` and `out_of_jurisdiction` keyword lists over the resolution, D11's second step. |
 | X14 | `duplicate_keywords` | `["مكرر"]` | The duplicate marker in the resolution (D12). |
 | X15 | `satisfaction_target_pct`, `satisfaction_result_pct` | — | O33: reported only with the survey result; otherwise "not measured this period". |
 | X16 | `acknowledgement_target_hours` | 24 | Computed only when the export carries `accepted_datetime` (U19). |
@@ -166,17 +164,22 @@ boolean in a text column is stringified; a dict or list is rejected.
 
 | Field | Required | Shape |
 |---|---|---|
-| `taxonomy` | no | `"complaint_categories_v1"` (the default), or `{ categories: [{ name_ar, name_en?, code?, signals[], guidance?, rejection_reason?, description_ar/en?, transformability_ar/en?, crm_service_aliases[] }], edge_cases[], other_category?, examples[] }`. `rejection_reason` is `duplicate` or `out_of_jurisdiction` — D11's first step. |
+| `taxonomy` | no | The tenant's own `{ id?, version?, categories: [{ name_ar, name_en?, code?, signals[], guidance?, rejection_reason?, description_ar/en?, transformability_ar/en?, crm_service_aliases[] }], edge_cases[], other_category?, examples[] }`. `rejection_reason` is `duplicate` or `out_of_jurisdiction` — D11's first step. Omitted: the platform's neutral set — service quality «جودة الخدمة» · delay in completion «التأخر في الإنجاز» · staff conduct «سلوك الموظفين» · digital channels and systems «القنوات والأنظمة الرقمية» · policies and fees «السياسات والرسوم» · other «أخرى». A preset name is refused (422): there are no client presets (BO, 2026-12-18). |
+| `deadline_registry` | no | `[{ key, name_ar, name_en?, severity_values[], target, unit, kpi_target_pct }]`, one class per severity group. `unit` is `calendar_hours` · `working_hours` · `working_days`; keys unique. A severity no class lists is «unspecified», reported, never dropped. One class is the single-target case. Omitted: no deadline is computed — timeliness and SLA compliance read "not available" (`section_not_available`). |
+| `status_values` | no | `{ recorded status: "approved" \| "rejected" \| "completed" }`. Matched after folding: direction marks, the Arabic letter mark and spacing are ignored. Omitted: the handling outcome and the formal rejection rate read "not available" (`section_not_available`). |
+| `rejection_keywords` | no | `{ keyword: "duplicate" \| "out_of_jurisdiction" }` — words in the resolution that imply a rejection reason, read after the category's own (D11's second step); a rejected case matching neither is "other". |
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, category?, keywords[] }]` — the published FAQs; with it each priority FAQ is marked published / not published (C-18). |
 | `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the platform's default list; `{}`: none. |
 | `guidebook` | no | `{ title, pages, year, topics[], entries: [{title, text}] }`, or the extracted-guidebook shape unchanged — the gap analysis's reference (O16). |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set (X8). |
 
-**The `complaint_categories_v1` preset** is the reference tenant's six categories (C-4):
-security and criminal · traffic services · out of jurisdiction and other
-(`out_of_jurisdiction`) · certificates and permits · without a service classification
-(«أخرى», the catch-all) · duplicate (`duplicate`) — each with its signals, guidance,
-description and digital-transformation potential, in Arabic and English.
+**The reference tenant's lists** are test fixtures, never defaults:
+`tests/fixtures/complaint_categories_fujairah.json` (six categories, each with its
+signals, guidance, description and digital-transformation potential) and
+`tests/fixtures/reference_lists_fujairah.json` (registry, status values, rejection
+keywords). The BO's *Reference lists — test sample* is
+`tests/fixtures/reference_lists_sample_fujairah.json`; `tests/sample_lists.py` maps it
+onto this contract, and on both reference periods it gives the same handling figures.
 
 ### `History`
 

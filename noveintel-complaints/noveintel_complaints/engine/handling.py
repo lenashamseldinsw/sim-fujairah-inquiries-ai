@@ -29,6 +29,7 @@ from datetime import date, datetime, time, timedelta
 
 from ..models.enums import PeriodGranularity
 from ..models.period import Period
+from ..models.reference import ReferenceLists
 from ..models.settings import SlaClass, SlaUnit, TenantSettings, WorkingCalendar
 from .parse import Case
 from .taxonomy import CategoryIndex
@@ -132,15 +133,16 @@ def _contains(text: str, words: list[str]) -> bool:
 
 
 def apply_handling(cases: list[Case], settings: TenantSettings, categories: CategoryIndex,
-                   period_end: date | datetime) -> None:
+                   period_end: date | datetime, refs: ReferenceLists) -> None:
     """Set D9–D12, the deadline, on time and overdue on every case, in place."""
-    registry = {c.key: c for c in settings.sla_classes}
+    sla_classes = refs.sla_classes()
+    registry = {c.key: c for c in sla_classes}
     calendar = Calendar.of(settings)
     end = period_end if isinstance(period_end, datetime) else datetime.combine(period_end, time(23, 59, 59))
-    vocab = settings.status_vocabulary
+    vocab = refs.status_vocabulary()
     for case in cases:
         # D9 and the timeliness the class implies.
-        case.sla_class = sla_class_of(case.severity, settings.sla_classes)
+        case.sla_class = sla_class_of(case.severity, sla_classes)
         cls = registry.get(case.sla_class)
         case.deadline = deadline_for(case.opened, cls, calendar)
         if case.closed is not None and case.deadline is not None:

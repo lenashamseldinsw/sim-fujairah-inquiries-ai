@@ -16,6 +16,8 @@ from noveintel_complaints.models import GenerateComplaintsReportRequest, Languag
 from noveintel_complaints.pipeline import generate_report, validate_records
 from noveintel_complaints.storage import LocalDirectoryStore
 
+from .sample_lists import fujairah_lists
+
 IDENTITY = ("Khalid Al Test", "784-1985-7654321-9", "0509876543", "secret.person@example.com")
 
 _TEXTS = [
@@ -46,6 +48,7 @@ def _request(reference, *, sections=None, catalogue=False, x8=False, english=Tru
         "records": _records(reference),
         "settings": {"root_cause_extraction": x8, "source_system": "CRM"},
         "reference_lists": {
+            **fujairah_lists(),
             "guidebook": {"title": "دليل الخدمات", "pages": 160, "year": "2025",
                           "entries": [{"title": "فتح البلاغات الجنائية", "text": "يمكن فتح البلاغ عبر التطبيق الذكي"}]},
             **({"faq_catalogue": [{"question_ar": "كيف أتابع بلاغاً قدمته سابقاً؟"}]} if catalogue else {}),
@@ -267,7 +270,7 @@ class TestNotAvailable:
 class TestValidation:
     def test_validate_records_parses_only(self, reference_2025):
         result = validate_records(_request(reference_2025))
-        assert result["total_cases"] == 60 and result["taxonomy"] == "complaint_categories_v1"
+        assert result["total_cases"] == 60 and result["taxonomy"] == "complaint_categories"
 
     def test_a_missing_required_column_is_refused(self, reference_2025, gateway, tmp_path):
         request = _request(reference_2025)

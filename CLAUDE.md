@@ -221,7 +221,10 @@ on the open points are in the code where they apply.
   praise are **mis-routed** (`Case.misrouted`) — counted, listed by id, never analysed
   (`engine.compute.in_scope`). No hand-over to Domain 03 yet (the BO will settle it).
 - **Taxonomy is a flat category list** (`ComplaintTaxonomy.categories`, codes `C1`…), the
-  preset `complaint_categories_v1` the default (C-4). A category can carry
+  tenant's own; none sent → the platform's neutral set (`engine.taxonomy.NEUTRAL_CATEGORIES`).
+  No client presets (BO, 2026-12-18): Fujairah's categories and its deadline registry,
+  status values and rejection keywords are test fixtures (`tests/sample_lists.py`), sent
+  as `reference_lists` like any tenant's. A category can carry
   `status_values`, resolution `markers` and `crm_service_aliases`, which the rule chain
   trusts in that order before the signals: the delivered gold labels were made that way
   (a rejected status → duplicate; the category map keys on U5). Measured on the two

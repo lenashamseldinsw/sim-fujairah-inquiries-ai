@@ -297,9 +297,8 @@ def validate_records(request: GenerateComplaintsReportRequest) -> dict[str, Any]
         "total_cases": parsed.log.in_scope_total,
         "period": period,
         "parse_log": parsed.log.as_dict(),
-        "taxonomy": request.reference_lists.taxonomy if isinstance(request.reference_lists.taxonomy, str)
-        else ((request.reference_lists.taxonomy.id or "tenant categories") if request.reference_lists.taxonomy
-              else "complaint_categories_v1"),
+        "taxonomy": ((request.reference_lists.taxonomy.id or "tenant categories") if request.reference_lists.taxonomy
+                     else "neutral_categories"),
         "root_cause_extraction": request.settings.root_cause_extraction,
     }
 
@@ -558,7 +557,7 @@ class _Run:
         from .engine.handling import apply_handling, period_close
 
         with _step(self.run_id, "Handling rules"), _named("computing"):
-            apply_handling(self.cases, self.settings, self.tax, period_close(self.period))
+            apply_handling(self.cases, self.settings, self.tax, period_close(self.period), self.refs)
 
     # Umbrella discovery starts on the first pass's root causes and runs beside the deep
     # review; ``discover_umbrellas`` files what the review rewrote and bundles every case.
@@ -675,7 +674,7 @@ class _Run:
         body = [k for k in self.shown if k != ReportSection.COVER]
         self.titles = {lang: [sections.section(k).title[lang] for k in body] for lang in ("ar", "en")}
         self.root_causes = bool(metrics.get("BUNDLE")) and any(sections.section(k).needs_bundles for k in self.shown)
-        self.ar_loc = Localizer("ar", self.tax, self.umbrellas, {}, self.settings.sla_classes)
+        self.ar_loc = Localizer("ar", self.tax, self.umbrellas, {}, self.refs.sla_classes())
 
     # ── Layer 3: the Arabic narrative ─────────────────────────────────────────
 
@@ -884,16 +883,23 @@ class _Run:
         if not metrics["TIMELINESS"]["available"]:
             warnings.append(BundleWarning(
                 code="section_not_available",
-                message="Severity (U7) or the closure date (U10) is missing, so SLA classes and timeliness read "
-                        "'not available'. The run is otherwise complete.",
-                detail={"outputs": ["O4", "O10", "O32"], "inputs": ["severity", "closed_datetime"]},
+                message="Severity (U7), the closure date (U10) or the deadline registry is missing, so SLA classes "
+                        "and timeliness read 'not available'. The run is otherwise complete.",
+                detail={"outputs": ["O4", "O10", "O32"], "inputs": [
+                    i for i, ok in (("severity", "severity" in self.parsed.log.columns_mapped),
+                                    ("closed_datetime", "closed_datetime" in self.parsed.log.columns_mapped),
+                                    ("reference_lists.deadline_registry", bool(refs.deadline_registry))) if not ok
+                ] or ["severity", "closed_datetime"]},
             ))
         if not metrics["OUTCOME"]["available"]:
             warnings.append(BundleWarning(
                 code="section_not_available",
-                message="Status (U12) is missing, so the handling outcome and the formal rejection rate read "
-                        "'not available'. The run is otherwise complete.",
-                detail={"outputs": ["O27", "O28", "O29"], "inputs": ["status"]},
+                message="Status (U12) or the status values are missing, so the handling outcome and the formal "
+                        "rejection rate read 'not available'. The run is otherwise complete.",
+                detail={"outputs": ["O27", "O28", "O29"], "inputs": [
+                    i for i, ok in (("status", "status" in self.parsed.log.columns_mapped),
+                                    ("reference_lists.status_values", bool(refs.status_values))) if not ok
+                ] or ["status"]},
             ))
 
         classification = ClassificationSummary(
@@ -954,7 +960,7 @@ class _English:
                     if not u.name_en and u.name_ar in translations:
                         u.name_en = translations[u.name_ar]
                 self._side.update(translations=translations,
-                                  loc=Localizer("en", run.tax, run.umbrellas, translations, run.settings.sla_classes))
+                                  loc=Localizer("en", run.tax, run.umbrellas, translations, run.refs.sla_classes()))
             if run.english_on and stage not in self._side:
                 m, src, en_loc = self._stages[stage]["metrics"], self._stages[stage]["sources"], self._side["loc"]
                 self._side[stage] = {
