@@ -820,10 +820,6 @@ _GAP_TEXT = {
         "تفعيل ربط بيانات حجم المعاملات لكل خدمة لاحتساب عدد الاستفسارات لكل 100 معاملة.",
         "Enable the per-service transaction volumes to compute inquiries per 100 transactions.",
     ),
-    "faq_catalogue": (
-        "تفعيل قائمة الأسئلة الشائعة المعتمدة للجهة لقياس تغطية المحتوى الرقمي.",
-        "Enable the entity's approved FAQ catalogue to measure digital-content coverage.",
-    ),
     "sla_status": (
         "تفعيل حقل حالة الالتزام بمستوى الخدمة في التصدير لقياس الالتزام بزمن الاستجابة.",
         "Enable the SLA-status field in the export to measure response-time compliance.",
@@ -836,10 +832,6 @@ _GAP_TEXT = {
         "تفعيل حقل رضا المتعامل في التصدير لربط التحليل بتجربة المتعامل.",
         "Enable the customer-satisfaction field in the export to tie the analysis to customer experience.",
     ),
-    "guidebook": (
-        "تفعيل ربط دليل الخدمات المعتمد لتحليل الفجوات الرقمية.",
-        "Enable the approved service guidebook to analyse digital gaps.",
-    ),
 }
 
 
@@ -847,10 +839,6 @@ def _gaps(inputs: ComputeInputs, out: dict[str, Any], has) -> tuple[list[dict[st
     metric: list[dict[str, str]] = []
     if not inputs.reference.transactions:
         metric.append({"key": "transactions", "ar": _GAP_TEXT["transactions"][0], "en": _GAP_TEXT["transactions"][1]})
-    if not inputs.reference.faq_catalogue:
-        metric.append({"key": "faq_catalogue", "ar": _GAP_TEXT["faq_catalogue"][0], "en": _GAP_TEXT["faq_catalogue"][1]})
-    if not inputs.reference.guidebook:
-        metric.append({"key": "guidebook", "ar": _GAP_TEXT["guidebook"][0], "en": _GAP_TEXT["guidebook"][1]})
     if not out["TIMELINESS"]["available"]:
         metric.append({"key": "sla_status", "ar": _GAP_TEXT["sla_status"][0], "en": _GAP_TEXT["sla_status"][1]})
     if not has("channel"):

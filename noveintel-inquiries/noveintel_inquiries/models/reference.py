@@ -10,7 +10,8 @@ identity pack.
   the catalogue itself or the name of a built-in preset; ``"adpf_codebook_v1"`` is
   the ADPF classification codebook v1 (13 main services, learned from 11,799
   labelled cases).
-* **faq_catalogue** — optional. Enables FAQ coverage and priority FAQs.
+* **faq_catalogue** — optional. Enables FAQ coverage; the priority FAQs are listed
+  without it (BO, 2026-12-11: no catalogue required for now).
 * **vocabulary** — optional. Tenant wording overrides; omitted means the ADPF list
   the Prerequisites ship as the default, sent as ``{}`` means none.
 * **transactions** — optional, period-stamped. Enables inquiries per 100 transactions.

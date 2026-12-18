@@ -970,7 +970,8 @@ def _faq_figures(faqs) -> dict[str, Any]:
     """FAQ_COVERAGE and FAQ_CATALOGUE_VOLUME — sums of the labels FAQ detection wrote.
 
     Conditional on the tenant's FAQ catalogue (Data Mapping §1): without one there is
-    nothing to be covered by, and Section 04 carries the metric-gap recommendation.
+    nothing to be covered by, and Section 04 lists the priority FAQs alone (no catalogue
+    is required — BO, 2026-12-11).
     """
     from .engine.compute import faq_catalogue_volume, faq_coverage
 

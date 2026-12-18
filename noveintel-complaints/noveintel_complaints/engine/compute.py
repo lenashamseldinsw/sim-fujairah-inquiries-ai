@@ -796,10 +796,6 @@ _GAP_TEXT = {
         "تفعيل حقل التصعيد في التصدير لمتابعة تصعيد الشكاوى المتأخرة؛ يُكتفى حالياً بعدد الحالات المتأخرة.",
         "Enable an escalation field in the export to track escalated overdue complaints; overdue counts only for now.",
     ),
-    "guidebook": (
-        "تفعيل ربط دليل الخدمات المعتمد لتحليل الفجوات الرقمية.",
-        "Enable the approved service guidebook to analyse digital gaps.",
-    ),
 }
 
 
@@ -823,8 +819,6 @@ def _gaps(inputs: ComputeInputs, out: dict[str, Any], has) -> tuple[list[dict[st
         gap("acknowledgement")
     if not has("escalation_datetime"):
         gap("escalation")
-    if not inputs.reference.guidebook:
-        gap("guidebook")
     notes: list[dict[str, str]] = []
     from ..models.columns import COLUMN_BY_NAME
 
