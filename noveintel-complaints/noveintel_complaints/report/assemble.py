@@ -942,9 +942,9 @@ def _omitted(lang: str, what: str) -> str:
     texts = {
         "guidebook": ("لم يُدرج جدول الفجوات الرقمية لعدم تزويد دليل الخدمات المعتمد ضمن القوائم المرجعية.",
                       "The digital gap table is omitted because no approved service guide was provided."),
-        "timeliness": ("غير متاح: لم يُزوَّد حقل شدة الطلب أو تاريخ الإغلاق، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة.",
-                       "Not available: the severity or the closure date was not provided, so neither the SLA class nor timeliness can be computed."),
-        "status": ("غير متاح: لم يُزوَّد حقل الحالة، فلا تُحتسب نتائج المعالجة ولا نسبة الرفض الرسمي.",
-                   "Not available: the status field was not provided, so neither the handling outcome nor the formal rejection rate can be computed."),
+        "timeliness": ("غير متاح: لم يُزوَّد حقل شدة الطلب أو تاريخ الإغلاق أو سجل مهل المعالجة، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة.",
+                       "Not available: the severity, the closure date or the deadline registry was not provided, so neither the SLA class nor timeliness can be computed."),
+        "status": ("غير متاح: لم يُزوَّد حقل الحالة أو قيم الحالة المعتمدة، فلا تُحتسب نتائج المعالجة ولا نسبة الرفض الرسمي.",
+                   "Not available: the status field or the status values were not provided, so neither the handling outcome nor the formal rejection rate can be computed."),
     }
     return texts[what][0 if lang == "ar" else 1]
