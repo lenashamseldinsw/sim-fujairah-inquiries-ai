@@ -100,7 +100,7 @@ curl -s -X POST localhost:8000/v1/inquiries/validate \
     "label_columns_supplied": [], "system_columns_dropped": ["(Do Not Modify) Case"],
     "sensitive_columns_excluded": ["customer_name"], "scope": "inquiries_and_service_requests"
   },
-  "taxonomy": "adpf_codebook_v1",
+  "taxonomy": "adpf_codebook_v1 (v1)",
   "root_cause_extraction": true
 }
 ```
@@ -150,7 +150,7 @@ curl -s -X POST localhost:8000/v1/inquiries \
     "frameworks": [{ "id": "entity_process_kpi" }, { "id": "tamm_contact_centre" }]
   },
   "reference_lists": {
-    "taxonomy": "adpf_codebook_v1",
+    "taxonomy": { "id": "adpf_codebook_v1", "version": "v1", "main_services": [ "…the tenant's codebook…" ] },
     "transactions": [{ "main_service": "إنهاء خدمة المؤمن عليه", "sub_service": "صرف المعاشات التقاعدية", "total_requests": 231 }],
     "faq_catalogue": [{ "question_ar": "كيف يمكنني ضم مدة خدمة سابقة؟", "main_service": "ضم الخدمة السابقة" }],
     "guidebook": { "title": "دليل الخدمات", "pages": 160, "year": "2025", "entries": [{ "title": "…", "text": "…" }] },

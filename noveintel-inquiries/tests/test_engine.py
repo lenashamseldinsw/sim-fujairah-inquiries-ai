@@ -13,7 +13,7 @@ from collections import defaultdict
 
 import pytest
 
-from noveintel_inquiries.models import InquiryRecord, ReferenceLists, TenantSettings, TransactionRow
+from noveintel_inquiries.models import InquiryRecord, ReferenceLists, Taxonomy, TenantSettings, TransactionRow
 from noveintel_inquiries.models.columns import COLUMNS, LABEL_COLUMNS, SENSITIVE_COLUMNS
 from noveintel_inquiries.classification.labels import UmbrellaRegistry, apply_frozen
 from noveintel_inquiries.engine.compute import ComputeInputs, compute, pct
@@ -24,7 +24,7 @@ from noveintel_inquiries.engine.redact import redact
 from noveintel_inquiries.engine.taxonomy import load_taxonomy
 from noveintel_inquiries.engine.wording import TYPE_TO_CONTACT
 
-from .conftest import FIXTURES, SETTINGS
+from .conftest import FIXTURES, SETTINGS, adpf_taxonomy
 
 
 def _settings(**extra) -> TenantSettings:
@@ -127,7 +127,7 @@ def adpf_metrics(adpf_labelled):
     """
     settings = _settings(root_cause_extraction=True, frameworks=[{"id": "entity_process_kpi"}, {"id": "tamm_contact_centre"}])
     run = parse_records([InquiryRecord.model_validate(r) for r in adpf_labelled], settings)
-    tax = load_taxonomy("adpf_codebook_v1")
+    tax = load_taxonomy(Taxonomy.model_validate(adpf_taxonomy()))
     registry = UmbrellaRegistry([])
     apply_frozen(run.cases, tax, registry)
     for case in run.cases:
@@ -138,7 +138,7 @@ def adpf_metrics(adpf_labelled):
     frameworks = evaluate_frameworks(run.cases, settings, set(run.log.columns_mapped))
     metrics = compute(ComputeInputs(
         cases=run.cases, settings=settings, taxonomy=tax, period=period, parse_log=run.log,
-        reference=ReferenceLists(taxonomy="adpf_codebook_v1", transactions=transactions),
+        reference=ReferenceLists(taxonomy=adpf_taxonomy(), transactions=transactions),
         umbrellas=registry.umbrellas, frameworks=frameworks,
     ))
     return metrics, run.cases

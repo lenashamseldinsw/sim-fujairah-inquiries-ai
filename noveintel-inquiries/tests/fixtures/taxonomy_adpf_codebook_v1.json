@@ -12,6 +12,40 @@
   "Manual labels are pragmatic: match the dominant pattern rather than over-engineer a debatable case.",
   "An out-of-remit question (another entity's benefit, a military record the fund cannot change) keeps the main service of the topic it concerns; the out-of-remit reason goes in the root cause (R6) — reviewers file it under that topic, not under أخرى."
  ],
+ "recurring_situations": [
+  {
+   "situation": "Jan 2026 double payment being recovered",
+   "root_cause": "الاستفسار عن سبب استقطاع مبلغ شهري من المعاش نتيجة صرف معاش شهر يناير مرتين بالخطأ"
+  },
+  {
+   "situation": "Pension paid by the fund, not visible at the bank",
+   "root_cause": "الاستفسار عن عدم استلام المعاش التقاعدي رغم صرفه من الصندوق"
+  },
+  {
+   "situation": "Pension held — annual declaration expired",
+   "root_cause": "الاستفسار عن إيقاف المعاش التقاعدي بسبب عدم تجديد الإقرار السنوي"
+  },
+  {
+   "situation": "Contributions unpaid → Nafis support stopped",
+   "root_cause": "الاستفسار عن عدم سداد جهة العمل للاشتراكات التقاعدية وأثره على دعم نافس"
+  },
+  {
+   "situation": "Pension stopped — working after retirement",
+   "root_cause": "الاستفسار عن إيقاف المعاش التقاعدي نتيجة الالتحاق بالعمل بعد التقاعد"
+  },
+  {
+   "situation": "Beneficiary share cancelled — employment / marriage",
+   "root_cause": "الاستفسار عن إلغاء استحقاق المستحق من المعاش نتيجة العمل / ... نتيجة الزواج"
+  },
+  {
+   "situation": "Entitlement under the Dec-2023 amendments",
+   "root_cause": "الاستفسار عن شروط استحقاق التقاعد بعد تعديلات القانون النافذة من ديسمبر 2023"
+  },
+  {
+   "situation": "Employer routed to 024140131",
+   "root_cause": "الاستفسار عن كيفية <purpose> في الصندوق (جهة عمل)"
+  }
+ ],
  "main_services": [
   {
    "name_ar": "إنهاء خدمة المؤمن عليه",

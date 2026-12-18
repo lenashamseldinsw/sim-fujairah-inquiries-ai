@@ -174,17 +174,19 @@ never as zero.
 
 | Field | Required | Shape |
 |---|---|---|
-| `taxonomy` | **yes** | `"adpf_codebook_v1"`, or `{ main_services: [{ name_ar, name_en?, signals[], guidance?, crm_service_aliases[], sub_classifications: [{ name_ar, name_en?, signals[] }] }], crm_service_map: {tag: main}, edge_cases[], other_service?, examples[] }` |
+| `taxonomy` | **yes** | `{ id?, version?, main_services: [{ name_ar, name_en?, signals[], guidance?, crm_service_aliases[], sub_classifications: [{ name_ar, name_en?, signals[] }] }], crm_service_map: {tag: main}, edge_cases[], other_service?, examples[], recurring_situations: [{ situation, root_cause }] }` — the tenant's own; there are no built-in presets (BO, 2026-12-18). A preset name is refused (422) |
 | `faq_catalogue` | no | `[{ question_ar, answer_ar?, question_en?, answer_en?, main_service?, keywords[] }]` — what FAQ detection judges coverage against (the answers are read, never written); enables `FAQ_COVERAGE` and `FAQ_CATALOGUE_VOLUME`. `keywords` is accepted and no longer used. `noveintel-ingest faq-catalogue` builds it from the tenant's FAQ workbook |
 | `vocabulary` | no | `{ ar: {avoid: use}, en: {avoid: use} }`. Omitted: the ADPF list; `{}`: none |
 | `transactions` | no | `[{ main_service, sub_service?, service_code?, total_requests, taxonomy_main_service?, taxonomy_sub_classification?, counts_in_denominator }]` |
 | `guidebook` | no | `{ title, pages, year, topics[], entries: [{title, text}] }`, or the Fujairah `guidebook_final.json` shape unchanged |
 | `umbrellas` | no | `{ version, umbrellas: [{ id, name_ar, name_en?, meaning_ar?, meaning_en? }] }` — the confirmed set |
 
-**The `adpf_codebook_v1` preset** is the ADPF classification codebook v1: 13 main
-services and their sub-classifications with the codebook's assignment signals, English
-names, the edge cases, a crosswalk learned from the Q2 master, and 111 reviewed,
-redacted examples. The classifier shows each batch the examples most similar to it.
+**ADPF's codebook** (`tests/fixtures/taxonomy_adpf_codebook_v1.json`) is a full example:
+13 main services and their sub-classifications with the codebook's assignment signals,
+English names, the edge cases, a crosswalk learned from the Q2 master, the root-cause
+codebook's recurring situations and 111 reviewed, redacted examples. The classifier shows
+each batch the examples most similar to it. A taxonomy with names only classifies on the
+names alone; its accuracy has not been measured.
 
 `taxonomy.examples` is how a tenant teaches the classifier its reviewers' practice:
 `[{ description, resolution, main_service, sub_classification, root_cause? }]`, redacted.

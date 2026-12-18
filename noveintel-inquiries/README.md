@@ -62,7 +62,7 @@ uv run pytest                                                # 413 tests, no net
                    "channel": "Phone", "sla_status": "🟢 Green", "crm_service": "…" } ],
   "settings":  { "timeliness_target_working_days": 2, "timeliness_framework": "entity_process_kpi",
                  "case_type_scope": "inquiries_and_service_requests", "root_cause_extraction": true },
-  "reference_lists": { "taxonomy": "adpf_codebook_v1" },
+  "reference_lists": { "taxonomy": { "main_services": [ "…" ] } },
   "history":   { "previous_period": { "label_ar": "الربع الأول 2026", "total_cases": 11799, "within_deadline_pct": 98.8 } },
   "entity":    { "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund" },
   "options":   { "include_english": true, "sections": ["executive_summary", "statistics", "improvement_roadmap", "conclusion"] }
@@ -77,8 +77,8 @@ uv run pytest                                                # 413 tests, no net
   **frozen labels** (`label_main_service`, `label_root_cause`, …) settled by the review
   queue; the classifier never overwrites them.
 - **`settings`** — the context fields X1–X12 with the Prerequisites §2.3 defaults.
-- **`reference_lists`** — the taxonomy (required: a catalogue, or the preset
-  `"adpf_codebook_v1"`), and optionally the FAQ catalogue, vocabulary overrides,
+- **`reference_lists`** — the tenant's own taxonomy (required; there are no built-in
+  presets), and optionally the FAQ catalogue, vocabulary overrides,
   transaction volumes, the service guidebook and the confirmed umbrella set.
 - **`history`** — the stored snapshot of an earlier run, for the comparison (R9). Every
   bundle returns its own `snapshot` to store and send back next period.
@@ -152,7 +152,6 @@ noveintel_inquiries/
 ├── narratives/            LAYER 3 — prompts (Full Report Prompt §1–2), rules, context, writer
 ├── report/                assemble (the report's sections), labels (static text), word, workbook;
 │                          word renders with sword-word-builder, the wheel in vendor/
-├── resources/             taxonomy_adpf_codebook_v1.json — the codebook preset
 ├── core42/                the Core42 gateway integration
 ├── jobs/  storage/        the async job layer and document stores
 fixtures/                  example request bodies; the Fujairah guidebook and catalogue
@@ -246,7 +245,7 @@ none contradicts another.
   `host.json`'s timeout for the tenant's volume.
 - **Open spec items are configuration here, not answers.** The transactions denominator
   (open item 2) is a per-row `counts_in_denominator` flag; the recorded-vs-true crosswalk
-  basis (item 4) is the catalogue's `crm_service_map` — the preset's learned crosswalk
+  basis (item 4) is the catalogue's `crm_service_map` — ADPF's codebook's learned crosswalk
   gives 79.3% on the Q2 master, not the delivered 71.7%.
 - **The English report needs English catalogue names.** Without them it is withheld
   with `english_export_unavailable` (Domain 01 ruling).

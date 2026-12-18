@@ -42,7 +42,6 @@ __all__ = [
     "DEEP_REVIEW_INSTRUCTIONS",
     "label_codes",
     "ROOT_CAUSE_RULES",
-    "RECURRING_SITUATIONS_ADPF",
     "classifier_system_prompt",
     "classifier_tool",
     "examples_lines",
@@ -65,19 +64,6 @@ R5 — Multiple asks are joined with " + ": «الاستفسار عن قيمة �
 R6 — Out of scope is stated with its reason: the cause says why the matter is outside the entity's remit. (The main service follows the taxonomy's own rule for out-of-remit cases — see its edge cases.)
 R7 — Follow the question, not the service. The CRM service name is context, not the answer: a case filed under a payment service that asks where the branch is has a locations cause.
 """
-
-# The ROOT_CAUSE_CODEBOOK's recurring-situation table — ADPF wording.
-RECURRING_SITUATIONS_ADPF = [
-    ("Jan 2026 double payment being recovered", "الاستفسار عن سبب استقطاع مبلغ شهري من المعاش نتيجة صرف معاش شهر يناير مرتين بالخطأ"),
-    ("Pension paid by the fund, not visible at the bank", "الاستفسار عن عدم استلام المعاش التقاعدي رغم صرفه من الصندوق"),
-    ("Pension held — annual declaration expired", "الاستفسار عن إيقاف المعاش التقاعدي بسبب عدم تجديد الإقرار السنوي"),
-    ("Contributions unpaid → Nafis support stopped", "الاستفسار عن عدم سداد جهة العمل للاشتراكات التقاعدية وأثره على دعم نافس"),
-    ("Pension stopped — working after retirement", "الاستفسار عن إيقاف المعاش التقاعدي نتيجة الالتحاق بالعمل بعد التقاعد"),
-    ("Beneficiary share cancelled — employment / marriage", "الاستفسار عن إلغاء استحقاق المستحق من المعاش نتيجة العمل / ... نتيجة الزواج"),
-    ("Entitlement under the Dec-2023 amendments", "الاستفسار عن شروط استحقاق التقاعد بعد تعديلات القانون النافذة من ديسمبر 2023"),
-    ("Employer routed to 024140131", "الاستفسار عن كيفية <purpose> في الصندوق (جهة عمل)"),
-]
-
 
 def label_codes(tax: TaxonomyIndex) -> dict[str, tuple[str, str]]:
     """Code → (main service, sub-classification), canonical names, in taxonomy order."""

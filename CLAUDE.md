@@ -185,11 +185,13 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   `ThreadPoolExecutor` — the run's token ledger is a context variable.
   `tests/test_runs.py` fails on a bare one.
 
-### The taxonomy preset and its examples
+### ADPF's codebook and its examples
 
-`resources/taxonomy_adpf_codebook_v1.json` is the ADPF classification codebook:
-13 main services, sub-classifications, §4 signals, edge cases, a crosswalk learned from
-the Q2 master, and 111 reviewed, redacted examples. The classifier shows each batch
+There are no built-in taxonomy presets (BO, 2026-12-18): every tenant sends its own.
+`tests/fixtures/taxonomy_adpf_codebook_v1.json` is ADPF's classification codebook, sent
+as ADPF's taxonomy: 13 main services, sub-classifications, §4 signals, edge cases, a
+crosswalk learned from the Q2 master, the recurring situations, and 111 reviewed,
+redacted examples. The classifier shows each batch
 the examples most similar to it. Signals and examples were calibrated against the Q2
 reviewed labels — re-measure before changing them, and keep any new example redacted
 (`engine.redact`).

@@ -2,24 +2,17 @@
 The classification taxonomy, indexed for the rule chain, the model and the engine.
 
 The tenant's service catalogue is the taxonomy (Prerequisites §6.2): main services
-(codebook O) with sub-classifications nested under each (N). A request names a
-built-in preset or sends its own catalogue; either way the run works from one
-``TaxonomyIndex``.
+(codebook O) with sub-classifications nested under each (N). Every tenant sends its
+own; the run works from one ``TaxonomyIndex``.
 """
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from functools import lru_cache
-from pathlib import Path
 
 from ..models.reference import Taxonomy
 from .text import clean_label, fold_header, fold_text
 
-__all__ = ["TaxonomyIndex", "load_taxonomy", "PRESETS"]
-
-_RESOURCES = Path(__file__).resolve().parent.parent / "resources"
-PRESETS = {"adpf_codebook_v1": _RESOURCES / "taxonomy_adpf_codebook_v1.json"}
+__all__ = ["TaxonomyIndex", "load_taxonomy"]
 
 _OTHER_NAMES = {fold_text("أخرى"), fold_text("اخرى"), fold_text("other")}
 
@@ -128,19 +121,8 @@ def _split_bilingual(text: str) -> list[str]:
     return parts or [text]
 
 
-@lru_cache(maxsize=4)
-def _preset(name: str) -> Taxonomy:
-    data = json.loads(PRESETS[name].read_text(encoding="utf-8"))
-    return Taxonomy.model_validate(data)
-
-
-def load_taxonomy(value: Taxonomy | str) -> TaxonomyIndex:
-    """Index a request's taxonomy — a catalogue, or a preset's name."""
-    if isinstance(value, str):
-        if value not in PRESETS:
-            raise ValueError(f"Unknown taxonomy preset {value!r}.")
-        taxonomy = _preset(value)
-        return TaxonomyIndex.build(taxonomy, label=f"{value} ({taxonomy.version or 'v1'})")
+def load_taxonomy(value: Taxonomy) -> TaxonomyIndex:
+    """Index a request's taxonomy."""
     label = value.id or "tenant catalogue"
     if value.version:
         label = f"{label} ({value.version})"

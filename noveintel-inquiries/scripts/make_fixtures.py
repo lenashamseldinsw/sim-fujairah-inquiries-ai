@@ -9,7 +9,7 @@ service's own column registry — the same folded matching the API applies — a
 ``--map`` override any header the registry does not know or should read differently:
 
     uv run python scripts/make_fixtures.py export.xlsx --out fixtures/ \\
-        --map "الخدمة الرئيسية=label_main_service" --taxonomy adpf_codebook_v1 --x8
+        --map "الخدمة الرئيسية=label_main_service" --taxonomy tests/fixtures/taxonomy_adpf_codebook_v1.json --x8
 
 It writes:
 
@@ -125,8 +125,8 @@ def main() -> int:
     parser.add_argument("--sample", type=int, default=25)
     parser.add_argument("--map", action="append", default=[], metavar="HEADER=FIELD",
                         help="Map a header to a canonical field; repeatable.")
-    parser.add_argument("--taxonomy", default="adpf_codebook_v1",
-                        help="A preset name, or a path to a catalogue JSON.")
+    parser.add_argument("--taxonomy", type=Path, required=True,
+                        help="The tenant's taxonomy, a catalogue JSON (there are no built-in presets).")
     parser.add_argument("--scope", default="inquiries_and_service_requests")
     parser.add_argument("--x8", action="store_true", help="Turn root-cause extraction on.")
     parser.add_argument("--entity-ar", default="الجهة")
@@ -134,8 +134,7 @@ def main() -> int:
     args = parser.parse_args()
 
     overrides = dict(item.split("=", 1) for item in args.map)
-    if Path(args.taxonomy).is_file():
-        args.taxonomy = json.loads(Path(args.taxonomy).read_text(encoding="utf-8"))
+    args.taxonomy = json.loads(args.taxonomy.read_text(encoding="utf-8"))
     key = mapper(overrides)
     records = to_records(read_export(args.export, args.header, args.sheet, key), key)
     if not records:

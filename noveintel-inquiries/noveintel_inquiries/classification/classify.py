@@ -41,7 +41,6 @@ from ..engine.text import clean_label, fold_text
 from ..engine.wording import CONTACT_TO_TYPE
 from .labels import FrozenReport, UmbrellaRegistry, apply_frozen
 from .model import ModelClassifier
-from .prompts import RECURRING_SITUATIONS_ADPF
 from .rootcause import check_root_cause
 from .rules import classify_by_rules
 from .umbrellas import UmbrellaDiscovery, discover_umbrellas, pending_counts
@@ -225,7 +224,7 @@ def classify_cases(
             route.append((case, suggestion, fixed, None))
 
     # ── Tier 2: the model's first pass ───────────────────────────────────────
-    recurring = RECURRING_SITUATIONS_ADPF if (tax.taxonomy.id or "").startswith("adpf") else None
+    recurring = [(r.situation, r.root_cause) for r in tax.taxonomy.recurring_situations] or None
     model: ModelClassifier | None = None
     flagged: dict[str, str] = {}
     if route:

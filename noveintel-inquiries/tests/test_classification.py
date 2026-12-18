@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from noveintel_inquiries.models import InquiryRecord, TenantSettings
+from noveintel_inquiries.models import InquiryRecord, Taxonomy, TenantSettings
 from noveintel_inquiries.classification.classify import classify_cases, group_umbrellas
 from noveintel_inquiries.classification.rootcause import check_root_cause
 from noveintel_inquiries.classification.rules import classify_by_rules
@@ -14,9 +14,9 @@ from noveintel_inquiries.engine.compute import Umbrella
 from noveintel_inquiries.engine.parse import parse_records
 from noveintel_inquiries.engine.taxonomy import load_taxonomy
 
-from .conftest import SETTINGS
+from .conftest import SETTINGS, adpf_taxonomy
 
-TAX = load_taxonomy("adpf_codebook_v1")
+TAX = load_taxonomy(Taxonomy.model_validate(adpf_taxonomy()))
 
 
 def _cases(rows, **settings):
@@ -443,3 +443,25 @@ class TestSplitAndMissingAnswers:
         cases, s = _cases(rows, near_duplicate_similarity=1.0)
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
         assert result.model_unavailable == 0 and gateway.calls.count("classify_cases") == 2
+
+
+class TestNoClientPresets:
+    """The BO (2026-12-18): no client presets — every tenant sends its own taxonomy."""
+
+    def test_a_preset_name_is_refused(self):
+        import pydantic
+        from noveintel_inquiries.models import ReferenceLists
+
+        with pytest.raises(pydantic.ValidationError):
+            ReferenceLists(taxonomy="adpf_codebook_v1")
+
+    def test_recurring_situations_come_from_the_taxonomy_sent(self):
+        from noveintel_inquiries.classification.model import ModelClassifier
+
+        with_them = ModelClassifier(TAX, root_causes=True, entity="E",
+                                    recurring=[(r.situation, r.root_cause) for r in TAX.taxonomy.recurring_situations])
+        bare = adpf_taxonomy()
+        bare.pop("recurring_situations")
+        classify_tax = load_taxonomy(Taxonomy.model_validate(bare))
+        assert "Recurring situations" in with_them.system
+        assert not classify_tax.taxonomy.recurring_situations

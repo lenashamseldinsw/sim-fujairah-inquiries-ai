@@ -1,0 +1,87 @@
+{
+  "taxonomy": [
+    {"ar": "إنهاء خدمة المؤمن عليه", "en": "End of service of an insured person", "sub": [
+      {"ar": "صرف المعاشات التقاعدية", "en": "Pension payment"},
+      {"ar": "صرف مكافأة نهاية الخدمة", "en": "End-of-service gratuity payment"},
+      {"ar": "إنهاء اشتراك مؤمن عليه", "en": "Ending an insured person's subscription"},
+      {"ar": "شراء استحقاق المعاش التقاعدي", "en": "Buying pension entitlement"},
+      {"ar": "شراء زيادة على المعاش", "en": "Buying a pension increase"},
+      {"ar": "نقل مؤمن عليه خارج مظلة الصندوق", "en": "Transferring an insured person outside the Fund"}]},
+    {"ar": "لوحة المتعامل والشهادات", "en": "Customer dashboard and certificates", "sub": [
+      {"ar": "لوحة البيانات والشهادات", "en": "Data dashboard and certificates"},
+      {"ar": "شهادة غير مسجل", "en": "Not-registered certificate"}]},
+    {"ar": "الاستفادة من مزايا المتقاعدين والمستحقين", "en": "Retiree and beneficiary benefits", "sub": [
+      {"ar": "مزايا و اصدار بطاقة اسعاد والبطاقات الاخرى", "en": "Benefits, Esaad and other cards"},
+      {"ar": "خدمات المتقاعدين", "en": "Retiree services"}]},
+    {"ar": "ضم الخدمة السابقة", "en": "Adding previous service", "sub": [
+      {"ar": "ضم مدة خدمة سابقة", "en": "Adding a previous service period"},
+      {"ar": "تعديل ضم مدة الخدمة السابقة", "en": "Amending an added service period"},
+      {"ar": "إلغاء ضم الخدمة", "en": "Cancelling added service"}]},
+    {"ar": "الإقرار السنوي", "en": "Annual declaration", "sub": [
+      {"ar": "الإقرار السنوي", "en": "Annual declaration"}]},
+    {"ar": "دعم جهات العمل", "en": "Employer support", "sub": [
+      {"ar": "متابعة خدمات جهات العمل", "en": "Employer services follow-up"},
+      {"ar": "خدمات جهات العمل", "en": "Employer services"},
+      {"ar": "تسجيل جهة العمل", "en": "Employer registration"}]},
+    {"ar": "تسجيل المؤمن عليه", "en": "Insured person registration", "sub": [
+      {"ar": "تسجيل المؤمن عليه", "en": "Insured person registration"},
+      {"ar": "تحديث بيانات المؤمن عليه", "en": "Updating insured person data"},
+      {"ar": "إلغاء تسجيل مؤمن عليه", "en": "Cancelling an insured person's registration"}]},
+    {"ar": "توزيع المعاش على المستحقين", "en": "Pension distribution to beneficiaries", "sub": [
+      {"ar": "توزيع المعاش على المستحقين المدنيين", "en": "Pension distribution to civil beneficiaries"},
+      {"ar": "توزيع المعاش على المستحقين العسكريين", "en": "Pension distribution to military beneficiaries"},
+      {"ar": "تعديل بيانات استحقاق المعاش العسكري", "en": "Amending military pension entitlement data"},
+      {"ar": "تعديل بيانات استحقاق المعاش المدني", "en": "Amending civil pension entitlement data"}]},
+    {"ar": "مواقع صندوق أبوظبي للتقاعد وقنوات التواصل", "en": "Fund locations and contact channels", "sub": [
+      {"ar": "مواقع صندوق أبوظبي للتقاعد وقنوات التواصل", "en": "Fund locations and contact channels"}]},
+    {"ar": "تعديل بيانات الحساب المصرفي", "en": "Bank account changes", "sub": [
+      {"ar": "تعديل بيانات الحساب المصرفي لمتقاعد", "en": "Bank account change for a retiree"},
+      {"ar": "تعديل بيانات الحساب المصرفي لمستحق", "en": "Bank account change for a beneficiary"}]},
+    {"ar": "تحديث بيانات الاشتراكات التقاعدية الشهرية", "en": "Monthly pension contribution updates", "sub": [
+      {"ar": "تحديث بيانات الاشتراكات التقاعدية الشهرية", "en": "Monthly pension contribution updates"}]},
+    {"ar": "تعديل بيانات المتعامل", "en": "Customer data changes", "sub": [
+      {"ar": "تعديل بيانات المؤمن عليه", "en": "Insured person data change"},
+      {"ar": "تعديل بيانات المتقاعد", "en": "Retiree data change"},
+      {"ar": "تعديل بيانات المؤمن عليه السابق", "en": "Former insured person data change"}]},
+    {"ar": "أخرى", "en": "Other", "sub": [
+      {"ar": "أخرى", "en": "Other"}]}
+  ],
+  "transactions": {
+    "period": "2026-Q2",
+    "rows": [
+      {"service": "تحديث بيانات الإشتراكات التقاعدية الشهرية", "total": 15007},
+      {"service": "تسجيل المؤمن عليهم", "total": 9297},
+      {"service": "الإقرار السنوي", "total": 8406},
+      {"service": "إنهاء خدمة المؤمن عليه", "total": 7179},
+      {"service": "شهادة لمن يهمه الأمر", "total": 5601},
+      {"service": "الاستفادة من مزايا المتقاعدين والمستحقين", "total": 3134},
+      {"service": "تعديل بيانات المتعامل", "total": 2448},
+      {"service": "تحديث بيانات المؤمن عليه", "total": 1997},
+      {"service": "توزيع المعاش على المستحقين", "total": 738},
+      {"service": "تعديل بيانات الحساب المصرفي", "total": 632},
+      {"service": "تسجيل جهات العمل", "total": 310},
+      {"service": "ضم الخدمة السابقة", "total": 283},
+      {"service": "إدارة بيانات جهات العمل", "total": 246},
+      {"service": "نقل المؤمن عليه", "total": 214}
+    ]
+  },
+  "crosswalk": {
+    "تحديث بيانات الإشتراكات التقاعدية الشهرية": "تحديث بيانات الاشتراكات التقاعدية الشهرية",
+    "تسجيل المؤمن عليهم": "تسجيل المؤمن عليه",
+    "تحديث بيانات المؤمن عليه": "تسجيل المؤمن عليه",
+    "شهادة لمن يهمه الأمر": "لوحة المتعامل والشهادات",
+    "تسجيل جهات العمل": "دعم جهات العمل",
+    "إدارة بيانات جهات العمل": "دعم جهات العمل",
+    "نقل المؤمن عليه": "إنهاء خدمة المؤمن عليه"
+  },
+  "umbrellas": [
+    {"id": "u1", "ar": "طلب إجراءات ومتطلبات الخدمة", "en": "Service procedures and requirements"},
+    {"id": "u2", "ar": "شروط الاستحقاق والأهلية", "en": "Eligibility and entitlement conditions"},
+    {"id": "u3", "ar": "قيم ومبالغ وآلية الاحتساب", "en": "Amounts and calculation method"},
+    {"id": "u4", "ar": "متابعة طلب أو معاملة قائمة", "en": "Follow-up on an existing request"},
+    {"id": "u5", "ar": "مواعيد الصرف والمستحقات المالية", "en": "Payment dates and dues"},
+    {"id": "u6", "ar": "بيانات غير محدثة أو معاملة لم تُقدَّم", "en": "Outdated data or request not submitted"},
+    {"id": "u7", "ar": "تعذر إتمام خدمة رقمية أو خلل تقني", "en": "Digital service failure or technical fault"},
+    {"id": "u8", "ar": "خارج اختصاص الصندوق", "en": "Outside the Fund's remit"}
+  ]
+}

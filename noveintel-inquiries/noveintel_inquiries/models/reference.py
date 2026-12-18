@@ -5,11 +5,10 @@ The Domain Definition Sheet §7 routes these to Module 03's reference-list amend
 (OCL). Until that store exists the platform sends them on the request, like the
 identity pack.
 
-* **taxonomy** — *required*. The service catalogue: main services and the
-  sub-classifications under each (codebook O → N), with assignment signals. Either
-  the catalogue itself or the name of a built-in preset; ``"adpf_codebook_v1"`` is
-  the ADPF classification codebook v1 (13 main services, learned from 11,799
-  labelled cases).
+* **taxonomy** — *required*, per tenant. The service catalogue: main services and the
+  sub-classifications under each, with assignment signals, edge cases, worked
+  examples and recurring situations when the tenant has them. There are no built-in
+  presets (BO, 2026-12-18): a tenant's codebook is its own taxonomy, sent as such.
 * **faq_catalogue** — optional. Enables FAQ coverage; the priority FAQs are listed
   without it (BO, 2026-12-11: no catalogue required for now).
 * **vocabulary** — optional. Tenant wording overrides; omitted means the ADPF list
@@ -41,14 +40,12 @@ __all__ = [
     "MainService",
     "Taxonomy",
     "TaxonomyExample",
-    "TaxonomyPreset",
     "TransactionRow",
     "Umbrella",
     "UmbrellaSet",
     "VocabularyOverrides",
 ]
 
-TaxonomyPreset = Literal["adpf_codebook_v1"]
 
 
 class SubClassification(BaseModel):
@@ -93,6 +90,13 @@ class TaxonomyExample(BaseModel):
     root_cause: str | None = None
 
 
+class RecurringSituation(BaseModel):
+    """A situation the tenant's root-cause codebook words one way, every time."""
+
+    situation: str = Field(description="What the situation is, in a few words (for the classifier).")
+    root_cause: str = Field(description="The root cause the codebook writes for it, in Arabic.")
+
+
 class Taxonomy(BaseModel):
     """The tenant's classification taxonomy: main services → sub-classifications."""
 
@@ -118,6 +122,11 @@ class Taxonomy(BaseModel):
         description="Reviewed, redacted cases given to the classifier as worked examples of "
         "the tenant's practice — the reviewers' decisions where the signals alone are "
         "ambiguous. Two or three per sub-classification is enough.",
+    )
+    recurring_situations: list[RecurringSituation] = Field(
+        default_factory=list,
+        description="The root-cause codebook's recurring situations, each with the wording "
+        "the codebook gives it. Shown to the classifier when root causes are extracted.",
     )
 
 
@@ -214,10 +223,10 @@ class UmbrellaSet(BaseModel):
 class ReferenceLists(BaseModel):
     """The tenant's reference lists for this run."""
 
-    taxonomy: Taxonomy | TaxonomyPreset | None = Field(
+    taxonomy: Taxonomy | None = Field(
         default=None,
-        description="**Required.** The classification taxonomy, or the name of a "
-        "built-in preset ('adpf_codebook_v1').",
+        description="**Required.** The tenant's classification taxonomy. There are no "
+        "built-in presets.",
     )
     faq_catalogue: list[FaqEntry] | None = None
     vocabulary: VocabularyOverrides | None = Field(

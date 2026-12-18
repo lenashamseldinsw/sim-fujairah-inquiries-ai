@@ -18,6 +18,12 @@ from noveintel_inquiries.models import EntityInfo, GenerateInquiriesReportReques
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PROJECT_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
+
+def adpf_taxonomy() -> dict[str, Any]:
+    """ADPF's own classification codebook — its taxonomy, sent like any tenant's (there are
+    no built-in presets). Signals, edge cases, examples and recurring situations included."""
+    return json.loads((FIXTURES / "taxonomy_adpf_codebook_v1.json").read_text(encoding="utf-8"))
+
 SETTINGS: dict[str, Any] = {
     "timeliness_target_working_days": 2,
     "timeliness_framework": "entity_process_kpi",
@@ -77,7 +83,7 @@ def request_body(record_dicts, entity) -> dict[str, Any]:
     return {
         "records": record_dicts,
         "settings": dict(SETTINGS),
-        "reference_lists": {"taxonomy": "adpf_codebook_v1"},
+        "reference_lists": {"taxonomy": adpf_taxonomy()},
         "entity": entity.model_dump(exclude_none=True),
         "options": {"include_english": False},
     }

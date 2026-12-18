@@ -167,7 +167,7 @@ def missing_required_fields(request: GenerateInquiriesReportRequest) -> list[Mis
             MissingField(
                 "reference_lists.taxonomy",
                 "OCL",
-                "Classification taxonomy / التصنيف — a catalogue, or 'adpf_codebook_v1'",
+                "Classification taxonomy / التصنيف",
             )
         )
     return missing

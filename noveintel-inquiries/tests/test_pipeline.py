@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from noveintel_inquiries.models import GenerateInquiriesReportRequest, Language
+from noveintel_inquiries.models import GenerateInquiriesReportRequest, Language, Taxonomy
 from noveintel_inquiries.exceptions import MissingInputs
 from noveintel_inquiries.pipeline import generate_report, validate_records
 from noveintel_inquiries.storage import LocalDirectoryStore
 
-from .conftest import FIXTURES, SETTINGS
+from .conftest import FIXTURES, SETTINGS, adpf_taxonomy
 
 IDENTITY = ("Khalid Al Test", "784-1985-7654321-9", "0509876543", "secret.person@example.com")
 
@@ -46,7 +46,7 @@ def _request(adpf_labelled, **overrides):
         "records": _records(adpf_labelled),
         "settings": {**SETTINGS, "root_cause_extraction": True, "frameworks": [{"id": "entity_process_kpi"}, {"id": "tamm_contact_centre"}]},
         "reference_lists": {
-            "taxonomy": "adpf_codebook_v1",
+            "taxonomy": adpf_taxonomy(),
             "transactions": json.loads((FIXTURES / "adpf_q2_2026_transactions.json").read_text(encoding="utf-8")),
             "faq_catalogue": [{"question_ar": "كيف يمكنني ضم مدة خدمة سابقة", "main_service": "ضم الخدمة السابقة"}],
             "guidebook": {"title": "دليل الخدمات", "pages": 40, "year": "2026",
@@ -234,7 +234,7 @@ class TestWarningsAndRules:
         assert "umbrellas_pending_confirmation" in codes and "metric_gap" in codes
 
     def test_english_unavailable_without_catalogue_english(self, adpf_labelled, gateway, tmp_path):
-        tax = json.loads((Path(__file__).resolve().parents[1] / "noveintel_inquiries/resources/taxonomy_adpf_codebook_v1.json").read_text(encoding="utf-8"))
+        tax = adpf_taxonomy()
         for main in tax["main_services"]:
             main.pop("name_en")
             for sub in main["sub_classifications"]:
@@ -350,7 +350,7 @@ class TestEnglishByTranslation:
         from noveintel_inquiries.engine.taxonomy import load_taxonomy
         from noveintel_inquiries.pipeline import _glossary
 
-        tax = load_taxonomy("adpf_codebook_v1")
+        tax = load_taxonomy(Taxonomy.model_validate(adpf_taxonomy()))
         umbrellas = [Umbrella(id="u1", name_ar="مواعيد الصرف", name_en="Payment dates")]
         period = Period(granularity="quarterly", index=2, year=2026, start="2026-04-01", end="2026-06-30", label_ar="الربع الثاني 2026", label_en="Q2 2026")
         entity = EntityInfo(name_ar="جهة", name_en="Entity")
