@@ -83,3 +83,15 @@ class TestRegistry:
             "statistics": 1, "service_focus": 2, "root_causes": 3, "digital_content_opportunities": 4, "improvement_roadmap": 5}
         Settings.root_cause_extraction = False
         assert sections.numbers(hidden, Settings()) == {"statistics": 1, "digital_content_opportunities": 2, "improvement_roadmap": 3}
+
+
+def test_blocks_name_the_sections_own_fields():
+    """``Section.blocks``: each field is one of the section's, each key a context key."""
+    from noveintel_inquiries import sections
+
+    for s in sections.SECTIONS.values():
+        for name, keys in s.blocks.items():
+            assert any(name in s.fields(part) for part in sections.PARTS), (s.key, name)
+            assert keys and all(k.isupper() or k == "previous_period" for k in keys), (s.key, name)
+    withheld = sections.english_withheld({"CHANNEL", "ROOT_CAUSE_TOP"})
+    assert withheld["report"] == {"channel_narrative", "bundle_narratives", "top_root_causes_narrative"}

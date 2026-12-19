@@ -121,7 +121,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with Data Mapping §6 identities; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
-| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_export_unavailable`, … |
+| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report has the sections of the ADPF Q2 2026 sample output, which the BO confirmed
 (2026-10-14): the executive summary · **Section 01** general statistics and indicator
@@ -251,8 +251,14 @@ none contradicts another.
   (open item 2) is a per-row `counts_in_denominator` flag; the recorded-vs-true crosswalk
   basis (item 4) is the catalogue's `crm_service_map` — ADPF's codebook's learned crosswalk
   gives 79.3% on the Q2 master, not the delivered 71.7%.
-- **The English report needs English catalogue names.** Without them it is withheld
-  with `english_export_unavailable` (Domain 01 ruling).
+- **English names per table** (platform ruling of 2026-11-24; Lena, 2026-12-18, replacing
+  Domain 01's whole-report rule). The engine never translates or transliterates a tenant
+  name: English comes from the taxonomy's `name_en`, `entity.catalogue` (recorded services,
+  departments, channels, statuses, severities, staff), the platform vocabulary, the
+  value's own English half, or the run's translation of AI-generated labels. A table that
+  prints a name with none is withheld from the English report with a note (its chart is
+  not drawn, `categories_en` is null), the narrative block describing it is not written in
+  English, and the response carries `english_tables_withheld` (`{family: [names]}`).
 
 ---
 

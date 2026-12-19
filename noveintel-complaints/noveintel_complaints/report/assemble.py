@@ -24,7 +24,7 @@ from ..models.display import SectionDisplay
 from ..models.entity import TIMELINESS_COLORS
 from ..models.enums import METHODOLOGY, ReportSection as RS
 from ..models.narratives import ReportNarratives
-from ..engine.localize import Localizer
+from ..engine.localize import Localizer, has_arabic
 from ..engine.wording import CONTACT_TYPE_AR, PROVENANCE, SLA_LABELS
 from ..sections import SECTIONS
 from .labels import (
@@ -75,16 +75,45 @@ class _Builder:
         self.table_names: dict[int, str] = {}
         #: Nodes that always print in full, whatever ``options.sections`` turns off: the methodology.
         self.whole: set[int] = set()
+        #: English only: each withheld table's or chart's stub → the names with no English
+        #: that withheld it, by family (``assemble_report``'s ``withheld``).
+        self.withheld: dict[int, dict[str, list[str]]] = {}
 
     # ── primitives ──
     def t(self, key: str) -> str:
         return t(key, self.lang)
 
-    def L(self, label: Any) -> str:
+    def L(self, label: Any) -> str | None:
         return self.loc.name(label)
 
-    def table(self, name: str, columns: list[str], rows: list[list[Any]], note: str | None = None) -> dict:
-        """One table. ``name`` is its stable id in the bundle's ``sections``."""
+    def heading(self, label: Any, kind: str, i: int) -> str:
+        """A heading that is an entry's name: in English, the entry's type and number when
+        the name has no English (template text names an entry by its type)."""
+        return self.L(label) or f"{_TYPE_TITLE[kind]} {i}"
+
+    def unnamed(self, names: dict[str, Any] | None) -> dict[str, list[str]]:
+        """Of ``names`` (family → the labels a table or chart prints), those with no English
+        — in the English report only."""
+        if self.lang != "en" or not names:
+            return {}
+        out: dict[str, list[str]] = {}
+        for family, labels in names.items():
+            missing = [str(x) for x in labels or [] if x not in (None, "") and self.loc.name(x) is None]
+            if missing:
+                out.setdefault(family, []).extend(x for x in dict.fromkeys(missing) if x not in out.get(family, []))
+        return out
+
+    def table(self, name: str, columns: list[str], rows: list[list[Any]], note: str | None = None,
+              names: dict[str, Any] | None = None, missing: dict[str, list[str]] | None = None) -> dict:
+        """One table. ``name`` is its stable id in the bundle's ``sections``. ``names`` are
+        the labels it prints, by family (``missing``: already found to have no English):
+        in English, a table printing a name with no English is withheld — the note
+        replaces it, its heading stays."""
+        unnamed = _merge(self.unnamed(names), missing if self.lang == "en" else None)
+        if unnamed:
+            stub = {"withheld": True, "note": self.t("note_names_withheld")}
+            self.withheld[id(stub)] = unnamed
+            return self.named(name, stub)
         heads = [self.t(c) if c in _T_KEYS else c for c in columns]
         table = {
             "columns": heads,
@@ -105,14 +134,27 @@ class _Builder:
         wanted = self.chart_kinds.get(chart)
         return wanted if wanted in ALLOWED_KINDS[chart] else DEFAULT_KINDS[chart]
 
-    def chart(self, key: str, title: tuple[str, str], categories_ar: list[str], categories_en: list[str],
-              series: list[tuple[str, str, list[float]]], colors: list[str] | None = None) -> dict:
+    def chart(self, key: str, title: tuple[str, str], categories_ar: list[str], categories_en: list[str | None],
+              series: list[tuple[str, str, list[float]]], colors: list[str] | None = None,
+              names: dict[str, Any] | None = None, missing: dict[str, list[str]] | None = None) -> dict:
         """One chart, as ``ChartSpec`` carries it. ``colors`` are one per series for a bar
         or line chart and one per slice for a pie or donut. They land on the series: a
         pie's or donut's one series takes one per slice; any other series ``i`` takes
         ``colors[i]``. Drawn round when its default is a bar, the chart takes the
         categorical palette per slice; drawn as bars when its default is round, its one
-        series keeps the slice colours per bar, so a status colour stays on its status."""
+        series keeps the slice colours per bar, so a status colour stays on its status.
+
+        ``names`` are the labels it plots, by family, as for ``table``: in English, a chart
+        plotting a name with no English (or a category with none) is withheld — a stub
+        the Word document does not draw. ``categories_en`` carries ``None`` for a category
+        with no English name."""
+        unnamed = _merge(self.unnamed(names), missing if self.lang == "en" else None)
+        if self.lang == "en" and not unnamed and any(c is None for c in categories_en):
+            unnamed = {"names": [str(a) for a, e in zip(categories_ar, categories_en) if e is None]}
+        if unnamed:
+            stub = {"key": key, "withheld": True, "render_in_document": False}
+            self.withheld[id(stub)] = unnamed
+            return stub
         kind, default = self.kind(key), DEFAULT_KINDS[ChartKey(key)]
         given = list(colors or [])
         if kind in _ROUND or (default in _ROUND and len(series) == 1):
@@ -126,8 +168,8 @@ class _Builder:
             "title_ar": title[0],
             "title_en": title[1],
             "categories_ar": [self.ar_loc.name(c) for c in categories_ar],
-            "categories_en": [str(c) for c in categories_en],
-            "series": [{"name_ar": a, "name_en": e, "data": [float(v or 0) for v in vals],
+            "categories_en": [None if c is None else str(c) for c in categories_en],
+            "series": [{"name_ar": a, "name_en": e or "", "data": [float(v or 0) for v in vals],
                         "colors": series_colors[i] if i < len(series_colors) else []}
                        for i, (a, e, vals) in enumerate(series)],
         }
@@ -144,6 +186,22 @@ class _Builder:
     def dist_rows(self, block: dict) -> list[list[Any]]:
         return [[self.L(lab), fmt_int(v), fmt_pct(p)] for lab, v, p in zip(block["labels"], block["values"], block["pct"])]
 
+
+def _merge(a: dict[str, list[str]], b: dict[str, list[str]] | None) -> dict[str, list[str]]:
+    out = {k: list(v) for k, v in a.items()}
+    for family, values in (b or {}).items():
+        if values:
+            out.setdefault(family, []).extend(v for v in values if v not in out[family])
+    return out
+
+
+#: How a heading names an entry with no English: by its type.
+_TYPE_TITLE = {"main_services": "Main service", "umbrellas": "Thematic bundle", "categories": "Complaint category",
+               "names": "Entry"}
+
+#: Initiative / use-case source kinds → the family their names come from.
+_SOURCE_FAMILY = {"bundle": "umbrellas", "friction": "frictions", "gap": "gaps", "notification": "notifications",
+                  "faq": "faqs"}
 
 
 _T_KEYS = {
@@ -191,19 +249,60 @@ class _Page:
     def comp(self) -> dict[str, Any] | None:
         return self.m.get("COMPARISON")
 
-    def E(self, labels: list[Any]) -> list[str]:
-        """English names, for a chart's English categories."""
+    def E(self, labels: list[Any]) -> list[str | None]:
+        """English names, for a chart's English categories — ``None`` where there is none."""
         return [self.en_loc.name(x) for x in labels]
+
+    def E1(self, label: Any, kind: str, i: int) -> str:
+        """One English name for a chart title: the entry's type and number when it has none."""
+        return self.en_loc.name(label) or f"{_TYPE_TITLE[kind]} {i}"
 
     def title(self, key: Any) -> str:
         return SECTIONS[str(getattr(key, "value", key))].title[self.lang]
 
     def pick(self, item: dict, field: str) -> str:
-        return item.get(f"{field}_{self.lang}") or item.get(f"{field}_ar") or ""
+        """An analysis item's field in the report language — in English, never the Arabic."""
+        if self.ar:
+            return item.get(f"{field}_ar") or ""
+        return item.get(f"{field}_en") or ""
+
+    def unpicked(self, family: str, items: list[dict], field: str) -> dict[str, list[str]]:
+        """The items whose ``field`` has no English, by family — for ``table(missing=…)``."""
+        if self.ar:
+            return {}
+        return {family: [x.get(f"{field}_ar") or "" for x in items if not x.get(f"{field}_en")]}
+
+    def source_name(self, x: dict) -> str | None:
+        """An initiative source's name in the report language; in English, None when it has
+        no English (an umbrella or event cluster is looked up, never read from the Arabic)."""
+        if self.ar:
+            return x["name_ar"]
+        if x["kind"] == "bundle":
+            return self.en_loc.name(x["name_ar"])
+        if x["kind"] == "event" and x.get("cluster"):
+            cluster = self.en_loc.name(x["cluster"])
+            return f"{cluster} — {x['month_en']}" if cluster else None
+        name = x.get("name_en") or ""
+        return name if name and not has_arabic(name) else None
 
     @property
-    def source_names(self) -> dict[str, str]:
-        return {x["id"]: x[f"name_{self.lang}"] or x["name_ar"] for x in self.initiative_sources}
+    def source_names(self) -> dict[str, str | None]:
+        return {x["id"]: self.source_name(x) for x in self.initiative_sources}
+
+    def unnamed_sources(self, refs: list[str]) -> dict[str, list[str]]:
+        """The sources these references cite that have no English name, by family."""
+        out: dict[str, list[str]] = {}
+        by_id = {x["id"]: x for x in self.initiative_sources}
+        for ref in dict.fromkeys(refs):
+            x = by_id.get(ref)
+            if x is None or self.ar or self.source_name(x) is not None:
+                continue
+            if x["kind"] == "event":
+                family, name = self.en_loc.family(x.get("cluster") or x["name_ar"]), x.get("cluster") or x["name_ar"]
+            else:
+                family, name = _SOURCE_FAMILY.get(x["kind"], "names"), x["name_ar"]
+            out.setdefault(family, []).append(name)
+        return out
 
 
 def assemble_report(
@@ -228,6 +327,7 @@ def assemble_report(
     display: dict[Any, SectionDisplay] | None = None,
     numbers: dict[str, int] | None = None,
     contents: dict[str, dict[str, list]] | None = None,
+    withheld: dict[str, set[str]] | None = None,
 ) -> dict[str, Any]:
     """The report as data — what the Word document is rendered from.
 
@@ -238,7 +338,9 @@ def assemble_report(
     left out. ``numbers`` is ``sections.numbers`` — each numbered section's number in
     the full report; without it the sections are numbered among those shown.
     ``contents``, when given, receives what each printed section holds, by section key:
-    its table ids, chart keys and data notes, in print order.
+    its table ids, chart keys and data notes, in print order. ``withheld``, when given,
+    receives the names with no English that withheld a printed table or chart of the
+    English report, by family.
     """
     p = _Page(
         b=_Builder(lang, loc, primary, secondary, chart_kinds), m=metrics, n=narratives.report, s=narratives.sections,
@@ -281,6 +383,12 @@ def assemble_report(
     if contents is not None:
         contents[RS.COVER.value] = {"tables": ["cover_indicators"], "charts": [], "notes": []}
         contents.update({s["key"]: _contents(s, p.b.table_names) for s in sections})
+    cover = _cover(p)
+    if withheld is not None:
+        for section in sections:
+            _withheld_in(section, p.b.withheld, withheld)
+        for family, names in p.b.withheld.get(id(p.b), {}).items():   # the cover's tile
+            withheld.setdefault(family, set()).update(names)
 
     kpi = p.kpi
     return {
@@ -289,7 +397,7 @@ def assemble_report(
         "rtl": p.ar,
         "entity": entity.name(lang),
         "period": period.label(lang),
-        "cover": _cover(p),
+        "cover": cover,
         "metadata": {
             "total_cases": kpi["total_cases"],
             "closed_cases": kpi.get("closed_cases"),
@@ -315,7 +423,10 @@ def _cover(p: _Page) -> dict:
         tiles.append((b.t("kpi_on_time"), fmt_pct(kpi["on_time_pct"]), "O4"))
     if kpi.get("top_category"):
         short = n.top_category_short or b.L(kpi["top_category"]["name"])
-        tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_category']['pct'])})", "O6"))
+        if short:
+            tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_category']['pct'])})", "O6"))
+        else:   # a name with no English: the tile is left out of the English cover
+            b.withheld[id(b)] = b.unnamed({"categories": [kpi["top_category"]["name"]]})
     extras = []
     if kpi.get("closed_cases") is not None:
         extras.append((b.t("kpi_closed"), f"{fmt_int(kpi['closed_cases'])} ({fmt_pct(kpi['closure_rate'])})", "O2"))
@@ -336,7 +447,7 @@ def _cover(p: _Page) -> dict:
         "name_short": entity.name_short or "",
         "period": period.label(lang),
         "date_range": kpi["period_date_range"],
-        "source_system": settings.source_system or "",
+        "source_system": _template(settings.source_system, lang) or "",
         "tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in tiles],
         "extra_tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in extras],
     }
@@ -381,18 +492,23 @@ def _statistics(p: _Page) -> dict | None:
     cat = m["CATEGORY"]
     rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), cat[f"description_{lang}"][i] or "—", cat[f"transformability_{lang}"][i] or "—"]
             for i, (lab, v, pc) in enumerate(zip(cat["labels"], cat["values"], cat["pct"]))]
+    cat_names = {"categories": cat["labels"]}
     charts = [b.chart("category_bar", ("التوزيع الفعلي للشكاوى", "Actual complaint distribution"),
-                      cat["labels"], E(cat["labels"]), [("الشكاوى", "Complaints", cat["values"])], [primary])]
+                      cat["labels"], E(cat["labels"]), [("الشكاوى", "Complaints", cat["values"])], [primary], names=cat_names)]
     if m.get("SERVICE"):
         sv = m["SERVICE"]
         charts.append(b.chart("service_distribution", ("التوزيع حسب الخدمة المسجَّلة", "Distribution by recorded service"),
-                              sv["labels"][:12], sv["labels_en"][:12], [("الشكاوى", "Complaints", sv["values"][:12])], [secondary]))
+                              sv["labels"][:12], [en or E([x])[0] for x, en in zip(sv["labels"][:12], sv["labels_en"][:12])],
+                              [("الشكاوى", "Complaints", sv["values"][:12])], [secondary],
+                              names={"services": [x for x, en in zip(sv["labels"][:12], sv["labels_en"][:12]) if not en]}))
     if m.get("CRM_MAIN_SERVICE"):
         ms = m["CRM_MAIN_SERVICE"]
         charts.append(b.chart("crm_main_service_bar", ("التوزيع حسب الخدمة الرئيسية المسجَّلة", "Distribution by recorded main service"),
-                              ms["labels"][:12], E(ms["labels"][:12]), [("الشكاوى", "Complaints", ms["values"][:12])], [secondary]))
+                              ms["labels"][:12], E(ms["labels"][:12]), [("الشكاوى", "Complaints", ms["values"][:12])], [secondary],
+                              names={"services": ms["labels"][:12]}))
     st.append(b.section(None, "", b.t("st_categories"), content=n.category_narrative,
-                        tables=[b.table("categories", ["category", "count", "share", "category_description", "transformability"], rows)],
+                        tables=[b.table("categories", ["category", "count", "share", "category_description", "transformability"], rows,
+                                        names=cat_names)],
                         charts=charts))
 
     # 3.2 — channels and the digital share (O12, O5).
@@ -400,17 +516,19 @@ def _statistics(p: _Page) -> dict | None:
     if ch.get("labels"):
         ch_rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), b.t("yes") if d else b.t("no")]
                    for lab, v, pc, d in zip(ch["labels"], ch["values"], ch["pct"], ch["digital"])]
+        ch_names = {"channels": ch["labels"]}
         ch_charts = [b.chart("channel_donut", ("توزيع قنوات التواصل", "Channel mix"),
-                             ch["labels"], E(ch["labels"]), [("الشكاوى", "Complaints", ch["values"])], b.palette[: len(ch["labels"])])]
+                             ch["labels"], E(ch["labels"]), [("الشكاوى", "Complaints", ch["values"])], b.palette[: len(ch["labels"])],
+                             names=ch_names)]
         if comp and comp.get("channels"):
             labels = [c["label"] for c in comp["channels"]]
             ch_charts.append(b.chart("channel_comparison_bar", ("القنوات مقارنة بالفترة السابقة", "Channels vs the previous period"),
                                      labels, E(labels),
                                      [("الفترة السابقة", "Previous period", [c["previous_pct"] or 0 for c in comp["channels"]]),
                                       ("الفترة الحالية", "This period", [c["current_pct"] or 0 for c in comp["channels"]])],
-                                     [secondary, primary]))
+                                     [secondary, primary], names={"channels": labels}))
         st.append(b.section(None, "", b.t("st_channels"), content=n.channel_narrative,
-                            tables=[b.table("channels", ["channel", "count", "share", "digital"], ch_rows)], charts=ch_charts))
+                            tables=[b.table("channels", ["channel", "count", "share", "digital"], ch_rows, names=ch_names)], charts=ch_charts))
 
     # 3.3 — the handling outcome (O27), the formal rejection rate (O28), the reasons (O29),
     # the duplicate indicator (O30) and SLA compliance by class (O32, O10).
@@ -423,9 +541,12 @@ def _statistics(p: _Page) -> dict | None:
         st.append(b.section(None, "", b.t("st_departments"), content=n.departments_narrative,
                             tables=[b.table("departments", ["department", "count", "share", "dominant_category"],
                                             [[b.L(x), fmt_int(v), fmt_pct(pc), b.L(dp["dominant_category"].get(x, "")) or "—"]
-                                             for x, v, pc in zip(dp["labels"], dp["values"], dp["pct"])][:15])],
+                                             for x, v, pc in zip(dp["labels"], dp["values"], dp["pct"])][:15],
+                                            names={"departments": dp["labels"][:15],
+                                                   "categories": [dp["dominant_category"].get(x, "") for x in dp["labels"][:15]]})],
                             charts=[b.chart("department_distribution", ("التوزيع حسب الإدارات", "Distribution by department"),
-                                            dp["labels"][:12], E(dp["labels"][:12]), [("الشكاوى", "Complaints", dp["values"][:12])], [primary])]))
+                                            dp["labels"][:12], E(dp["labels"][:12]), [("الشكاوى", "Complaints", dp["values"][:12])], [primary],
+                                            names={"departments": dp["labels"][:15]})]))
 
     # 3.5 — mis-routed contacts (O3): counted and listed by redacted id, never analysed.
     st.append(_misrouted(p))
@@ -434,7 +555,8 @@ def _statistics(p: _Page) -> dict | None:
                             notes=["عرض محايد غير تقييمي؛ تُستبعد قوائم الانتظار ولا يُرتَّب الأفراد." if ar else
                                    "A neutral, non-evaluative view; queues are excluded and people are not ranked."],
                             tables=[b.table("owners", ["owner", "cases", "share", "on_time"],
-                                            [[a["owner"], fmt_int(a["count"]), fmt_pct(a["pct"]), fmt_pct(a["on_time_pct"])] for a in m["AGENT"]])]))
+                                            [[a["owner"] if ar else b.L(a["owner"]), fmt_int(a["count"]), fmt_pct(a["pct"]), fmt_pct(a["on_time_pct"])] for a in m["AGENT"]],
+                                            names={"staff": [a["owner"] for a in m["AGENT"]]})]))
     return b.section(RS.STATISTICS.value, "", title(RS.STATISTICS), content=n.statistics_intro,
                      subsections=[x for x in st if x])
 
@@ -450,7 +572,9 @@ def _handling(p: _Page) -> dict:
         [b.t("kpi_rejection"), f"{fmt_pct(rj['rate'])} ({fmt_int(rj['rejected'])})"],
         [("شكاوى مرفوضة رسمياً وما زالت قيد المعالجة" if ar else "Formally rejected and still open"), fmt_int(rj["rejected_open"])],
         [("فئة الشكاوى المكررة" if ar else "Duplicate-complaint category"), f"{fmt_int(dup['category_count'])} ({fmt_pct(dup['category_pct'])})"],
-        [(f"ورود لفظ «{'، '.join(dup['keywords'])}» في الرد" if ar else f"'{', '.join(dup['keywords'])}' in the resolution"),
+        [(f"ورود لفظ «{'، '.join(dup['keywords'])}» في الرد" if ar else
+          (f"'{', '.join(dup['keywords'])}' in the resolution" if all(_template(k, lang) for k in dup["keywords"])
+           else "The duplicate keyword (X14) in the resolution")),
          f"{fmt_int(dup['keyword_count'])} ({fmt_pct(dup['keyword_pct'])})"],
     ]
     notes = []
@@ -472,6 +596,7 @@ def _handling(p: _Page) -> dict:
             ["reason", "count", "pct_of_rejected", "diagnosis"],
             [[b.L(lab), fmt_int(v), fmt_pct(pc), DIAGNOSIS.get(k, DIAGNOSIS["other"])[lang]]
              for k, lab, v, pc in zip(rr["keys"], rr["labels"], rr["values"], rr["pct_of_rejected"])],
+            names={"names": rr["labels"]},
         )]))
     return b.section(
         None, "", b.t("st_handling"), content=n.handling_outcome_narrative,
@@ -522,9 +647,10 @@ def _timeliness(p: _Page) -> dict:
                       [TIMELINESS_COLORS["on_time"], TIMELINESS_COLORS["late"], TIMELINESS_COLORS["open"]])]
     if m.get("SEVERITY"):
         sv = m["SEVERITY"]
-        tables.append(b.table("severity", ["severity", "count", "share"], b.dist_rows(sv)))
+        tables.append(b.table("severity", ["severity", "count", "share"], b.dist_rows(sv), names={"severities": sv["labels"]}))
         charts.append(b.chart("severity_mix", ("شدة الطلب", "Severity"), sv["labels"], p.E(sv["labels"]),
-                              [("الشكاوى", "Complaints", sv["values"])], b.palette[: len(sv["labels"])]))
+                              [("الشكاوى", "Complaints", sv["values"])], b.palette[: len(sv["labels"])],
+                              names={"severities": sv["labels"]}))
     if m.get("ACKNOWLEDGEMENT", {}).get("available"):
         ack = m["ACKNOWLEDGEMENT"]
         tables[1]["rows"].append(dict(zip(tables[1]["columns"], [
@@ -566,16 +692,18 @@ def _category_focus(p: _Page) -> dict | None:
     for i, f in enumerate(m.get("CATEGORY_FOCUS", []), 1):
         fn = focus_narr.get(b.L(f["category"])) or focus_narr.get(f["category"])
         months_ar, months_en = list(f["months"]), list(f["months_en"])
+        category_en = p.E1(f["category"], "categories", i)
         charts = [
-            b.chart(f"focus_{i}_monthly_bar", (f"{f['category']} — التوزيع الشهري", f"{E([f['category']])[0]} — monthly"),
+            b.chart(f"focus_{i}_monthly_bar", (f"{f['category']} — التوزيع الشهري", f"{category_en} — monthly"),
                     months_ar, months_en, [("الشكاوى", "Complaints", list(f["months"].values()))], [primary]),
-            b.chart(f"focus_{i}_bundle_bar", (f"{f['category']} — الحزم", f"{E([f['category']])[0]} — bundles"),
-                    f["bundles"]["labels"], E(f["bundles"]["labels"]), [("الشكاوى", "Complaints", f["bundles"]["values"])], [secondary]),
+            b.chart(f"focus_{i}_bundle_bar", (f"{f['category']} — الحزم", f"{category_en} — bundles"),
+                    f["bundles"]["labels"], E(f["bundles"]["labels"]), [("الشكاوى", "Complaints", f["bundles"]["values"])], [secondary],
+                    names={"umbrellas": f["bundles"]["labels"]}),
         ]
         facts = [[b.t("cases"), fmt_int(f["count"])], [b.t("share"), fmt_pct(f["share_pct"])],
                  [b.t("kpi_on_time"), fmt_pct(f["on_time_pct"])]]
         body = [fn.overview, fn.why_this_category, fn.bundle_narrative] if fn else []
-        subs.append(b.section(None, "", b.L(f["category"]), content="\n".join(x for x in body if x),
+        subs.append(b.section(None, "", b.heading(f["category"], "categories", i), content="\n".join(x for x in body if x),
                               tables=[b.table(f"focus_{i}_facts", ["indicator", "value"], facts)], charts=charts))
     return b.section(RS.CATEGORY_FOCUS.value, "", title(RS.CATEGORY_FOCUS), subsections=subs) if subs else None
 
@@ -588,19 +716,23 @@ def _root_causes(p: _Page) -> dict | None:
     bd = m["BUNDLE"]
     meta = {u["id"]: u for u in umbrella_meta}
     colours = {uid: b.palette[i % len(b.palette)] for i, uid in enumerate(sorted(bd["ids"], key=lambda x: (meta.get(x, {}).get("order", 99), x)))}
+    bd_names = {"umbrellas": bd["labels"]}
     subs = [b.section(None, "", "", content=n.bundle_distribution_narrative,
-                      tables=[b.table("bundles", ["bundle", "cases", "share"], b.dist_rows(bd))],
+                      tables=[b.table("bundles", ["bundle", "cases", "share"], b.dist_rows(bd), names=bd_names)],
                       charts=[b.chart("bundle_bar", ("توزيع دوافع الشكوى (الحزم الموضوعية)", "Complaint motives (thematic bundles)"),
                                       bd["labels"], E(bd["labels"]), [("الشكاوى", "Complaints", bd["values"])],
-                                      [colours[x] for x in bd["ids"]])])]
+                                      [colours[x] for x in bd["ids"]], names=bd_names)])]
     matrix = m["BUNDLE_BY_CATEGORY"]["counts"]
     names = list(matrix)[:10]
+    matrix_names = {"categories": names, **bd_names}
     heat = b.chart("bundle_category_heatmap", ("الحزم حسب فئة الشكوى", "Bundles by complaint category"),
-                   names, E(names), [(lab, E([lab])[0], [matrix[c].get(lab, 0) for c in names]) for lab in bd["labels"]])
+                   names, E(names), [(lab, E([lab])[0], [matrix[c].get(lab, 0) for c in names]) for lab in bd["labels"]],
+                   names=matrix_names)
     heat["render_in_document"] = False
     subs.append(b.section(None, "", b.t("rc_matrix"), content=n.bundle_by_category_narrative,
-                          tables=[b.table("bundle_by_category", ["category", *[b.L(x) for x in bd["labels"]]],
-                                          [[b.L(c), *[fmt_int(matrix[c].get(lab, 0)) for lab in bd["labels"]]] for c in names])],
+                          tables=[b.table("bundle_by_category", ["category", *[b.L(x) or "" for x in bd["labels"]]],
+                                          [[b.L(c), *[fmt_int(matrix[c].get(lab, 0)) for lab in bd["labels"]]] for c in names],
+                                          names=matrix_names)],
                           charts=[heat]))
     per = m["ROOT_CAUSE_TOP"]["per_bundle"]
     narr = {x.bundle: x.narrative for x in n.bundle_narratives}
@@ -609,28 +741,34 @@ def _root_causes(p: _Page) -> dict | None:
         u = meta.get(uid, {})
         meaning = u.get(f"meaning_{lang}") or u.get("meaning_ar") or ""
         inner = per.get(lab, {"labels": [], "values": []})
-        bundle_subs.append(b.section(None, "", b.L(lab),
+        bundle_subs.append(b.section(None, "", b.heading(lab, "umbrellas", i),
                                      content="\n".join(x for x in (meaning, narr.get(b.L(lab)) or narr.get(lab, "")) if x),
-                                     tables=[b.table(f"bundle_{i}_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(inner["labels"], inner["values"])])] if inner["labels"] else []))
+                                     tables=[b.table(f"bundle_{i}_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(inner["labels"], inner["values"])],
+                                                     names={"root_causes": inner["labels"]})] if inner["labels"] else []))
     subs.append(b.section(None, "", b.t("rc_per_bundle"), subsections=bundle_subs))
     top = m["ROOT_CAUSE_TOP"]
     subs.append(b.section(None, "", b.t("rc_top"), content=n.top_root_causes_narrative,
-                          tables=[b.table("top_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(top["labels"], top["values"])])],
+                          tables=[b.table("top_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(top["labels"], top["values"])],
+                                          names={"root_causes": top["labels"]})],
                           charts=[b.chart("top_root_causes_bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
-                                          top["labels"], E(top["labels"]), [("الشكاوى", "Complaints", top["values"])], [primary])]))
+                                          top["labels"], E(top["labels"]), [("الشكاوى", "Complaints", top["values"])], [primary],
+                                          names={"root_causes": top["labels"]})]))
     if m.get("LATE_BY_BUNDLE", {}).get("labels"):
         lb = m["LATE_BY_BUNDLE"]
         subs.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
-                              tables=[b.table("late_by_bundle", ["bundle", "late_share", "cases"], [[b.L(x), fmt_pct(pc), fmt_int(c)] for x, pc, c in zip(lb["labels"], lb["pct"], lb["counts"])])],
+                              tables=[b.table("late_by_bundle", ["bundle", "late_share", "cases"], [[b.L(x), fmt_pct(pc), fmt_int(c)] for x, pc, c in zip(lb["labels"], lb["pct"], lb["counts"])],
+                                              names={"umbrellas": lb["labels"]})],
                               charts=[b.chart("late_by_bundle_bar", ("المتجاوزة للمهلة حسب الحزمة", "Late share by bundle"),
-                                              lb["labels"], E(lb["labels"]), [("النسبة", "Share", lb["pct"])], [TIMELINESS_COLORS["late"]])]))
+                                              lb["labels"], E(lb["labels"]), [("النسبة", "Share", lb["pct"])], [TIMELINESS_COLORS["late"]],
+                                              names={"umbrellas": lb["labels"]})]))
     return b.section(RS.ROOT_CAUSES.value, "", title(RS.ROOT_CAUSES), content=n.root_causes_intro, subsections=subs)
 
 
 def _frictions_table(p: _Page, jm: list[dict]) -> dict:
     rows = [[p.pick(f, "name"), fmt_int(f["case_count"]), CATEGORY.get(f["root_cause_category"], {}).get(p.lang, ""), p.pick(f, "remedy")]
             for f in jm]
-    return p.b.table("friction_points", ["friction", "cases", "root_cause_category", "remedy"], rows)
+    return p.b.table("friction_points", ["friction", "cases", "root_cause_category", "remedy"], rows,
+                     missing=p.unpicked("frictions", jm, "name"))
 
 
 def _customer_journey(p: _Page) -> dict | None:
@@ -642,11 +780,12 @@ def _customer_journey(p: _Page) -> dict | None:
                          notes=["لم تُرصد نقاط احتكاك قابلة للتجميع في بيانات هذه الفترة." if ar else
                                 "No groupable friction points were found in this period's data."])
     names_ar = [f["name_ar"] for f in jm]
-    names_en = [f.get("name_en") or f["name_ar"] for f in jm]
+    names_en = [f.get("name_en") or None for f in jm]
     return b.section(RS.CUSTOMER_JOURNEY.value, "", p.title(RS.CUSTOMER_JOURNEY), content=s.journey_narrative,
                      tables=[_frictions_table(p, jm)],
                      charts=[b.chart("frictions_bar", ("نقاط الاحتكاك في رحلة المتعامل", "Friction points in the customer journey"),
-                                     names_ar, names_en, [("الشكاوى", "Complaints", [f["case_count"] for f in jm])], [p.primary])])
+                                     names_ar, names_en, [("الشكاوى", "Complaints", [f["case_count"] for f in jm])], [p.primary],
+                                     missing=p.unpicked("frictions", jm, "name"))])
 
 
 def _digital_gaps(p: _Page) -> dict | None:
@@ -659,7 +798,8 @@ def _digital_gaps(p: _Page) -> dict | None:
                  GUIDEBOOK_STATUS[g["guidebook_status"]][lang] + (f" — {g['guidebook_excerpt']}" if g["guidebook_excerpt"] else ""),
                  GAP_TYPE.get(g["gap_type"], {}).get(lang, ""), p.pick(g, "recommendation")] for g in gaps]
         subs.append(b.section(None, "", b.t("gp_table"),
-                              tables=[b.table("digital_gaps", ["topic", "cases", "guidebook_status", "gap_type", "recommendation"], rows)]))
+                              tables=[b.table("digital_gaps", ["topic", "cases", "guidebook_status", "gap_type", "recommendation"], rows,
+                                              missing=p.unpicked("gaps", gaps, "topic"))]))
         by_cat: dict[str, int] = {}
         for f in m.get("JOURNEY_MAP", []):
             by_cat[f["root_cause_category"]] = by_cat.get(f["root_cause_category"], 0) + f["case_count"]
@@ -682,7 +822,7 @@ def _digital_transformation(p: _Page) -> dict | None:
         subs.append(b.section(None, "", b.t("dt_faqs"), tables=[b.table("faqs", columns, [
             [str(i), p.pick(q, "question"), fmt_int(q["frequency"])] + ([PUBLISHED[q["published"]][lang]] if catalogue else [])
             for i, q in enumerate(faqs, 1)
-        ])]))
+        ], missing=p.unpicked("faqs", faqs, "question"))]))
     notes = m.get("NOTIFICATION_OPPORTUNITIES", [])
     prev = m.get("PREVENTABLE") or {}
     if notes:
@@ -692,10 +832,11 @@ def _digital_transformation(p: _Page) -> dict | None:
             tables=[b.table("notifications", ["notification", "eliminated", "sample_message", "channel", "expected_impact"], [
                 [p.pick(x, "type"), fmt_int(x["cases_eliminated"]), p.pick(x, "message"), p.pick(x, "channel"), p.pick(x, "impact")]
                 for x in notes
-            ])],
+            ], missing=p.unpicked("notifications", notes, "type"))],
             charts=[b.chart("preventable_bar", ("الحالات القابلة للتجنب حسب نوع الإشعار", "Preventable cases by notification"),
-                            [x["type_ar"] for x in notes], [x.get("type_en") or x["type_ar"] for x in notes],
-                            [("الحالات", "Cases", [x["cases_eliminated"] for x in notes])], [p.secondary])],
+                            [x["type_ar"] for x in notes], [x.get("type_en") or None for x in notes],
+                            [("الحالات", "Cases", [x["cases_eliminated"] for x in notes])], [p.secondary],
+                            missing=p.unpicked("notifications", notes, "type"))],
         ))
     return b.section(RS.DIGITAL_TRANSFORMATION.value, "", p.title(RS.DIGITAL_TRANSFORMATION),
                      content=n.digital_transformation_narrative, subsections=subs,
@@ -723,7 +864,8 @@ def _ai_use_cases(p: _Page) -> dict | None:
                                                (p.period.label_ar, p.period.label_en, [comp["total_cases"]["current"]])],
                                               [p.secondary, p.primary])]))
     return b.section(RS.AI_USE_CASES.value, "", p.title(RS.AI_USE_CASES), content=s.ai_use_cases_intro,
-                     tables=[b.table("ai_use_cases", ["use_case", "function", "expected_impact", "effort"], rows)] if rows else [],
+                     tables=[b.table("ai_use_cases", ["use_case", "function", "expected_impact", "effort"], rows,
+                                     missing=p.unnamed_sources([u.source_ref for u in s.ai_use_cases]))] if rows else [],
                      subsections=subs)
 
 
@@ -737,7 +879,8 @@ def _improvement_roadmap(p: _Page) -> dict | None:
              src_names.get(i.bundle_ref, i.bundle_ref), fmt_int(i.addresses_cases), i.expected_impact,
              EFFORT[i.effort.value][lang]] for k, i in enumerate(items, 1)]
     return b.section(RS.IMPROVEMENT_ROADMAP.value, "", title(RS.IMPROVEMENT_ROADMAP), content=n.roadmap_intro,
-                     tables=[b.table("roadmap", ["horizon", "item", "initiative", "source_ref", "cases", "expected_impact", "effort"], rows)] if rows else [])
+                     tables=[b.table("roadmap", ["horizon", "item", "initiative", "source_ref", "cases", "expected_impact", "effort"], rows,
+                                     missing=p.unnamed_sources([i.bundle_ref for i in items]))] if rows else [])
 
 
 def _conclusion(p: _Page) -> dict | None:
@@ -771,7 +914,7 @@ def _methodology(p: _Page) -> dict:
     method, the SLA registry used, the fields and the classification quality."""
     b, m, n, lang, ar, E, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.E, p.kpi, p.settings, p.method, p.sources_meta
     log = m["PARSE_LOG"]
-    crm = settings.source_system or ("نظام إدارة علاقات المتعاملين" if ar else "CRM case export")
+    crm = _template(settings.source_system, lang) or ("نظام إدارة علاقات المتعاملين" if ar else "CRM case export")
     source_rows: list[list[str]] = [[
         crm,
         "شكاوى المتعاملين بنصوص التفاصيل والرد" if ar else "Customer complaints with detail and resolution text",
@@ -781,7 +924,8 @@ def _methodology(p: _Page) -> dict:
     ]]
     tax = sources_meta["taxonomy"]
     source_rows.append([
-        ("فئات الشكاوى المعتمدة: " if ar else "Complaint categories: ") + tax["label"],
+        ("فئات الشكاوى المعتمدة: " + tax["label"]) if ar else
+        ("Complaint categories" + (f": {tax['label']}" if _template(tax["label"], lang) else "")),
         "قائمة مرجعية للجهة" if ar else "Tenant reference list",
         f"{tax['categories']} " + ("فئات" if ar else "categories"),
         "—",
@@ -799,7 +943,7 @@ def _methodology(p: _Page) -> dict:
     gb = sources_meta.get("guidebook")
     if gb:
         source_rows.append([
-            gb["title"] if ar else (gb.get("title_en") or gb["title"]),
+            gb["title"] if ar else (_template(gb.get("title_en"), lang) or _template(gb["title"], lang) or "Service guide"),
             "دليل الخدمات المعتمد — مرجع تحليل الفجوات" if ar else "Approved service guide — the gap-analysis reference",
             ((f"{fmt_int(gb['pages'])} صفحة" if ar else f"{fmt_int(gb['pages'])} pages") if gb.get("pages") is not None else "—"),
             " · ".join(x for x in (str(gb.get("year") or ""), (f"الإصدار {gb['edition']}" if ar else f"edition {gb['edition']}")
@@ -839,7 +983,8 @@ def _methodology(p: _Page) -> dict:
     reg_rows = [[c["name_ar"] if ar else c["name_en"], "، ".join(c["severity_values"]) if ar else ", ".join(c["severity_values"]),
                  c[f"target_{lang}"], fmt_pct(c["kpi_target_pct"])] for c in reg["classes"]]
     holidays = reg["public_holidays"]
-    s_registry = b.section(None, "", b.t("ap_registry"), tables=[b.table("sla_registry", ["sla_class", "severity_values", "target", "kpi_target"], reg_rows)],
+    s_registry = b.section(None, "", b.t("ap_registry"), tables=[b.table("sla_registry", ["sla_class", "severity_values", "target", "kpi_target"], reg_rows,
+                                                                        names={"severities": [v for c in reg["classes"] for v in c["severity_values"]]})],
                            notes=[(f"أسبوع العمل: {reg['working_calendar']} · العطل الرسمية المزوَّدة: {fmt_int(holidays)}" if ar
                                    else f"Working week: {reg['working_calendar']} · public holidays supplied: {fmt_int(holidays)}"),
                                   ("قيمة شدة الطلب غير المدرجة في السجل تُحسب «غير محدد» ولا تُستبعد." if ar else
@@ -997,6 +1142,23 @@ def _contents(section: dict, table_names: dict[int, str]) -> dict[str, list]:
 
     visit(section)
     return out
+
+
+def _withheld_in(node: dict, stubs: dict[int, dict[str, list[str]]], out: dict[str, set[str]]) -> None:
+    """The names behind the withheld tables and charts still in ``node`` after display."""
+    for item in (node.get("tables") or []) + (node.get("charts") or []):
+        for family, names in stubs.get(id(item), {}).items():
+            out.setdefault(family, set()).update(names)
+    for sub in node.get("subsections") or []:
+        _withheld_in(sub, stubs, out)
+
+
+def _template(text: Any, lang: str) -> str | None:
+    """Tenant text a template prints as given: in English, only when it is in English —
+    otherwise the template names the entry by its type."""
+    if not text:
+        return None
+    return None if lang == "en" and has_arabic(text) else str(text)
 
 
 def _number_subsections(section: dict) -> None:

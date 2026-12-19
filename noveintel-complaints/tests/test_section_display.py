@@ -132,8 +132,11 @@ class TestReport:
         assert not any(n.get("charts") for n in _walk(_section(bundle2, "statistics")))
         drawn = set(bundle.sections[ReportSection.STATISTICS].charts)
         assert drawn and {c.key for c in bundle2.charts} == {c.key for c in bundle.charts} - drawn
-        for name in ("report_ar.docx", "report_en.docx"):
-            assert len(_charts(files2[name])) == len(_charts(files[name])) - len(drawn)
+        # The English report never drew the charts it withholds for want of English names.
+        withheld_en = {c["key"] for n in _walk(_section(bundle, "statistics", Language.EN))
+                       for c in n.get("charts") or [] if c.get("withheld")}
+        for name, gone in (("report_ar.docx", drawn), ("report_en.docx", {k for k in drawn if k.value not in withheld_en})):
+            assert len(_charts(files2[name])) == len(_charts(files[name])) - len(gone)
         assert bundle2.sections[ReportSection.STATISTICS].tables == bundle.sections[ReportSection.STATISTICS].tables
 
     def test_a_sub_heading_left_with_nothing_under_it_is_dropped(self):

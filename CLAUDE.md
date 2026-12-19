@@ -91,8 +91,19 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   part) in the background while the Arabic documents are built, with a glossary of the
   English names the report already prints. Fixed headings and taxonomy names are never
   sent for translation; AI-generated labels (root causes, umbrella names) go through
-  `narratives/translate.py`. English is withheld when the taxonomy lacks English names
-  (Domain 01 ruling).
+  `narratives/translate.py` — AI labels only, never a recorded value.
+- **English names per table** (platform ruling of 2026-11-24; Lena, 2026-12-18, replacing
+  Domain 01's whole-report rule — both services). The engine never translates or
+  transliterates a tenant name: `engine/localize.Localizer.name` returns `None` in English
+  unless the taxonomy's `name_en`, the platform vocabulary, the run's AI-label
+  translations, `entity.catalogue` (`models/catalogue.TenantCatalogue`, CDA's shape) or the
+  value's own English gives one. A table or chart printing such a name is withheld from
+  the English report with a note (`report/assemble`: `table`/`chart` take `names` by
+  family); the narrative fields that describe its block (`Section.blocks` in
+  `sections.py`) are not translated; inside free prose the translator sees a stand-in
+  (`localize.STAND_INS`), never the Arabic; an English field left with Arabic is retried
+  once, then emptied. One `english_tables_withheld` warning, `{family: [names]}`;
+  `english_export_unavailable` now means only that the translation failed.
 - **Overlaps in `pipeline._run`**, which reads as the list of stages; each stage is a
   method of `pipeline._Run`, the run's state, and `_English` holds the translation
   side. The analysis runs in the background from stage 3, and FAQ detection beside it

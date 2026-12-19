@@ -145,7 +145,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with stable keys; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
-| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_export_unavailable`, … |
+| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report: the cover (total complaints · digital share · formal rejection rate · on-time
 closure · top category) · the executive summary · **01** general statistics and the
@@ -274,7 +274,15 @@ columns and the delivered category only — no free text.
   figure (X15) or an accepted date-time (U19).
 - **Escalation is not tracked**: the export has no escalation column (C-11); overdue
   counts are reported instead.
-- **The English report needs English category names** (Domain 01 ruling).
+- **English names per table** (platform ruling of 2026-11-24; Lena, 2026-12-18, replacing
+  Domain 01's whole-report rule). The engine never translates or transliterates a tenant
+  name — recorded services, departments and severities are no longer machine-translated.
+  English comes from the categories' `name_en`, the SLA registry's `name_en` (else its key),
+  `entity.catalogue`, the platform vocabulary or the value's own English half. A table
+  printing a name with none is withheld from the English report with a note, and the
+  response carries `english_tables_withheld`. The reference tenant records departments,
+  services and severities in Arabic only, so without a catalogue their tables are
+  Arabic-report-only.
 
 ---
 

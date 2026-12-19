@@ -202,7 +202,24 @@ onto this contract, and on both reference periods it gives the same handling fig
 
 `name_ar`, `name_en` (required); `name_short`, `center_name_ar`, `center_name_en`,
 `logo_base64` (or `logo_path`, server-side), `brand: { primary, secondary }`,
-`closing_statement` (the vision statement the closing ties to).
+`closing_statement` (the vision statement the closing ties to), `catalogue`.
+
+`catalogue` (optional) — `TenantCatalogue`, CDA's shape: per family, recorded value →
+English. The only source of a recorded value's English name; matching ignores spacing,
+case and Unicode form; a blank English is ignored. The Arabic report needs none of it.
+
+| Family | Values it names |
+|---|---|
+| `services` | The recorded CRM service (U5) and the CRM's main service (U6) |
+| `departments` | Departments as recorded |
+| `channels` | Channels the platform does not recognise (phone, live chat, e-mail, … have fixed names) |
+| `statuses` | Accepted for CDA's shape; no recorded status prints |
+| `severities` | Severity values as recorded (the severity table, the SLA registry's severity values) |
+| `staff` | Owner names — printed only with agent-level reporting (X9); the spelling is the tenant's |
+
+A table printing a recorded value the catalogue does not cover (and that carries no English
+of its own) is withheld from the English report — see `docs/api.md`, *English names per
+table*.
 
 **Colours (Prerequisites §5).** Without `brand`: NoveAI Navy `#201853` and Magenta
 `#7E2362`. The on time / open / late colours `#2E8B6B` / `#C68A2E` / `#B5393F` are
@@ -309,7 +326,11 @@ input is absent. `addresses_cases` is the referenced item's engine count.
 `{ document_name, language, rtl, entity, period, cover, metadata, sections[] }`. `cover`
 has `tiles` — O1, O5, O28, O4, O6 — and `extra_tiles` (O2, O31, the CRM figure, O3).
 Each section has `id`, `key` (`ReportSection`), `title`, and any of `content`, `bullets`,
-`tables` (`columns`, `rows`), `charts`, `notes`, `subsections`.
+`tables` (`columns`, `rows`), `charts`, `notes`, `subsections`. In the English report, a
+table printing a name with no English is `{ "withheld": true, "note" }` and its chart
+`{ "key", "withheld": true, "render_in_document": false }` (`docs/api.md`, *English names
+per table*). The cover's top-category tile is left out of the English cover when that
+category has no English name.
 
 | `key` | Title (AR · EN) | Present |
 |---|---|---|
@@ -375,7 +396,8 @@ it, else the chart's default (`docs/api.md` lists both per chart): `bar` (vertic
 columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap` (data only);
 `gauge` is in the shared enum and never drawn here. A pie's or donut's one series carries
 a colour per slice; a bar or line series its one colour. No requirement code (O1–O33)
-travels on a chart; the report JSON's chart dicts carry the same `type`, titles,
+travels on a chart. `categories_en` is `null` for a category with no English name (never
+the Arabic): the English report does not draw that chart. The report JSON's chart dicts carry the same `type`, titles,
 categories and series (`data` for `values`).
 
 Keys: `monthly_bar` (O19), `category_bar` (O13), `actual_type_mix` (O8),

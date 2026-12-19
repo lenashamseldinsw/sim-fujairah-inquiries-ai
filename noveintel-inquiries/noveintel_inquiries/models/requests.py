@@ -52,9 +52,10 @@ class AnalysisOptions(BaseModel):
     include_english: bool = Field(
         default=True,
         description="Whether to produce the English report. It is a translation of the "
-        "finished Arabic narrative, made in the background, and needs English names in "
-        "the taxonomy — without them the English export is unavailable and a warning "
-        "says so (Domain 01 ruling).",
+        "finished Arabic narrative, made in the background, and is always produced when "
+        "asked for: a table printing a name with no English (a taxonomy name without "
+        "``name_en``, a recorded value ``entity.catalogue`` does not cover) is withheld with "
+        "a note, and an ``english_tables_withheld`` warning lists the names.",
     )
     sections: dict[ReportSection, SectionDisplay] = Field(
         default_factory=dict,

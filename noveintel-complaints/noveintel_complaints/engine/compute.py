@@ -27,6 +27,8 @@ Labels are canonical Arabic names; ``engine.localize`` renders them in English.
 """
 from __future__ import annotations
 
+import re as _re
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -68,6 +70,8 @@ _SEVERITY_RELABEL = {
     "عاجل": "حرج",
 }
 
+
+_ARABIC = _re.compile(r"[\u0600-\u06FF]")
 
 def pct(numerator: float, denominator: float) -> float | None:
     """A percentage to one decimal, rounded half-up — the way the reports print it."""
@@ -215,8 +219,12 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     # ── O9 · Recorded services, and the CRM's main service ─────────────────────
     if has("crm_service"):
         out["SERVICE"] = _dist(Counter((c.crm_service_ar or c.crm_service or "—") for c in cases), S)
+        # The English recorded beside the value, else the value itself when it is not
+        # Arabic, else none: the engine never translates a tenant name (the catalogue's
+        # English, if any, is applied when the report is rendered).
         out["SERVICE"]["labels_en"] = [
-            next((c.crm_service_en for c in cases if (c.crm_service_ar or c.crm_service) == label and c.crm_service_en), label)
+            next((c.crm_service_en for c in cases if (c.crm_service_ar or c.crm_service) == label and c.crm_service_en),
+                 None if _ARABIC.search(label) else label)
             for label in out["SERVICE"]["labels"]
         ]
     if has("crm_service_group"):

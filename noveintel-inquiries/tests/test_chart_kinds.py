@@ -166,8 +166,14 @@ def test_charts_and_both_word_documents_agree(runs, which):
     assert set(documents) == {Language.AR, Language.EN}
     for lang, document in documents.items():
         drawn = _word_charts(document)
-        kinds = {c["key"]: c["type"] for c in _chart_dicts(bundle.report[lang])}
+        charts = list(_chart_dicts(bundle.report[lang]))
+        kinds = {c["key"]: c.get("type") for c in charts}
+        # A chart plotting a name with no English is withheld from the English report.
+        withheld = {c["key"] for c in charts if c.get("withheld")}
         for spec in bundle.charts:
+            if spec.key.value in withheld:
+                assert lang is Language.EN and spec.title(lang.value) not in drawn
+                continue
             assert kinds[spec.key.value] == spec.kind.value
             if spec.kind is ChartKind.HEATMAP:
                 assert spec.title(lang.value) not in drawn

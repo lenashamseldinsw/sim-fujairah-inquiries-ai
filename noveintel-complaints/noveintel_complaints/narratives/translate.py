@@ -1,9 +1,10 @@
 """
 One call to render AI-generated Arabic labels in English for the English report.
 
-Only labels no tenant column carries — root causes, umbrella names without a
-confirmed English name, department, service and severity values. Catalogue names are never
-sent here (see ``engine.localize``). Labels carry no figures, and anything that comes
+Only AI-generated labels — root causes, umbrella names without a confirmed English
+name. Never a tenant name: taxonomy names and recorded values (services, departments,
+severities, …) take their English from the taxonomy or ``entity.catalogue`` or have none
+(``engine.localize``). Labels carry no figures, and anything that comes
 back with a digit the original lacked is discarded.
 """
 from __future__ import annotations

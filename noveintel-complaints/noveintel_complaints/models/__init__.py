@@ -17,6 +17,7 @@ from .columns import (
     resolve_header,
 )
 from .display import AbsenceReason, ReportSectionItems, SectionDisplay, SectionStatus
+from .catalogue import CATALOGUE_FAMILIES, TenantCatalogue
 from .documents import (
     DOCX_CONTENT_TYPE,
     JSON_CONTENT_TYPE,
@@ -131,6 +132,8 @@ __all__ = [
     "DocumentRef",
     "Effort",
     "EntityInfo",
+    "TenantCatalogue",
+    "CATALOGUE_FAMILIES",
     "FaqEntry",
     "GenerateComplaintsReportRequest",
     "Guidebook",

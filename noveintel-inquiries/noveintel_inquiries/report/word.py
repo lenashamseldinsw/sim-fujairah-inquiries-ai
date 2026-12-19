@@ -184,6 +184,10 @@ def _cover(builder: WordBuilder, report: dict, theme: Theme, logo_path: str | No
 
 
 def _table(builder: WordBuilder, table: dict, theme: Theme, rtl: bool) -> None:
+    if table.get("withheld"):
+        # A table the English report withholds: the note in its place, under its heading.
+        builder.add_paragraph(table.get("note", ""), rtl=rtl, italic=True, style=TextStyle(size=_pt(rtl, 9), color=SOFT_GRAY))
+        return
     columns, rows = table.get("columns", []), table.get("rows", [])
     if not columns or not rows:
         return
@@ -205,6 +209,8 @@ def _chart(builder: WordBuilder, chart: dict, lang: str, rtl: bool) -> None:
     word_kind = _WORD_KINDS.get(chart.get("type", ""))
     if chart.get("render_in_document") is False or word_kind is None:
         return
+    if any(c is None for c in chart.get(f"categories_{lang}", [])):
+        return   # a category with no name in this language (CDA's ``drawable``)
     series = []
     for s in chart.get("series", []):
         entry = {"name": s.get(f"name_{lang}") or s.get("name_ar", ""), "values": s.get("data", [])}

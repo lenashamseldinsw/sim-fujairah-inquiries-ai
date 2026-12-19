@@ -31,6 +31,7 @@ from .models.narratives import ComplaintsReportNarratives, SectionNarratives
 __all__ = [
     "Section", "SECTIONS", "PARTS", "ANALYSIS_ITEMS", "EARLY_GROUPS", "LATE_GROUP",
     "section", "resolve", "numbers", "present", "items", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
+    "english_withheld", "field_blocks",
 ]
 
 #: The narrative's two parts: the core report's fields, and the optional sections' prose.
@@ -78,6 +79,12 @@ class Section:
     #: key: it goes with the charts when ``show_chart`` is off. None does today — every
     #: paragraph states figures the tables carry too — so the map is empty.
     chart_text: dict[str, str] = field(default_factory=dict)
+    #: A narrative field that describes particular context blocks → those keys. In English
+    #: the field is not written when one of them carries a name with no English
+    #: (``english_withheld``) — decided from the inputs, never from the display flags. A
+    #: field not listed (a summary, an intro) is free prose: a name with no English inside
+    #: it reaches the translator as a stand-in for its type.
+    blocks: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def fields(self, part: str) -> tuple[str, ...]:
         return self.narrative.get(part, ())
@@ -92,10 +99,11 @@ def _active(key: RS, **kwargs: Any) -> Section:
 
 # In report order.
 _ALL: tuple[Section, ...] = (
-    _active(RS.COVER, narrative={"report": ("top_category_short",)}),
+    _active(RS.COVER, narrative={"report": ("top_category_short",)}, blocks={"top_category_short": frozenset({"KPI"})}),
     _active(
         RS.EXECUTIVE_SUMMARY,
         narrative={"report": ("intro_statement", "executive_summary", "comparative_analysis")},
+        blocks={"comparative_analysis": frozenset({"previous_period"})},
     ),
     # The delivered report's §3: categories (3.1), channels (3.2), handling outcome with
     # the rejection reasons, the duplicate indicator and SLA by class (3.3), departments
@@ -106,31 +114,48 @@ _ALL: tuple[Section, ...] = (
                               "handling_outcome_narrative", "rejection_reasons_narrative", "timeliness_narrative",
                               "departments_narrative", "misrouted_narrative")},
         reads=frozenset({"EVENTS"}),
+        blocks={"monthly_narrative": frozenset({"MONTHLY"}), "category_narrative": frozenset({"CATEGORY"}),
+                "channel_narrative": frozenset({"CHANNEL"}),
+                "handling_outcome_narrative": frozenset({"OUTCOME", "REJECTION", "DUPLICATES"}),
+                "rejection_reasons_narrative": frozenset({"REJECTION_REASONS"}),
+                "timeliness_narrative": frozenset({"TIMELINESS", "SLA_BY_CLASS", "LATE_BY_CATEGORY"}),
+                "departments_narrative": frozenset({"DEPARTMENT"}),
+                "misrouted_narrative": frozenset({"MISROUTED", "ACTUAL_TYPE"})},
     ),
     _active(
         RS.CATEGORY_FOCUS, numbered=True, needs_bundles=True, group="B",
         narrative={"report": ("category_focus_narratives",)},
         reads=frozenset({"CATEGORY_FOCUS", "ROOT_CAUSE_TOP", "BUNDLE_BY_CATEGORY", "LATE_BY_BUNDLE"}),
+        blocks={"category_focus_narratives": frozenset({"CATEGORY_FOCUS"})},
     ),
     _active(
         RS.ROOT_CAUSES, numbered=True, needs_bundles=True, group="B",
         narrative={"report": ("root_causes_intro", "bundle_distribution_narrative", "bundle_by_category_narrative",
                               "bundle_narratives", "top_root_causes_narrative", "timeliness_by_bundle_narrative")},
         reads=frozenset({"ROOT_CAUSE_TOP", "BUNDLE_BY_CATEGORY", "LATE_BY_BUNDLE"}),
+        blocks={"bundle_distribution_narrative": frozenset({"BUNDLE"}),
+                "bundle_by_category_narrative": frozenset({"BUNDLE_BY_CATEGORY"}),
+                "bundle_narratives": frozenset({"BUNDLE", "ROOT_CAUSE_TOP"}),
+                "top_root_causes_narrative": frozenset({"ROOT_CAUSE_TOP"}),
+                "timeliness_by_bundle_narrative": frozenset({"LATE_BY_BUNDLE"})},
     ),
     _active(
         RS.CUSTOMER_JOURNEY, numbered=True, optional=True, analysis=frozenset({"journey"}), group=LATE_GROUP,
         narrative={"sections": ("journey_narrative",)},
+        blocks={"journey_narrative": frozenset({"JOURNEY_MAP"})},
     ),
     _active(
         RS.DIGITAL_GAPS, numbered=True, optional=True, analysis=frozenset({"journey", "gaps"}), group=LATE_GROUP,
         narrative={"sections": ("digital_gaps_narrative", "gap_root_causes_narrative")},
         reads=frozenset({"GAP_TABLE"}),
+        blocks={"digital_gaps_narrative": frozenset({"GAP_TABLE"}), "gap_root_causes_narrative": frozenset({"JOURNEY_MAP"})},
     ),
     # 6.1 the priority FAQs · 6.2 the proactive notifications, titled by the preventable count.
     _active(
         RS.DIGITAL_TRANSFORMATION, numbered=True, analysis=frozenset({"journey", "faqs"}), group=LATE_GROUP,
         narrative={"report": ("digital_transformation_narrative", "notifications_narrative")},
+        blocks={"digital_transformation_narrative": frozenset({"VALIDATED_FAQS"}),
+                "notifications_narrative": frozenset({"NOTIFICATION_OPPORTUNITIES", "PREVENTABLE"})},
     ),
     _active(
         RS.AI_USE_CASES, numbered=True, optional=True, analysis=frozenset({"journey", "faqs"}), group=LATE_GROUP,
@@ -154,6 +179,7 @@ _ALL: tuple[Section, ...] = (
         group_of={"friction_points": LATE_GROUP},
         reads=frozenset({"EVENTS"}),
         always=frozenset({"methodology_note"}),
+        blocks={"event_narratives": frozenset({"EVENTS"}), "friction_points": frozenset({"JOURNEY_MAP"})},
     ),
 )
 
@@ -232,6 +258,24 @@ def hidden_fields(shown: list[Any] | set[Any]) -> dict[str, set[str]]:
             elif s.enabled:
                 printed[part].update(f for f in s.fields(part) if f in s.always)
     return {part: set(model.model_fields) - printed[part] for part, model in PARTS.items()}
+
+
+def field_blocks() -> dict[str, frozenset[str]]:
+    """Each narrative field → the context keys it describes (``Section.blocks``)."""
+    return {name: keys for s in SECTIONS.values() for name, keys in s.blocks.items()}
+
+
+def english_withheld(unnamed_keys: Any) -> dict[str, set[str]]:
+    """Per part, the narrative fields the English report does not write: those that
+    describe a context block carrying a name with no English. From the inputs only —
+    hiding a table's section does not make its names safe for a block elsewhere."""
+    keys = set(unnamed_keys)
+    out: dict[str, set[str]] = {part: set() for part in PARTS}
+    for s in SECTIONS.values():
+        for name, reads in s.blocks.items():
+            if reads & keys:
+                out[next(part for part in PARTS if name in s.fields(part))].add(name)
+    return out
 
 
 def _fields_in(groups: set[str]) -> dict[str, set[str]]:

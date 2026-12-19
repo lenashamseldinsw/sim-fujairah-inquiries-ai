@@ -34,6 +34,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, model_validator
 
+from .catalogue import TenantCatalogue
+
 __all__ = [
     "BrandColors",
     "EntityInfo",
@@ -141,6 +143,17 @@ class EntityInfo(BaseModel):
     center_name_en: str | None = Field(
         default=None,
         description="Service centre / sector name in English, shown on the cover page.",
+    )
+    catalogue: TenantCatalogue | None = Field(
+        default=None,
+        description=(
+            "English for the values this tenant records — CRM services, departments, "
+            "channels, statuses, severities and staff names — the only source of their "
+            "English names: the engine never translates or transliterates one. A table "
+            "that prints a name with no English is withheld from the English report with "
+            "a note, and the response carries an `english_tables_withheld` warning naming "
+            "what is missing. The Arabic report needs none of this."
+        ),
     )
 
     @model_validator(mode="after")

@@ -233,7 +233,8 @@ class TestWarningsAndRules:
         codes = {w.code for w in run[0].warnings}
         assert "umbrellas_pending_confirmation" in codes and "metric_gap" in codes
 
-    def test_english_unavailable_without_catalogue_english(self, adpf_labelled, gateway, tmp_path):
+    def test_english_is_produced_without_catalogue_english(self, adpf_labelled, gateway, tmp_path):
+        """No whole-report gate any more: the tables printing the unnamed services are withheld."""
         tax = adpf_taxonomy()
         for main in tax["main_services"]:
             main.pop("name_en")
@@ -242,8 +243,10 @@ class TestWarningsAndRules:
         request = _request(adpf_labelled)
         request.reference_lists.taxonomy = type(request.reference_lists).model_validate({"taxonomy": tax}).taxonomy
         bundle, _ = _run(request, tmp_path)
-        assert Language.EN not in bundle.documents.report
-        assert any(w.code == "english_export_unavailable" for w in bundle.warnings)
+        assert Language.EN in bundle.documents.report
+        assert not any(w.code == "english_export_unavailable" for w in bundle.warnings)
+        warning = next(w for w in bundle.warnings if w.code == "english_tables_withheld")
+        assert set(bundle.metrics["MAIN_SERVICE"]["labels"]) - {"غير مصنَّف"} <= set(warning.detail["main_services"])
 
     def test_an_unverifiable_figure_is_reported(self, adpf_labelled, monkeypatch, tmp_path):
         from .fakes import FakeGateway, install
@@ -344,7 +347,11 @@ class TestEnglishByTranslation:
         assert not any(s[2] for s in writes if s[1] == "narratives") and all(s[2] for s in writes if s[1] == "translation")
         # The groups split the fields: no field written twice, none lost.
         assert sum(len(f) for f in arabic) == len(set().union(*arabic))
-        assert sorted(map(sorted, english)) == sorted(map(sorted, arabic))
+        # Each translated as written, less the blocks that describe a name with no
+        # English: the fake's label translation is refused, so the root causes have none.
+        unnamed = {"bundle_narratives", "top_root_causes_narrative"}
+        assert sorted(map(sorted, english)) == sorted(sorted(set(f) - unnamed) for f in arabic)
+        assert "root_causes" in next(w for w in bundle.warnings if w.code == "english_tables_withheld").detail
         assert Language.EN in bundle.documents.report
         assert bundle.narratives[Language.EN].report.executive_summary.startswith("English text")
 

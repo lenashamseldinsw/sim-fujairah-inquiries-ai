@@ -159,6 +159,10 @@ T: dict[str, dict[str, str]] = {
     "ap_fields": {"ar": "الحقول المُحلَّلة", "en": "Analysed fields"},
     "ap_quality": {"ar": "جودة التصنيف", "en": "Classification quality"},
     "data_note": {"ar": "ملاحظة البيانات", "en": "Data note"},
+    # A table withheld from the English report: a name it prints has no English (platform ruling, 2026-11-24).
+    "note_names_withheld": {"ar": "يظهر هذا الجدول في التقرير العربي فقط، لعدم توفر أسماء باللغة الإنجليزية لبنوده.",
+                            "en": "This table appears in the Arabic report only, because English names have not been "
+                                  "provided for its entries."},
 }
 
 #: A friction's root-cause category (BO v1.1 §2, X8 row).

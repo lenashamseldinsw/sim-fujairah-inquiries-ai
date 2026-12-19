@@ -19,6 +19,12 @@ the Full Report Prompt §6 checklist, applied rather than hoped for:
 * an initiative's ``addresses_cases`` and a use case's ``impact_cases`` are set from the
   reference they name — the model's own number is never kept;
 * the KPI tile's short name is cut to 14 Arabic / 16 English characters.
+
+The English narrative is a translation of the finished Arabic. A field that describes a
+block carrying a name with no English is not sent (``sections.english_withheld``); a
+name with no English inside free prose reaches the translator as a stand-in for its
+type, never as the Arabic (the printed Arabic is untouched). An English field that
+still carries Arabic letters is sent back once; a survivor is emptied and reported.
 """
 from __future__ import annotations
 
@@ -44,7 +50,7 @@ from .terms import APPROVED_REPLACEMENTS, banned_in, banned_words
 
 __all__ = [
     "NarrativeOutcome", "PartOutcome", "write_narratives", "translate_part", "translate_narratives",
-    "combine", "check_figures", "postprocess", "postprocess_part",
+    "combine", "check_figures", "postprocess", "postprocess_part", "arabic_fields", "with_stand_ins",
 ]
 
 logger = logging.getLogger(__name__)
@@ -64,6 +70,7 @@ class NarrativeOutcome(BaseModel):
     banned_hits: list[str] = []
     banned: dict[str, list[str]] = {}   # field → banned words left after the retry, as written
     combined: list[str] = []            # sentences still adding figures into an unreturned sum
+    arabic_left: list[str] = []         # English fields emptied: Arabic survived the retry
     dropped_initiatives: int = 0
     error: str | None = None
 
@@ -369,7 +376,7 @@ def _filled(data: dict) -> int:
 
 
 def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, list[str]] | None = None,
-                combined: list[str] | None = None) -> str:
+                combined: list[str] | None = None, arabic: list[str] | None = None) -> str:
     """An edit request: the previous draft, the figures, sums and banned words to fix, everything else kept."""
     listed = ", ".join(offenders)
     previous = json.dumps(draft, ensure_ascii=False)
@@ -403,6 +410,10 @@ def _retry_note(lang: str, offenders: list[str], draft: dict, banned: dict[str, 
         fix.append("It also used banned words: " + ", ".join(f'"{w}"' for w in words) + " (in "
                    + ", ".join(sorted(banned)) + "). Reword each sentence that carries one without any form of "
                    "it; write instead: " + ", ".join(f'"{w}"' for w in APPROVED_REPLACEMENTS["en"]) + ". ")
+    if arabic:
+        fix.append("These fields still carry Arabic text: " + ", ".join(arabic) + ". Write them wholly in English; "
+                   "a name you have no English for is written as its type (a department, a recorded service), "
+                   "never transliterated. ")
     return (
         "".join(fix)
         + "Return the same draft in full — every field and its text as written — replacing each of these "
@@ -445,6 +456,7 @@ class PartOutcome(BaseModel):
     banned_hits: list[str] = []
     banned: dict[str, list[str]] = {}
     combined: list[str] = []
+    arabic_left: list[str] = []
     dropped: int = 0
     error: str | None = None
 
@@ -453,8 +465,10 @@ NarrativeOutcome.model_rebuild()
 
 
 def _rounds(call: Callable[[str | None], dict], *, lang: str, model: type[BaseModel], required: list[str],
-            asked: list[str], context: dict, label: str) -> tuple[dict | None, list[str], str | None]:
-    """First draft, a retry if it came back empty, a corrective retry for figures.
+            asked: list[str], context: dict, label: str,
+            language: Callable[[dict], list[str]] | None = None) -> tuple[dict | None, list[str], str | None]:
+    """First draft, a retry if it came back empty, a corrective retry for figures (and,
+    with ``language``, for fields still in the wrong language).
 
     A retry replaces a draft only when it is at least as complete — a correction must
     never cost the report its prose.
@@ -493,14 +507,17 @@ def _rounds(call: Callable[[str | None], dict], *, lang: str, model: type[BaseMo
     offenders = check_figures(draft, context)
     combined = check_combined(draft, context)
     banned = banned_in(draft)
-    if offenders or combined or banned:
-        logger.info("Narrative %s: figures not in the context: %s; combined: %s; banned words: %s",
-                    label, offenders, combined, banned)
-        answer = attempt(_retry_note(lang, offenders, draft, banned, combined))
+    wrong = language(draft) if language else []
+    if offenders or combined or banned or wrong:
+        logger.info("Narrative %s: figures not in the context: %s; combined: %s; banned words: %s; wrong language: %s",
+                    label, offenders, combined, banned, wrong)
+        answer = attempt(_retry_note(lang, offenders, draft, banned, combined, wrong))
         if answer and quality(answer) >= quality(draft):
             found, sums, still = check_figures(answer, context), check_combined(answer, context), banned_in(answer)
-            # Figures first (ungrounded and combined), then banned words; a tie keeps the retry.
-            if (len(found) + len(sums), _words(still)) <= (len(offenders) + len(combined), _words(banned)):
+            left = language(answer) if language else []
+            # Figures first (ungrounded and combined), then the language, then banned
+            # words; a tie keeps the retry.
+            if (len(found) + len(sums), len(left), _words(still)) <= (len(offenders) + len(combined), len(wrong), _words(banned)):
                 draft, offenders = answer, found
     return draft, offenders, None
 
@@ -628,6 +645,7 @@ def combine(units: list[PartOutcome] | dict[str, PartOutcome]) -> NarrativeOutco
         banned_hits=sorted({h for u in units for h in u.banned_hits}),
         banned={k: v for u in units for k, v in u.banned.items()},
         combined=[c for u in units for c in u.combined],
+        arabic_left=[f for u in units for f in u.arabic_left],
         dropped_initiatives=sum(u.dropped for u in units),
     )
 
@@ -643,11 +661,17 @@ def translate_part(
     glossary: dict[str, str],
     sources: list[dict],
     unit: str = "",
+    withheld: set[str] | frozenset[str] = frozenset(),
+    stand_ins: dict[str, str] | None = None,
     client: Core42Client | None = None,
 ) -> PartOutcome:
     """Translate one finished Arabic unit into English. Never raises.
 
-    Only the fields the Arabic carries are asked for. A field left untranslated is
+    Only the fields the Arabic carries are asked for — less ``withheld``, the fields
+    describing a block with a name that has no English, which stay empty. In what the
+    translator sees, each name of ``stand_ins`` (Arabic name → the English for its type)
+    is replaced by its stand-in. An English field still carrying Arabic after the
+    corrective retry is emptied and listed in ``arabic_left``. A field left untranslated is
     asked for again; a figure the English carries that the engine output does not is
     sent back once as an edit. Then the English wording rules apply, as for any
     narrative: banned words, the fixed terms, plain lists, the
@@ -655,26 +679,37 @@ def translate_part(
     """
     client = client or Core42Client()
     model = _EMPTY[part]
-    written = [f for f in model.model_fields if arabic.get(f) not in (None, "", [])]
+    written = [f for f in model.model_fields if arabic.get(f) not in (None, "", []) and f not in withheld]
     if not written:
         return PartOutcome(part=part, unit=unit or part, fields=[], data=_empty_part(part))
     system = translation_system_prompt()
     names = {"report": "write_report_narratives", "sections": "write_section_narratives"}
     # Only the fields the Arabic carries are sent and asked for.
     tool = _tool(names[part], model, written, only=written)
-    source = {f: arabic[f] for f in written}
+    source = with_stand_ins({f: arabic[f] for f in written}, stand_ins or {})
     payload = {"glossary": _glossary_for(source, glossary), "arabic": source}
 
     def call(note: str | None) -> dict:
         return _call(client, system, payload, tool, note, "translation")
 
+    def language(draft: dict) -> list[str]:
+        return arabic_fields(draft, written)
+
     draft, offenders, error = _rounds(call, lang="en", model=model, required=written, asked=written,
-                                      context=context, label=f"en/{unit or part}")
+                                      context=context, label=f"en/{unit or part}", language=language)
     if draft is None:
         return PartOutcome(part=part, unit=unit or part, fields=written, error=error or "translation failed")
+    left = arabic_fields(draft, written)
+    for name in left:   # Arabic left in an English field: the field is not printed
+        annotation = str(model.model_fields[name].annotation)
+        draft[name] = [] if annotation.startswith("list") else ""
     hidden = {f for f in model.model_fields if f not in written}
     outcome = _finish(part, draft, offenders, context, "en", {s["id"]: s for s in sources}, hidden)
     outcome.unit, outcome.fields = unit or part, written
+    if left:
+        logger.warning("Translation %s: Arabic left in %s after the retry; emptied.", unit or part, left)
+        outcome.arabic_left = left
+        outcome.incomplete = list(dict.fromkeys(outcome.incomplete + left))
     return outcome
 
 
@@ -699,6 +734,55 @@ def translate_narratives(
     if outcome.error:
         outcome.error = "translation failed: " + outcome.error
     return outcome
+
+
+# Keys whose values are references, enums or lookup names — never prose the report prints.
+_REFERENCE_KEYS = frozenset({"bundle_ref", "source_ref", "horizon", "effort", "axis", "bundle", "service", "category",
+                             "addresses_cases", "impact_cases"})
+_ARABIC_LETTER = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
+_ARABIC_RUN = "\u0621-\u064A\u0640\u0671-\u06D3"   # letters (and tatweel), not punctuation
+
+
+def arabic_fields(data: dict, fields: list[str]) -> list[str]:
+    """The fields whose printed text still carries an Arabic letter — the language check."""
+    def carries(node: Any) -> bool:
+        if isinstance(node, str):
+            return bool(_ARABIC_LETTER.search(node))
+        if isinstance(node, list):
+            return any(carries(x) for x in node)
+        if isinstance(node, dict):
+            return any(carries(v) for k, v in node.items() if k not in _REFERENCE_KEYS)
+        return False
+
+    return [f for f in fields if carries(data.get(f))]
+
+
+def with_stand_ins(node: Any, stand_ins: dict[str, str]) -> Any:
+    """``node`` with each name of ``stand_ins`` replaced by its stand-in, as a whole word
+    (attached «و/ف» and «ب/ل/ك» kept; «لل» for «ال» after «ل»). Longest names first."""
+    if not stand_ins:
+        return node
+    patterns = []
+    for name in sorted(stand_ins, key=len, reverse=True):
+        variants = [re.escape(name)] + ([re.escape("لل" + name[2:])] if name.startswith("ال") else [])
+        patterns.append((re.compile(rf"(?<![{_ARABIC_RUN}])([وف]?[بلك]?)(?:{'|'.join(variants)})(?![{_ARABIC_RUN}])"),
+                         stand_ins[name]))
+
+    def swap(text: str) -> str:
+        for pattern, stand_in in patterns:
+            text = pattern.sub(lambda m, s=stand_in: (m.group(1) + " " if m.group(1) else "") + s, text)
+        return text
+
+    def walk(x: Any, key: str = "") -> Any:
+        if isinstance(x, str):
+            return x if key in _REFERENCE_KEYS else swap(x)
+        if isinstance(x, list):
+            return [walk(v, key) for v in x]
+        if isinstance(x, dict):
+            return {k: walk(v, k) for k, v in x.items()}
+        return x
+
+    return walk(node)
 
 
 def _glossary_for(arabic: dict, glossary: dict[str, str]) -> dict[str, str]:

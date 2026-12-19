@@ -191,7 +191,36 @@ documented NoveAI palette. Send the logo as `logo_base64`.
 is written once, in Arabic, in three groups side by side; each group's English
 translation starts the moment that group is final, while the others are still being
 written, and the Arabic documents are built while the translations finish. The translation uses the English
-names the taxonomy and the run already hold, so it needs English names in the taxonomy.
+names the taxonomy and the run already hold.
+
+**English names per table** (platform ruling of 2026-11-24; Lena, 2026-12-18 — it replaces
+Domain 01's whole-report rule). The engine never translates or transliterates a tenant
+name. A name's English comes from the taxonomy's `name_en` (main services, sub-classifications), the platform's fixed vocabulary (contact
+types, provenance, timeliness labels, recognised channels, months), `entity.catalogue` (folded
+match: spacing, case and Unicode form do not matter), a recorded value's own English (the
+English half of "Information - معلومات", or a value with no Arabic letter), or the run's
+translation of an AI-generated label (root causes, umbrella names — not tenant names).
+Nothing else: where a name has none,
+
+- the English report prints the table's heading and, in place of the table, the note
+  "This table appears in the Arabic report only, because English names have not been
+  provided for its entries." Its chart is not drawn; in the response's English `report`
+  the table is `{ "withheld": true, "note": … }` and the chart `{ "key", "withheld": true,
+  "render_in_document": false }`; the bundle's `charts` carry `categories_en: null` for
+  each unnamed category. The Arabic report is unchanged;
+- a narrative field that describes a block carrying such a name (Section 01's paragraph
+  on departments, the per-bundle narratives, …) is not written in English — decided from
+  the inputs, never from `options.sections`; inside free prose (the executive summary, the
+  conclusion) the translator is given a stand-in for the entry's type ("a department",
+  "a recorded service") instead of the Arabic, which still prints in the Arabic report;
+- template text (the methodology, the cover) names the entry by its type;
+- an English field that still carries Arabic letters after translation is sent back
+  once; one that survives is emptied and listed in `narrative_incomplete`'s
+  `detail.language_check`;
+- the response carries one `english_tables_withheld` warning, `detail` = `{family:
+  [names]}`.
+
+The English report is always produced when `include_english` is true.
 
 **`sections`** says what each report section shows (Module 06's "which sections show";
 CDA's `SectionDisplay`), keyed by section — the key or its printed title in Arabic or
@@ -447,13 +476,14 @@ something that went wrong without costing the run.
 | `code` | Meaning |
 |---|---|
 | `document_storage_failed` | An artefact was built but could not be stored, and is absent from `documents`. The analysis is unaffected |
-| `english_export_unavailable` | No English report: the taxonomy has no English names for services the report prints (Domain 01 ruling — `detail` lists them), or the English translation failed. Not emitted when `include_english` was `false` |
+| `english_export_unavailable` | No English report: the English translation did not complete. The Arabic report is unaffected; retrying is safe. Names without English never cause it (they withhold tables — next row). Not emitted when `include_english` was `false` |
+| `english_tables_withheld` | The English report was produced with the tables (their charts, and the narrative blocks describing them) that print a name with no English withheld, each replaced by a note. `detail` is `{family: [names]}`: a catalogue family (`services`, `departments`, `channels`, `statuses`, `severities`, `staff` — supply `entity.catalogue.<family>`), `main_services` / `sub_classifications` (supply the taxonomy's `name_en`), `umbrellas` / `root_causes` (the run's translation of AI labels failed — retry), `frictions`, `notifications`, `faqs`, `gaps` (an analysis item without its English), or `names` (a value no family covers). Once per run |
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
 | `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
 | `umbrellas_pending_confirmation` | Umbrellas were proposed this run. Store the run's umbrella set and send it back as `reference_lists.umbrellas` next period; nothing needs an admin's entry (BO, 2026-12-18). The code keeps its name |
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
-| `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them |
+| `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
 | `section_omitted` | An optional input was absent, so a section or table was left out with a data note |
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |

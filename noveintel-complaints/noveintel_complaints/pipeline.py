@@ -672,24 +672,17 @@ class _Run:
         self.metrics = metrics
 
     def settle_sections(self) -> None:
-        """English availability, and the sections this run can actually produce."""
-        from .engine.localize import Localizer, missing_catalogue_english
+        """English availability, and the sections this run can actually produce.
+
+        The English report is always produced when asked for: a name with no English
+        withholds only the table that prints it (platform ruling of 2026-11-24, in place
+        of Domain 01's whole-report rule — Lena, 2026-12-18)."""
+        from .engine.localize import Localizer
 
         metrics = self.metrics_early
-        # English availability (Domain 01 ruling).
-        printed = list(metrics["CATEGORY"]["labels"])
-        missing_en = missing_catalogue_english(self.tax, printed)
-        self.english_on = False
-        if self.request.options.include_english:
-            if missing_en:
-                self.warnings.append(BundleWarning(
-                    code="english_export_unavailable",
-                    message="The categories have no English name for some the report prints, so the English "
-                            "report is unavailable (Domain 01 ruling). Add name_en to the reference list.",
-                    detail={"missing_english_names": missing_en[:50]},
-                ))
-            else:
-                self.english_on = True
+        self.english_on = bool(self.request.options.include_english)
+        # The English halves recorded beside Arabic values ("Information - معلومات").
+        self.recorded_en = {c.crm_service_ar: c.crm_service_en for c in self.cases if c.crm_service_ar and c.crm_service_en}
 
         self.shown = sections.present(self.shown, metrics)
         body = [k for k in self.shown if k != ReportSection.COVER]
@@ -716,6 +709,7 @@ class _Run:
         self.report(0.68, "كتابة التحليلات السردية", "Stage 5: Writing the narrative")
         with _step(self.run_id, "Arabic narrative"), ScopedThreadPoolExecutor(max_workers=3) as pool:
             to_translate = _labels_to_translate(self.metrics_early, self.umbrellas, self.tax, self.shown)
+            english.ai_labels = set(to_translate) if self.english_on else set()
             if self.english_on and to_translate:
                 english.labels_job = pool.submit(_staged, "narratives", translate_labels, to_translate)
             early_job = pool.submit(
@@ -848,9 +842,12 @@ class _Run:
                 else:
                     self.narratives[Language.EN] = outcome_en.narratives
                     _narrative_warnings(self.warnings, "en", outcome_en)
-                    self._render(Language.EN, outcome_en.narratives, self.en_loc)
+                    withheld = {k: set(v) for k, v in self.english.names_withheld.items()}
+                    self._render(Language.EN, outcome_en.narratives, self.en_loc, withheld)
+                    if withheld:
+                        self.warnings.append(_withheld_warning(self.run_id, withheld))
 
-    def _render(self, lang: Language, narr: ReportNarratives, loc) -> None:
+    def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
         from .report.assemble import assemble_report
         from .report.word import build_document
 
@@ -861,6 +858,7 @@ class _Run:
             primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
             branding=self.branding, shown=self.shown, chart_kinds=self.request.options.chart_kinds,
             display=self.request.options.sections, numbers=self.numbers, contents=self.contents.setdefault(lang, {}),
+            withheld=withheld,
         )
         if lang is Language.AR:   # each chart once, whichever languages are drawn
             self.warnings += _chart_kind_warnings(data, self.request.options.chart_kinds)
@@ -971,6 +969,9 @@ class _English:
         self.run = run
         self.pool = pool
         self.labels_job: Any = None
+        self.ai_labels: set[str] = set()
+        #: Names with no English behind a narrative field the English does not write, by family.
+        self.names_withheld: dict[str, set[str]] = {}
         self.jobs: list[Any] = []
         self._stages: dict[str, dict[str, Any]] = {}
         self._side: dict[str, Any] = {}
@@ -980,8 +981,9 @@ class _English:
         self._stages[stage] = {"metrics": metrics, "sources": sources}
 
     def side(self, stage: str) -> dict[str, Any]:
-        """The English localizer, and per stage its context and glossary — built once."""
-        from .engine.localize import Localizer
+        """The English localizer, and per stage its context, glossary, the narrative fields
+        it does not write and the stand-ins for names with no English — built once."""
+        from .engine.localize import Localizer, unmark
         from .narratives.context import build_context
 
         run = self.run
@@ -991,19 +993,28 @@ class _English:
                 for u in run.umbrellas:
                     if not u.name_en and u.name_ar in translations:
                         u.name_en = translations[u.name_ar]
-                self._side.update(translations=translations,
-                                  loc=Localizer("en", run.tax, run.umbrellas, translations, run.refs.sla_classes()))
+                self._side.update(translations=translations, loc=Localizer(
+                    "en", run.tax, run.umbrellas, translations, run.refs.sla_classes(), catalogue=run.entity.catalogue,
+                    recorded=run.recorded_en, ai=self.ai_labels))
             if run.english_on and stage not in self._side:
                 m, src, en_loc = self._stages[stage]["metrics"], self._stages[stage]["sources"], self._side["loc"]
+                # Built with every name that has no English marked: which blocks carry one
+                # decides the fields not written; the marks then come off, so the checks
+                # read the context as before.
+                full = build_context(
+                    m, "en", en_loc.marked(), entity_name=run.entity.name_en, vision=run.entity.closing_statement,
+                    sections=run.titles["en"], initiative_sources=src,
+                    initiatives_count=run.settings.initiatives_count,
+                )
+                gaps, stand_ins = _english_gaps(full, en_loc)
                 self._side[stage] = {
-                    "context": sections.prune_context(build_context(
-                        m, "en", en_loc, entity_name=run.entity.name_en, vision=run.entity.closing_statement,
-                        sections=run.titles["en"], initiative_sources=src,
-                        initiatives_count=run.settings.initiatives_count,
-                    ), run.shown),
+                    "context": sections.prune_context(unmark(full), run.shown),
                     "glossary": _glossary(m, run.tax, run.umbrellas, self._side["translations"], run.entity, run.period,
                                           run.ar_loc, en_loc),
-                    "sources": [{**x, "name": x["name_en"] or x["name_ar"]} for x in src],
+                    "sources": [{**x, "name": _source_name_en(x)} for x in src],
+                    "gaps": gaps,
+                    "withheld": sections.english_withheld(gaps),
+                    "stand_ins": stand_ins,
                 }
             return self._side
 
@@ -1016,11 +1027,83 @@ class _English:
         def start(unit) -> None:
             side = self.side(stage)[stage]
             self.run.report(0.78, "ترجمة التقرير إلى الإنجليزية", "Stage 5: Writing the narrative; translating the finished parts")
+            withheld = side["withheld"][unit.part]
+            self._note_withheld(side["gaps"], [f for f in withheld if unit.data.get(f) not in (None, "", [])])
             self.jobs.append(self.pool.submit(
                 _staged, "translation", translate_part, unit.part, unit.data, context=side["context"],
                 glossary=side["glossary"], sources=side["sources"], unit=unit.unit,
+                withheld=withheld, stand_ins=side["stand_ins"],
             ))
         return start
+
+    def _note_withheld(self, gaps: dict[str, dict[str, set[str]]], fields: list[str]) -> None:
+        """The names behind the fields the English does not write, for the warning."""
+        blocks = sections.field_blocks()
+        with self._lock:
+            for name in fields:
+                for key in blocks.get(name, ()):
+                    for family, names in gaps.get(key, {}).items():
+                        self.names_withheld.setdefault(family, set()).update(names)
+
+
+ENGLISH_TABLES_WITHHELD = "english_tables_withheld"
+
+# Families whose English comes from somewhere other than ``entity.catalogue``.
+_NOT_CATALOGUE = {
+    "categories": "the categories' name_en",
+    "umbrellas": "the run's umbrella translation (retry the run, or confirm the umbrella with its name_en)",
+    "root_causes": "the run's root-cause translation (retry the run)",
+    "frictions": "the journey analysis", "notifications": "the journey analysis", "faqs": "FAQ detection",
+    "gaps": "the guidebook analysis", "names": "a recorded value no family covers",
+}
+
+
+def _english_gaps(full: dict[str, Any], loc) -> tuple[dict[str, dict[str, set[str]]], dict[str, str]]:
+    """From the marked English context: each block's names with no English, by family,
+    and the stand-in the translator sees for each such name inside free prose."""
+    from .engine.localize import RECORDED_BLOCKS, STAND_INS, unnamed_in
+
+    gaps: dict[str, dict[str, set[str]]] = {}
+    stand_ins: dict[str, str] = {}
+    for key, value in full.items():
+        for name in unnamed_in(value):
+            family = loc.family(name, RECORDED_BLOCKS.get(key))
+            gaps.setdefault(key, {}).setdefault(family, set()).add(name)
+            if family != "names" and name.strip():
+                stand_ins[name] = STAND_INS[family]
+    return gaps, stand_ins
+
+
+def _source_name_en(source: dict[str, Any]) -> str:
+    """An initiative source's English name, or the stand-in for its type — never the Arabic."""
+    from .engine.localize import STAND_INS, has_arabic
+
+    name = source.get("name_en") or ""
+    if name and not has_arabic(name):
+        return name
+    family = {"bundle": "umbrellas", "friction": "frictions", "gap": "gaps", "notification": "notifications",
+              "faq": "faqs"}.get(source.get("kind", ""), "names")
+    return STAND_INS[family]
+
+
+def _withheld_warning(run_id: str, withheld: dict[str, set[str]]) -> BundleWarning:
+    """CDA's ``english_tables_withheld``: the names with no English, by family."""
+    families = ", ".join(
+        f"{'catalogue.' if family not in _NOT_CATALOGUE else ''}{family} ({len(names)})"
+        for family, names in sorted(withheld.items())
+    )
+    logger.warning("[%s] The English report withholds what prints %d name(s) with no English — %s.",
+                   run_id, sum(len(v) for v in withheld.values()), families)
+    return BundleWarning(
+        code=ENGLISH_TABLES_WITHHELD,
+        message=(
+            "The English report was produced with the tables (and their charts and narrative blocks) that print "
+            "the names below withheld: they have no English name, and the engine never translates a tenant "
+            "name. Supply them — entity.catalogue for recorded values, name_en on the categories for theirs — "
+            f"and run again. Missing — {families}."
+        ),
+        detail={family: sorted(names) for family, names in sorted(withheld.items())},
+    )
 
 
 def _has_text(guidebook) -> bool:
@@ -1047,11 +1130,14 @@ def _narrative_warnings(warnings: list[BundleWarning], lang: str, outcome) -> No
             detail={"language": lang, "figures": outcome.unverified[:50], "combined": outcome.combined[:20]},
         ))
     if outcome.incomplete:
+        left = getattr(outcome, "arabic_left", [])
         warnings.append(BundleWarning(
             code="narrative_incomplete",
             message=f"The model left {len(outcome.incomplete)} {'Arabic' if lang == 'ar' else 'English'} narrative "
-                    "field(s) unwritten even after a retry; they are empty in the report.",
-            detail={"language": lang, "fields": outcome.incomplete},
+                    "field(s) unwritten even after a retry; they are empty in the report."
+                    + (" Of them, the English of these still carried Arabic text after the corrective retry: "
+                       + ", ".join(left) + "." if left else ""),
+            detail={"language": lang, "fields": outcome.incomplete, **({"language_check": left} if left else {})},
         ))
     if outcome.banned:
         warnings.append(BundleWarning(
@@ -1139,12 +1225,15 @@ def _initiative_sources(metrics: dict[str, Any], umbrellas) -> list[dict[str, An
                         "name_en": "Duplicate complaints", "cases": dup["category_count"]})
     for i, event in enumerate(metrics.get("EVENTS", []), 1):
         sources.append({"id": f"E{i}", "kind": "event", "name_ar": f"{event['cluster']} — {event['month']}",
-                        "name_en": f"{event['cluster']} — {event['month_en']}", "cases": event["to"]})
+                        "name_en": f"{event['cluster']} — {event['month_en']}", "cases": event["to"],
+                        "cluster": event["cluster"], "month_en": event["month_en"]})
     return sources
 
 
 def _labels_to_translate(metrics: dict[str, Any], umbrellas, tax, shown=None) -> list[str]:
-    """AI-generated or recorded labels the English report prints — only for shown sections."""
+    """AI-generated labels the English report prints — only for shown sections. Never a
+    recorded value: the engine does not translate a tenant name (its English comes from
+    ``entity.catalogue``)."""
     shown = set(shown) if shown is not None else {k for k, s in sections.SECTIONS.items() if s.enabled}
     labels: list[str] = []
     if metrics.get("ROOT_CAUSE_TOP") and ReportSection.ROOT_CAUSES in shown:
@@ -1160,11 +1249,6 @@ def _labels_to_translate(metrics: dict[str, Any], umbrellas, tax, shown=None) ->
     if shown & {ReportSection.APPENDICES, ReportSection.IMPROVEMENT_ROADMAP}:
         for event in metrics.get("EVENTS", []):
             labels.append(event["cluster"])
-    # Recorded values Section 01 prints: services, the CRM's main services, departments, severities.
-    if ReportSection.STATISTICS in shown:
-        for key, cap in (("SERVICE", 12), ("CRM_MAIN_SERVICE", 12), ("DEPARTMENT", 15), ("SEVERITY", None)):
-            if metrics.get(key):
-                labels += metrics[key]["labels"][:cap]
     catalogue = set(tax.names)
     return [x for x in labels if x and x not in catalogue and re.search(r"[؀-ۿ]", x)]
 

@@ -200,9 +200,11 @@ class ChartSpec(BaseModel):
     )
     categories_en: list[str | None] = Field(
         description=(
-            "The same categories in English, in the same order. Falls back to the "
-            "Arabic label for a value the pipeline could not translate, so an English "
-            "render is never blank."
+            "The same categories in English, in the same order. Platform vocabulary and "
+            "taxonomy names carry their English; a tenant-recorded value takes its English "
+            "from ``entity.catalogue`` (or its own English half) only — never a translation. "
+            "A category with no English name is null: the English report does not draw the "
+            "chart, and the bundle's ``english_tables_withheld`` warning names the values."
         )
     )
     series: list[ChartSeries] = Field(
