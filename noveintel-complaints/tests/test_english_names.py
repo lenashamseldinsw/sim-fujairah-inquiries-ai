@@ -128,7 +128,7 @@ class TestTheDocuments:
 
     def test_template_text_names_entries_by_type(self, run):
         text = json.dumps(run[0].report[Language.EN], ensure_ascii=False)
-        assert "The duplicate keyword (X14) in the resolution" in text and "Service guide" in text
+        assert "The duplicate keyword in the resolution" in text and "Service guide" in text
         assert "دليل الخدمات" not in text
 
 
@@ -149,7 +149,7 @@ class TestTheNarrative:
 
     def test_recorded_values_are_never_machine_translated(self, reference_2025, monkeypatch, tmp_path):
         gateway = install(monkeypatch, Watch())
-        bundle, _ = _run(_request(reference_2025, x8=True), tmp_path)
+        bundle, _ = _run(_request(reference_2025, with_roots=True), tmp_path)
         recorded = {x for key in ("SERVICE", "CRM_MAIN_SERVICE", "DEPARTMENT", "SEVERITY")
                     for x in (bundle.metrics.get(key) or {}).get("labels", [])}
         assert recorded and gateway.labels_sent        # root causes and umbrellas still are

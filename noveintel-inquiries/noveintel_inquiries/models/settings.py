@@ -1,9 +1,9 @@
 """
-Tenant settings — the Domain Definition Sheet's context fields X1–X12.
+Tenant settings — the Domain Definition Sheet's context fields.
 
 The Domain Admin fills these in the Builder's data home; the platform sends them on
-every run. Three are **required** by the definition — the timeliness target (X2), the
-timeliness framework (X3) and the case-type scope (X4) — and a request without them
+every run. Three are **required** by the definition — the timeliness target, the
+timeliness framework and the case-type scope — and a request without them
 is refused with ``missing_required_columns``, naming each one, exactly as a missing
 required column is. The schema marks them optional only so that one check can name
 every missing field in one answer rather than pydantic reporting them one by one.
@@ -36,7 +36,7 @@ __all__ = [
 
 
 class TimelinessFramework(StrEnum):
-    """X3 — which framework the timeliness figures are reported against."""
+    """Which framework the timeliness figures are reported against."""
 
     ENTITY_PROCESS_KPI = "entity_process_kpi"
     TAMM = "tamm"
@@ -45,7 +45,7 @@ class TimelinessFramework(StrEnum):
 
 
 class CaseTypeScope(StrEnum):
-    """X4 — which recorded case types the report analyses."""
+    """Which recorded case types the report analyses."""
 
     INQUIRIES_AND_SERVICE_REQUESTS = "inquiries_and_service_requests"
     INQUIRIES_ONLY = "inquiries_only"
@@ -53,21 +53,21 @@ class CaseTypeScope(StrEnum):
 
 
 class DigitalChannelDefinition(StrEnum):
-    """X7 — what counts as a digital channel."""
+    """What counts as a digital channel."""
 
     ALL_NON_PHONE = "all_non_phone"
     LIVE_CHAT_AND_SELF_SERVICE = "live_chat_and_self_service"
 
 
 class ComparisonBasis(StrEnum):
-    """X12 — what a run is compared with."""
+    """What a run is compared with."""
 
     PREVIOUS_PERIOD = "previous_period"
     SAME_PERIOD_LAST_YEAR = "same_period_last_year"
 
 
 class RecordedType(StrEnum):
-    """The canonical form of a CRM's recorded case type (U4)."""
+    """The canonical form of a CRM's recorded case type."""
 
     INQUIRY = "inquiry"
     SERVICE_REQUEST = "service_request"
@@ -91,7 +91,7 @@ class FrameworkSelection(BaseModel):
 
     Targets are tenant values — the brief fixes none. Omitted targets take the
     registry default the entity's process document states (acceptance 120 minutes,
-    classification 16 working hours, timeliness = X2 working days).
+    classification 16 working hours, timeliness = the timeliness target in working days).
     """
 
     id: FrameworkId
@@ -126,7 +126,7 @@ _CALENDAR_RE = re.compile(
 
 
 class WorkingCalendar(BaseModel):
-    """X11, parsed: which weekdays are worked and between which hours."""
+    """The working calendar, parsed: which weekdays are worked and between which hours."""
 
     weekdays: list[int] = Field(description="Python weekday numbers, Monday = 0.")
     start: time
@@ -155,78 +155,78 @@ class WorkingCalendar(BaseModel):
 
 
 class TenantSettings(BaseModel):
-    """The Domain Definition Sheet's context fields, X1–X12."""
+    """The Domain Definition Sheet's context fields."""
 
     source_system: str | None = Field(
         default=None,
-        description="X1 · Source system / نظام المصدر, e.g. 'TAMM CRM'. Printed in the "
+        description="Source system / نظام المصدر, e.g. 'TAMM CRM'. Printed in the "
         "introduction and the methodology sources table.",
     )
     timeliness_target_working_days: float | None = Field(
         default=None,
         gt=0,
-        description="X2 · **Required.** Timeliness target in working days "
+        description="**Required.** Timeliness target in working days "
         "(ADPF: 2). Used for the SLA labels and timestamp-based timeliness.",
     )
     timeliness_framework: TimelinessFramework | None = Field(
         default=None,
-        description="X3 · **Required.** The framework timeliness is reported against.",
+        description="**Required.** The framework timeliness is reported against.",
     )
     case_type_scope: CaseTypeScope | None = Field(
         default=None,
-        description="X4 · **Required.** Which recorded case types are analysed. "
+        description="**Required.** Which recorded case types are analysed. "
         "Excluded types are counted and reported in the scope note.",
     )
     llm_threshold: float = Field(
         default=0.75, ge=0, le=1,
-        description="X5 · Rule-chain confidence below this goes to the model.",
+        description="Rule-chain confidence below this goes to the model.",
     )
     review_threshold: float = Field(
         default=0.65, ge=0, le=1,
-        description="X6 · Confidence below this goes to the deep review — a second, "
-        "higher-effort AI pass («يدوي - مُراجع»), not a person. A tenant may set X5 = X6 "
+        description="Confidence below this goes to the deep review — a second, "
+        "higher-effort AI pass («يدوي - مُراجع»), not a person. A tenant may set both thresholds equal "
         "(ADPF ran a single 0.90 gate).",
     )
     digital_channel_definition: DigitalChannelDefinition = Field(
         default=DigitalChannelDefinition.ALL_NON_PHONE,
-        description="X7 · Default: every channel except phone and walk-in.",
+        description="Default: every channel except phone and walk-in.",
     )
     digital_channels: list[str] | None = Field(
         default=None,
-        description="An explicit digital-channel list that overrides X7, matched on "
+        description="An explicit digital-channel list that overrides ``digital_channel_definition``, matched on "
         "the channel values as recorded.",
     )
     root_cause_extraction: bool = Field(
         default=False,
-        description="X8 · On: a root cause per case (root-cause codebook R1–R7), "
-        "umbrella discovery, and the optional sections S10–S11.",
+        description="On: a root cause per case (the root-cause codebook's rules), "
+        "umbrella discovery, and Sections 02–03.",
     )
     umbrella_count_range: str = Field(
         default="6–10",
-        description="X8a · Target umbrella count for the discovery step.",
+        description="Target umbrella count for the discovery step.",
     )
     agent_level_reporting: bool = Field(
         default=False,
-        description="X9 · Non-punitive per-owner figures. Queues excluded; never ranked.",
+        description="Non-punitive per-owner figures. Queues excluded; never ranked.",
     )
     focus_services_count: int = Field(
-        default=2, ge=1, le=5, description="X10 · Focus services in S11."
+        default=2, ge=1, le=5, description="Focus services in Section 02."
     )
     working_calendar: str = Field(
         default="Sun–Thu 07:30–15:30",
-        description="X11 · Used only for timestamp-based timeliness.",
+        description="Used only for timestamp-based timeliness.",
     )
     public_holidays: list[date] = Field(
         default_factory=list, description="Non-working dates for working-time maths."
     )
     comparison_basis: ComparisonBasis = Field(
         default=ComparisonBasis.PREVIOUS_PERIOD,
-        description="X12 · Which stored run the comparison reads from ``history``.",
+        description="Which stored run the comparison reads from ``history``.",
     )
     frameworks: list[FrameworkSelection] = Field(
         default_factory=list,
         description="The framework registry selections (Prerequisites §1.D). Empty "
-        "means the X3 framework alone, at its registry defaults.",
+        "means the ``timeliness_framework`` alone, at its registry defaults.",
     )
     deflectable_bundles: list[str] | None = Field(
         default=None,
@@ -295,8 +295,8 @@ class TenantSettings(BaseModel):
     def _thresholds(self) -> "TenantSettings":
         if self.review_threshold > self.llm_threshold:
             raise ValueError(
-                "review_threshold (X6) cannot exceed llm_threshold (X5): a case below "
-                "X6 is by definition below X5."
+                "review_threshold cannot exceed llm_threshold: a case below the review "
+                "threshold is by definition below the model threshold."
             )
         return self
 
@@ -314,7 +314,7 @@ class TenantSettings(BaseModel):
         return WorkingCalendar.parse(self.working_calendar)
 
     def selected_frameworks(self) -> list[FrameworkSelection]:
-        """The registry selections, defaulting to the X3 framework."""
+        """The registry selections, defaulting to the ``timeliness_framework``."""
         if self.frameworks:
             return list(self.frameworks)
         mapping = {
@@ -331,9 +331,9 @@ class TenantSettings(BaseModel):
         return list(DEFAULT_DEFLECTABLE_BUNDLES)
 
 
-# The required context fields, by field name → (X-id, label).
-REQUIRED_SETTINGS: dict[str, tuple[str, str]] = {
-    "timeliness_target_working_days": ("X2", "Timeliness target (working days) / مستهدف زمن الاستجابة"),
-    "timeliness_framework": ("X3", "Timeliness framework / إطار الالتزام الزمني"),
-    "case_type_scope": ("X4", "Case-type scope / نطاق أنواع الحالات"),
+# The required context fields, by field name → label.
+REQUIRED_SETTINGS: dict[str, str] = {
+    "timeliness_target_working_days": "Timeliness target (working days) / مستهدف زمن الاستجابة",
+    "timeliness_framework": "Timeliness framework / إطار الالتزام الزمني",
+    "case_type_scope": "Case-type scope / نطاق أنواع الحالات",
 }

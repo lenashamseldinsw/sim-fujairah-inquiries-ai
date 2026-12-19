@@ -9,7 +9,7 @@ field** — the Domain 01 "metric gap" pattern — and never as zero.
 
 Timeliness rule: when ``sla_status`` is present it is the source of truth (the CRM
 applied the tenant's own targets). When accept / classify / resolve timestamps are
-present, each indicator is computed in working time on the tenant calendar (X11).
+present, each indicator is computed in working time on the tenant calendar (the working calendar).
 When neither is present the indicator is not computable.
 
 Sources: the entity process document «عملية الرد على طلبات خدمة الاستفسارات

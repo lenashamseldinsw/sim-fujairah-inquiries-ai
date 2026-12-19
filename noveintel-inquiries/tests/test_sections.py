@@ -67,7 +67,7 @@ class TestRegistry:
             own = {f for part in PARTS for f in s.fields(part)}
             assert s.always <= own and set(s.chart_text) <= own, s.key
             assert set(s.chart_text.values()) <= keys, s.key
-        # The methodology note (R1) is the one field that prints whatever is hidden.
+        # The methodology note is the one field that prints whatever is hidden.
         assert [f for s in SECTIONS.values() for f in s.always] == ["methodology_note"]
 
     def test_a_hidden_section_s_fields_are_not_written_but_the_methodology_note_is(self):

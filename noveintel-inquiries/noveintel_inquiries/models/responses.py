@@ -56,7 +56,7 @@ class BundleWarning(BaseModel):
             "catalogue family (``entity.catalogue``), the taxonomy's names, or an "
             "AI-generated family whose translation failed. "
             "'pricing_not_configured': tokens counted, cost unknown. "
-            "'low_confidence_after_review': cases still below X6 after the deep AI review; "
+            "'low_confidence_after_review': cases still below the review threshold after the deep AI review; "
             "they are counted with their best labels and listed in ``classification.deep_review``. "
             "'umbrellas_pending_confirmation': umbrellas were proposed this run; the "
             "platform stores the set and sends it back next period (nothing for an admin to enter). "
@@ -90,7 +90,7 @@ class RunDocuments(BaseModel):
         default=None,
         description="The companion workbook: summary, all cases, one sheet per actual "
         "contact type, the reclassification sheet, the deep-reviewed cases and the "
-        "Domain 02 handoff sheet. Declared column order; no identity columns (R3, R10).",
+        "Domain 02 handoff sheet. Declared column order; no identity columns (identity never leaves ingest).",
     )
     report_data: dict[Language, DocumentRef] = Field(
         default_factory=dict,
@@ -98,7 +98,7 @@ class RunDocuments(BaseModel):
     )
     labels: DocumentRef | None = Field(
         default=None,
-        description="Per-case labels (D1–D8, confidence, provenance, deep-review and "
+        description="Per-case labels (contact type, services, reason, root cause, umbrella, confidence, provenance, deep-review and "
         "low-confidence flags, duplicate source) as JSON — what the platform stores and "
         "sends back as frozen labels.",
     )
@@ -107,12 +107,12 @@ class RunDocuments(BaseModel):
 class DeepReview(BaseModel):
     """The deep review: a second, higher-effort AI pass («يدوي - مُراجع»).
 
-    Not a human queue. Cases the first pass was unsure of (below X6, or with a broken
+    Not a human queue. Cases the first pass was unsure of (below the review threshold, or with a broken
     rule) are re-classified by the reasoning model with more evidence.
     """
 
     reviewed: int = Field(ge=0, description="Cases that went through the deep review.")
-    low_confidence: int = Field(ge=0, description="Cases still below X6 afterwards.")
+    low_confidence: int = Field(ge=0, description="Cases still below the review threshold afterwards.")
     duplicates_reused: int = Field(
         ge=0, description="Cases whose labels were copied from an identical case («آلي - موثوق»)."
     )
@@ -144,7 +144,7 @@ class ClassificationSummary(BaseModel):
     taxonomy: str = Field(description="Which taxonomy the run used.")
     llm_threshold: float
     review_threshold: float
-    provenance: dict[str, int] = Field(description="D6 split.")
+    provenance: dict[str, int] = Field(description="Provenance split.")
     mean_confidence: float | None = None
     deep_review: DeepReview
     umbrella_set_version: str | None = None
@@ -159,7 +159,7 @@ class InquiriesBundle(BaseModel):
     total_cases: int = Field(
         ge=0,
         description="|S| — in-scope cases after artefact rows, duplicates and the "
-        "case-type scope. The one denominator every section reads (R2).",
+        "case-type scope. The one denominator every section reads.",
     )
     metrics: dict[str, Any] = Field(
         description="The engine output: every Data Mapping §4 key (KPI, MONTHLY, "
@@ -182,7 +182,7 @@ class InquiriesBundle(BaseModel):
     documents: RunDocuments = Field(default_factory=RunDocuments)
     snapshot: PeriodSnapshot = Field(
         description="This run's comparable figures. Store it and send it back as "
-        "``history`` next period (R9)."
+        "``history`` next period, for the comparison."
     )
     usage: RunUsage
     warnings: list[BundleWarning] = Field(default_factory=list)

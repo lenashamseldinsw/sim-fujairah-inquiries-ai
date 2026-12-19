@@ -9,7 +9,7 @@ by its first candidate entry. Embeddings are character-trigram hashes: offline,
 deterministic, and similar for similar wording.
 
 Markers in a case description steer the classifier: ``review-me`` gives a first-pass
-confidence below X6 (so the deep review runs); ``still-low`` keeps it low through the
+confidence below the review threshold (so the deep review runs); ``still-low`` keeps it low through the
 deep review too. A narrative payload carrying ``arabic`` is the translation call; it is
 answered with English that keeps every figure of the Arabic.
 """

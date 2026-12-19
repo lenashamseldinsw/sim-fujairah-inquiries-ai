@@ -1,27 +1,30 @@
 """
-Layer 1 — the rules over the columns: D9–D12 (BO v1.1 §4–§5).
+Layer 1 — the rules over the columns: SLA class, handling outcome, rejection reason and
+duplicate indicator (BO v1.1 §4–§5).
 
 Each is deterministic, recomputed on every run, never frozen and never a model's:
 
-* **D9 · SLA class** — the severity (U7) looked up in the tenant's SLA registry (X2).
+* **SLA class** — the severity looked up in the tenant's SLA registry.
   A severity no class lists is «unspecified», reported, never dropped (§5 rule 1).
 * **Deadline, on time, overdue** — the class target counted in the class's unit:
-  calendar hours, working hours or working days on the tenant's calendar (X11, with
-  its public holidays). On time is always computed from the timestamps (U10 − U9 ≤
-  target); the CRM's own flag (U11) is a separate figure (C-2, re-ruled 2026-11-11).
+  calendar hours, working hours or working days on the tenant's working calendar (with
+  its public holidays). On time is always computed from the timestamps (closed − opened
+  ≤ target); the CRM's own flag is a separate figure (the BO's CRM-flag ruling,
+  re-ruled 2026-11-11).
   A case with no closure date is open: never on time, and *overdue* when its deadline
   had passed by the period end — measured at the period end so a re-run reproduces it.
-* **D10 · Handling outcome** — approved · rejected · completed · open, exclusive and
-  summing to the total: an open case counts only as open until it closes (C-13). A
-  closed case whose status the vocabulary (X13) does not name is «unspecified».
-* **D11 · Rejection reason** — for a formally rejected complaint: the category's reason
-  first (a duplicate or out-of-jurisdiction category), then the resolution keywords
-  (X13), else «other» (C-15). Rule only.
-* **D12 · Duplicate indicator** — the X14 keyword in the resolution: a data-quality
+* **Handling outcome** — approved · rejected · completed · open, exclusive and
+  summing to the total: an open case counts only as open until it closes (the BO's
+  outcomes ruling). A closed case whose status the status vocabulary does not name is «unspecified».
+* **Rejection reason** — for a formally rejected complaint: the category's reason
+  first (a duplicate or out-of-jurisdiction category), then the resolution keywords,
+  else «other» (the BO's rejection-reason ruling). Rule only.
+* **Duplicate indicator** — a duplicate keyword in the resolution: a data-quality
   signal beside the formal duplicate category, never used to reclassify.
 
-The formal rejection rate (O28) reads the *status* (C-1): a rejected-status case still
-open counts as rejected there, and as open in O27 — S3.3 says why the two differ.
+The formal rejection rate reads the *status* (the BO's rejection-rate ruling): a
+rejected-status case still open counts as rejected there, and as open in the handling
+outcome — the handling subsection says why the two differ.
 """
 from __future__ import annotations
 
@@ -41,7 +44,7 @@ UNSPECIFIED = "unspecified"
 
 
 class Calendar:
-    """The tenant's working calendar (X11): working weekdays, hours and holidays."""
+    """The tenant's working calendar: working weekdays, hours and holidays."""
 
     def __init__(self, calendar: WorkingCalendar, holidays: list[date]) -> None:
         self.weekdays = set(calendar.weekdays)
@@ -102,7 +105,7 @@ def period_close(period: Period) -> datetime:
 
 
 def sla_class_of(severity: str, registry: list[SlaClass]) -> str:
-    """D9 — the registry class a recorded severity belongs to, or «unspecified»."""
+    """The SLA class — the registry class a recorded severity belongs to, or «unspecified»."""
     folded = fold_text(severity)
     if not folded:
         return UNSPECIFIED
@@ -134,14 +137,14 @@ def _contains(text: str, words: list[str]) -> bool:
 
 def apply_handling(cases: list[Case], settings: TenantSettings, categories: CategoryIndex,
                    period_end: date | datetime, refs: ReferenceLists) -> None:
-    """Set D9–D12, the deadline, on time and overdue on every case, in place."""
+    """Set the SLA class, outcome, rejection reason and duplicate flag, the deadline, on time and overdue on every case, in place."""
     sla_classes = refs.sla_classes()
     registry = {c.key: c for c in sla_classes}
     calendar = Calendar.of(settings)
     end = period_end if isinstance(period_end, datetime) else datetime.combine(period_end, time(23, 59, 59))
     vocab = refs.status_vocabulary()
     for case in cases:
-        # D9 and the timeliness the class implies.
+        # The SLA class and the timeliness the class implies.
         case.sla_class = sla_class_of(case.severity, sla_classes)
         cls = registry.get(case.sla_class)
         case.deadline = deadline_for(case.opened, cls, calendar)
@@ -151,7 +154,7 @@ def apply_handling(cases: list[Case], settings: TenantSettings, categories: Cate
             case.on_time = None
         case.overdue = case.closed is None and case.deadline is not None and case.deadline < end
 
-        # D10 — exclusive: open first, then the status.
+        # The handling outcome — exclusive: open first, then the status.
         case.status_rejected = _matches(case.status, vocab.rejected)
         if case.closed is None:
             case.outcome = "open"
@@ -164,7 +167,7 @@ def apply_handling(cases: list[Case], settings: TenantSettings, categories: Cate
         else:
             case.outcome = UNSPECIFIED
 
-        # D11 — the category first, then the resolution keywords, else other.
+        # The rejection reason — the category first, then the resolution keywords, else other.
         case.rejection_reason = None
         if case.status_rejected:
             reason = categories.rejection_reason(case.category)
@@ -175,5 +178,5 @@ def apply_handling(cases: list[Case], settings: TenantSettings, categories: Cate
                         break
             case.rejection_reason = reason or "other"
 
-        # D12 — the duplicate marker in the resolution.
+        # The duplicate marker in the resolution.
         case.duplicate_flag = _contains(case.resolution_text, settings.duplicate_keywords)

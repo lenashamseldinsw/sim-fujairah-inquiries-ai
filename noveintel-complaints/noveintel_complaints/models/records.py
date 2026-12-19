@@ -7,17 +7,17 @@ service, so a record is normally keyed by canonical snake_case names —
 ``case_id``, ``description``, ``resolution_text``. A record keyed by a recognised
 export header (``Case Number``, «رقم الطلب») or by this API's earlier field names
 (``case_number``, ``case_details``) is renamed on the way in, matching headers by
-their folded spelling rather than a list (R4). See ``columns.py``.
+their folded spelling rather than a list (header normalisation). See ``columns.py``.
 
 **Required is checked per column, not per record.** The five hard-required columns
-(U1, U2, U3, U5 and U9 — BO v1.1 §3) must be present in the export — present in at least one record — or
+(case id, description, resolution, recorded service and opened date-time — BO v1.1 §3) must be present in the export — present in at least one record — or
 the request is refused with ``missing_required_columns`` naming them. A present
 column that is blank in a given row is not a refusal: a blank case id marks an export
 artefact row, which is dropped and counted; a blank description or resolution
 degrades that case to «لم يُزوَّد». That is the Domain 01 ruling the Prerequisites
 carry over: absent column → refused; present-but-empty → degraded and said so.
 
-**Frozen labels.** A record may carry ``label_*`` fields — D1–D8 settled in an
+**Frozen labels.** A record may carry ``label_*`` fields — classification labels settled in an
 earlier run and stored by the platform (or, for the reference fixtures, the delivered
 classification workbook's category). Those are respected: the classifier never
 overwrites a supplied label, and only fills the ones that are missing.
@@ -69,7 +69,7 @@ def canonical_key(key: str) -> str:
 
 def _describe(name: str) -> str:
     spec = COLUMN_BY_NAME[name]
-    text = f"{spec.uid} · {spec.label_en} / {spec.label_ar}."
+    text = f"{spec.label_en} / {spec.label_ar}."
     return f"{text} {spec.role}".strip()
 
 
@@ -130,24 +130,24 @@ class ComplaintRecord(BaseModel):
     crm_title: OptionalStr = Field(default=None, description=_describe("crm_title"))
     updated_datetime: OptionalStr = Field(default=None, description=_describe("updated_datetime"))
 
-    # ── Frozen labels (D1–D8) ─────────────────────────────────────────────────
+    # ── Frozen labels ─────────────────────────────────────────────────────────
     label_contact_type: OptionalStr = Field(
         default=None,
-        description="D1, already settled: complaint | incident | suggestion | compliment | "
+        description="Actual contact type, already settled: complaint | incident | suggestion | compliment | "
         "inquiry | service_request, or the Arabic «شكوى | بلاغ | اقتراح | ثناء | استفسار | طلب خدمة».",
     )
     label_category: OptionalStr = Field(
-        default=None, description="D2 complaint category, already settled. A category name."
+        default=None, description="Complaint category, already settled. A category name."
     )
-    label_reason: OptionalStr = Field(default=None, description="D3, already settled.")
-    label_confidence: OptionalNumber = Field(default=None, description="D5, 0–1.")
+    label_reason: OptionalStr = Field(default=None, description="Classification reason, already settled.")
+    label_confidence: OptionalNumber = Field(default=None, description="Confidence, 0–1.")
     label_provenance: OptionalStr = Field(
         default=None,
-        description="D6: قاعدة | نموذج | آلي - موثوق | آلي - مُصحّح | يدوي - مُراجع.",
+        description="Provenance: قاعدة | نموذج | آلي - موثوق | آلي - مُصحّح | يدوي - مُراجع.",
     )
-    label_root_cause: OptionalStr = Field(default=None, description="D7, already settled.")
+    label_root_cause: OptionalStr = Field(default=None, description="Root cause, already settled.")
     label_bundle: OptionalStr = Field(
-        default=None, description="D8 umbrella, already settled — the confirmed set's name."
+        default=None, description="Umbrella, already settled — the confirmed set's name."
     )
 
     # ── Sensitive (excluded at ingest) ────────────────────────────────────────
@@ -164,7 +164,7 @@ class ComplaintRecord(BaseModel):
     email: OptionalStr = Field(default=None, exclude=True, description="Sensitive.")
     resolved_by: OptionalStr = Field(
         default=None, exclude=True,
-        description="Sensitive: names a member of staff. Excluded at ingest (R3).",
+        description="Sensitive: names a member of staff. Excluded at ingest.",
     )
 
     @model_validator(mode="before")

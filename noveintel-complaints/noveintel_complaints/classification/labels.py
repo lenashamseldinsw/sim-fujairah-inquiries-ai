@@ -2,11 +2,12 @@
 Frozen labels — what an earlier run settled and the platform sent back.
 
 Labels are frozen at compute and never overwritten (Prerequisites §1.B): a
-re-classification is a new run. A record may arrive carrying some of D1–D8 from an
+re-classification is a new run. A record may arrive carrying some of the classification labels from an
 earlier pass, and the classifier fills only what is missing. Frozen fields are
 validated against the categories — a frozen category the reference list does not know
 is kept as given but counted, so a stale label is visible rather than silently
-remapped. D9–D12 are rules and are never frozen.
+remapped. The handling labels (SLA class, outcome, rejection reason, duplicate
+marker) are rules and are never frozen.
 """
 from __future__ import annotations
 

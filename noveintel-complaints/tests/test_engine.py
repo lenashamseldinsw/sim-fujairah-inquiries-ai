@@ -1,10 +1,12 @@
 """
-Layer 1 — the parser, the rules D9–D12 and ``compute``.
+Layer 1 — the parser, the handling rules and ``compute``.
 
 The reference periods (BO, *Differences from the Inquiries Implementation* v1.1 §9) are
 reproduced on the frozen label set — the delivered classification workbooks' categories —
-exactly where the BO lists an engine figure: O1, O2, O5, O12, O13, O14, O28, O29, O30
-and the raw severity. O4 and O27 follow the v1.1 rules (timestamps against the registry
+exactly where the BO lists an engine figure: totals, closed and open, the digital share,
+channels, categories, departments, the formal rejection rate, the rejection reasons, the
+duplicate indicator and the raw severity. On-time closure and the handling outcome
+follow the v1.1 rules (timestamps against the registry
 over closed cases; four exclusive outcomes), and the values this engine states for the
 fixtures are pinned here.
 """
@@ -66,17 +68,17 @@ def q1_2026(reference_q1_2026):
 class TestReference2025:
     """§9, the 2025 column."""
 
-    def test_o1_o2(self, year_2025):
+    def test_total_and_closed(self, year_2025):
         m = year_2025[0]
         assert m["KPI"]["total_cases"] == 241
         assert (m["CLOSED"]["closed_cases"], m["CLOSED"]["open_cases"]) == (234, 7)
 
-    def test_o5_o12(self, year_2025):
+    def test_digital_share_and_channels(self, year_2025):
         m = year_2025[0]
         assert m["KPI"]["digital_share_pct"] == 95.9
         assert _by_label(m["CHANNEL"]) == {"تطبيق الهاتف": 155, "موقع الكترونى": 66, "اتصال": 10, "NCRM": 8, "بريد الكترونى": 2}
 
-    def test_o13(self, year_2025):
+    def test_categories(self, year_2025):
         m = year_2025[0]
         assert _by_label(m["CATEGORY"]) == {
             CATEGORY["duplicate"]: 92, CATEGORY["security"]: 90, CATEGORY["traffic"]: 23,
@@ -84,7 +86,7 @@ class TestReference2025:
         }
         assert m["CATEGORY"]["pct"][:2] == [38.2, 37.3]
 
-    def test_o14(self, year_2025):
+    def test_departments(self, year_2025):
         m = year_2025[0]
         assert _by_label(m["DEPARTMENT"]) == {DEPARTMENT["operations"]: 185, DEPARTMENT["traffic"]: 32,
                                              DEPARTMENT["correctional"]: 23, DEPARTMENT["other"]: 1}
@@ -92,32 +94,33 @@ class TestReference2025:
         assert m["DEPARTMENT"]["dominant_category"][DEPARTMENT["operations"]] == CATEGORY["security"]
         assert m["DEPARTMENT"]["dominant_category"][DEPARTMENT["correctional"]] == CATEGORY["jurisdiction"]
 
-    def test_o27_four_exclusive_outcomes(self, year_2025):
+    def test_handling_outcome_four_exclusive_outcomes(self, year_2025):
         m = year_2025[0]
         outcome = dict(zip(m["OUTCOME"]["keys"], m["OUTCOME"]["values"]))
         assert outcome == {"approved": 133, "rejected": 85, "completed": 16, "open": 7}
         assert sum(outcome.values()) == 241
 
-    def test_o28_reads_the_status(self, year_2025):
-        """C-1 / Lena's ruling: 90 rejected-status complaints over 241, the five still open
-        included — so O28 is 37.3% while O27 shows 85 rejected."""
+    def test_formal_rejection_rate_reads_the_status(self, year_2025):
+        """The BO's rejection-rate ruling / Lena's ruling: 90 rejected-status complaints over 241,
+        the five still open included — so the formal rejection rate is 37.3% while the
+        handling outcome shows 85 rejected."""
         r = year_2025[0]["REJECTION"]
         assert (r["rejected"], r["rate"], r["rejected_open"]) == (90, 37.3, 5)
         assert r["not_rejected_pct"] == 62.7
         assert (r["duplicate_category"], r["duplicate_category_pct"]) == (92, 38.2)
 
-    def test_o29(self, year_2025):
+    def test_rejection_reasons(self, year_2025):
         rr = year_2025[0]["REJECTION_REASONS"]
         assert (rr["keys"], rr["values"], rr["pct_of_rejected"]) == (["duplicate"], [90], [100.0])
 
-    def test_o30(self, year_2025):
+    def test_duplicate_indicator(self, year_2025):
         d = year_2025[0]["DUPLICATES"]
         assert (d["category_count"], d["keyword_count"]) == (92, 36)
 
     def test_raw_severity(self, year_2025):
         assert _by_label(year_2025[0]["SEVERITY"]) == {"طلب روتينى": 222, "طلب حرج": 17, "طلب معقد": 2}
 
-    def test_o4_from_the_timestamps(self, year_2025):
+    def test_on_time_closure_from_the_timestamps(self, year_2025):
         """v1.1 rule 2: timestamps against the registry, over closed complaints. The
         CRM's own flag is the separate figure (98.7%), over the same closed complaints."""
         t = year_2025[0]["TIMELINESS"]
@@ -125,7 +128,7 @@ class TestReference2025:
         assert t["crm_flag"]["on_time_pct"] == 98.7
         assert t["crm_flag"]["flagged_on_time_computed_late"] == 23
 
-    def test_o32_by_class(self, year_2025):
+    def test_sla_compliance_by_class(self, year_2025):
         classes = {c["key"]: c for c in year_2025[0]["SLA_BY_CLASS"]}
         urgent, normal, complex_ = classes["urgent"], classes["normal"], classes["complex"]
         assert (urgent["cases"], urgent["on_time"], urgent["late"], urgent["met"]) == (17, 0, 17, False)
@@ -154,7 +157,7 @@ class TestReferenceQ1:
         assert (m["DUPLICATES"]["category_count"], m["DUPLICATES"]["keyword_count"]) == (6, 5)
         assert _by_label(m["SEVERITY"]) == {"طلب روتينى": 170, "طلب حرج": 4}
 
-    def test_o27_and_o4(self, q1_2026):
+    def test_handling_outcome_and_on_time_closure(self, q1_2026):
         m = q1_2026[0]
         assert dict(zip(m["OUTCOME"]["keys"], m["OUTCOME"]["values"])) == {
             "approved": 151, "rejected": 0, "completed": 16, "open": 7}
@@ -164,7 +167,7 @@ class TestReferenceQ1:
 
 
 class TestOneDenominator:
-    def test_r2(self, year_2025):
+    def test_one_denominator(self, year_2025):
         m = year_2025[0]
         total = m["KPI"]["total_cases"]
         assert sum(m["CATEGORY"]["values"]) + m["MISROUTED"]["count"] == total
@@ -209,13 +212,13 @@ class TestParse:
 
 
 class TestRules:
-    """D9–D12 and the timeliness they imply (BO v1.1 §4–§5)."""
+    """The handling rules and the timeliness they imply (BO v1.1 §4–§5)."""
 
     @staticmethod
     def _calendar(holidays=()):
         return Calendar(WorkingCalendar.parse("Mon–Fri 07:30–15:30"), list(holidays))
 
-    def test_d9_through_the_registry(self):
+    def test_sla_class_through_the_registry(self):
         registry = ReferenceLists.model_validate(fujairah_lists()).sla_classes()
         assert sla_class_of("طلب حرج", registry) == "urgent"
         assert sla_class_of("طلب روتيني", registry) == "normal"   # ي / ى fold alike
@@ -250,7 +253,7 @@ class TestRules:
         assert [c["key"] for c in m["SLA_BY_CLASS"]] == ["all"]
         assert m["SLA_BY_CLASS"][0]["cases"] == 241
 
-    def test_d10_d11_d12(self, reference_2025):
+    def test_outcome_rejection_reason_and_duplicate_flag(self, reference_2025):
         rows = [dict(r) for r in reference_2025 if r["status"] and "مرفوض" in r["status"]][:3]
         rows[0]["label_category"] = "شكاوى أمنية وجنائية"
         rows[0]["resolution_text"] = "الشكوى خارج الاختصاص"

@@ -1,5 +1,5 @@
 """
-Prompts for the qualitative analysis behind S4–S6, and FAQ detection (Section 04).
+Prompts for the qualitative analysis behind the journey, gap and transformation sections, and FAQ detection (Section 04).
 
 Each writes table text in both languages in one call — ``*_ar`` fields in Arabic only,
 ``*_en`` fields in English only — so the English report needs no translation pass, and

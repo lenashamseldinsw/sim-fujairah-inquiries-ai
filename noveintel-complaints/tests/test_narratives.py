@@ -45,7 +45,7 @@ class TestSchema:
 
 class TestPrompts:
     def test_no_entity_is_hard_coded(self):
-        prompts = [narrative_system_prompt("ar", root_causes=x8, section_fields=True) for x8 in (True, False)]
+        prompts = [narrative_system_prompt("ar", root_causes=with_roots, section_fields=True) for with_roots in (True, False)]
         prompts.append(translation_system_prompt())
         for prompt in prompts:
             for name in ("Fujairah", "الفجيرة", "Abu Dhabi Pension", "صندوق أبوظبي", "ADPF", "«تم»", "TAMM"):
@@ -56,7 +56,7 @@ class TestPrompts:
         assert "OUTCOME و REJECTION و SLA_BY_CLASS" in prompt
         assert "بالعدد وأرقام الحالات المحجوبة فقط" in prompt
 
-    def test_root_cause_instructions_only_with_x8(self):
+    def test_root_cause_instructions_only_with_root_cause_extraction(self):
         on = narrative_system_prompt("ar", root_causes=True)
         off = narrative_system_prompt("ar", root_causes=False)
         assert "ROOT_CAUSE_TOP" in on and "LATE_BY_BUNDLE" in on
@@ -323,7 +323,7 @@ class TestPartsAndSections:
         # Hidden fields are not in the tool at all, so the model spends nothing on them.
         report_tool = next(props for name, props in seen if name == "write_report_narratives")
         assert not {"friction_points", "event_narratives"} & report_tool
-        # The methodology note prints with the appendices hidden (R1), so it is written.
+        # The methodology note prints with the appendices hidden, so it is written.
         assert {"executive_summary", "methodology_note"} <= report_tool and report.methodology_note
         assert [name for name, _ in seen] == ["write_report_narratives"]  # the optional part makes no call
 

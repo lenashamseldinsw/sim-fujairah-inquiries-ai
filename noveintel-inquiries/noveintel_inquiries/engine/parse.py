@@ -2,10 +2,10 @@
 Layer 1, first half — the parser.
 
 Records in, the run's case set ``S`` out, plus a parse log that accounts for every
-record that did not make it into ``S`` (Prerequisites §1.F, R2):
+record that did not make it into ``S`` (Prerequisites §1.F; one denominator):
 
 * ``(Do Not Modify) …`` system columns dropped; sensitive identity columns used once
-  to redact the same row's text, then excluded (R3, BR-34/35);
+  to redact the same row's text, then excluded (identity never leaves ingest; BR-34/35);
 * artefact rows — no case id — dropped and counted;
 * duplicates across concatenated exports removed by case id, first occurrence kept;
 * bilingual "English - عربي" labels split, so either half matches the catalogue;
@@ -13,7 +13,7 @@ record that did not make it into ``S`` (Prerequisites §1.F, R2):
   yes/no, نعم/لا);
 * dates parsed ISO-first, then day-first;
 * a multi-entity export scoped to the tenant;
-* the case-type scope (X4) applied *after* dedup, excluded types counted;
+* the case-type scope applied *after* dedup, excluded types counted;
 * free text redacted before anything else reads it.
 
 Nothing is dropped silently: ``ParseLog`` is reported in the methodology section
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from ..models.columns import COLUMNS, COLUMN_BY_NAME, LABEL_COLUMNS
+from ..models.columns import COLUMNS, COLUMN_BY_NAME, LABEL_COLUMNS, SENSITIVE_COLUMNS
 from ..models.records import InquiryRecord
 from ..models.settings import CaseTypeScope, RecordedType, TenantSettings
 from .redact import redact
@@ -81,29 +81,29 @@ class Case:
     crm_title: str = ""
     frozen: dict[str, Any] = field(default_factory=dict)
 
-    # ── Derived by the classifier (D1–D8) ─────────────────────────────────────
-    contact_type: str | None = None        # D1
+    # ── Derived by the classifier ─────────────────────────────────────────────
+    contact_type: str | None = None        # actual contact type
     true_type: str | None = None
     main_service: str | None = None        # O
-    sub_classification: str | None = None  # D2
-    reason: str = ""                       # D3
-    confidence: float | None = None        # D5
-    provenance: str | None = None          # D6 key (see engine.wording.PROVENANCE)
-    root_cause: str | None = None          # D7
-    bundle: str | None = None              # D8 umbrella id
+    sub_classification: str | None = None
+    reason: str = ""                       # classification reason
+    confidence: float | None = None
+    provenance: str | None = None          # key (see engine.wording.PROVENANCE)
+    root_cause: str | None = None
+    bundle: str | None = None              # umbrella id
     deep_reviewed: bool = False            # went through the deep (second) AI review
-    low_confidence: bool = False           # still below X6 after the deep review
+    low_confidence: bool = False           # still below the review threshold after the deep review
     duplicate_of: str | None = None        # labels copied from this identical case
     evidence: str = ""
     corrections: list[str] = field(default_factory=list)
     # ── Derived by FAQ detection (analysis.faqs) — labels the engine sums ─────
-    faq_id: str | None = None              # the priority FAQ this case is evidence for (R5)
+    faq_id: str | None = None              # the priority FAQ this case is evidence for
     faq_status: str | None = None          # covered · partial · not_covered — against the catalogue
     faq_match: int | None = None           # index of the catalogue entry that answers it
 
     @property
     def misclassified(self) -> bool | None:
-        """D4 — recorded type ≠ actual contact type. None when either is unknown."""
+        """Reclassified — recorded type ≠ actual contact type. None when either is unknown."""
         from .wording import TYPE_TO_CONTACT
 
         if not self.recorded_type or not self.contact_type:
@@ -306,7 +306,7 @@ def parse_records(
     log.columns_unmapped = sorted(unmapped)
     log.system_columns_dropped = sorted(system)
     log.sensitive_columns_excluded = sorted(
-        n for n in supplied if n in COLUMN_BY_NAME and COLUMN_BY_NAME[n].uid.startswith("S-")
+        n for n in supplied if n in COLUMN_BY_NAME and COLUMN_BY_NAME[n] in SENSITIVE_COLUMNS
     )
 
     # Present-but-empty: supplied, but blank on every record.

@@ -1,16 +1,17 @@
 """
-The companion workbook — the run's cases, declared and identity-free (R3, R10).
+The companion workbook — the run's cases, declared and identity-free.
 
 Column order is declared, not a per-flow constant: the universal columns the tenant
-actually sent, in U-id order, then the derived columns D1–D8 and the audit fields.
+actually sent, in the universal columns' order, then the derived columns (the labels)
+and the audit fields.
 No sensitive column exists here to write — identity was excluded at ingest — and the
 free text is the redacted text the classifier saw.
 
-Sheets: a summary; every case; one sheet per actual contact type (D1); the
-reclassification sheet (D4); the deep-reviewed cases; the Domain 02 handoff — cases
+Sheets: a summary; every case; one sheet per actual contact type; the
+reclassification sheet; the deep-reviewed cases; the Domain 02 handoff — cases
 whose true type is a complaint, incident or compliment; and, with an FAQ catalogue,
 every approved FAQ with the number of cases whose question it answers. Every case
-appears in exactly one per-type sheet, so the per-type sheets sum to the cover total (R2).
+appears in exactly one per-type sheet, so the per-type sheets sum to the cover total.
 """
 from __future__ import annotations
 
@@ -37,24 +38,27 @@ _UNIVERSAL_ATTR = {
     "updated_datetime": "updated",
 }
 
-WORKBOOK_DERIVED_COLUMNS: list[tuple[str, str]] = [
-    ("D1", "التصنيف الفعلي"),
-    ("D1b", "النوع الحقيقي"),
-    ("D2a", "الخدمة الرئيسية"),
-    ("D2", "التصنيف الفرعي"),
-    ("D3", "سبب التصنيف"),
-    ("D4", "إعادة التصنيف"),
-    ("D5", "ثقة التصنيف"),
-    ("D6", "مصدر التصنيف"),
-    ("D7", "السبب الجذري"),
-    ("D8", "الحزمة الموضوعية"),
-    ("REV", "خضعت للمراجعة المعمّقة"),
-    ("LOW", "ثقة منخفضة بعد المراجعة"),
-    ("DUP", "منسوخة من حالة مطابقة"),
-    ("FAQ", "السؤال الشائع ذو الأولوية"),
-    ("FAQS", "تغطية السؤال في القائمة المعتمدة"),
-    ("FAQM", "السؤال المعتمد الذي يجيب عنه"),
-    ("FIX", "التصحيحات الآلية"),
+# The derived columns, after the universal ones. Two would read like a universal
+# column's header (the CRM's own main service and sub-classification), so they say
+# "classified".
+WORKBOOK_DERIVED_COLUMNS: list[str] = [
+    "التصنيف الفعلي",
+    "النوع الحقيقي",
+    "الخدمة الرئيسية المصنفة",
+    "التصنيف الفرعي المصنف",
+    "سبب التصنيف",
+    "إعادة التصنيف",
+    "ثقة التصنيف",
+    "مصدر التصنيف",
+    "السبب الجذري",
+    "الحزمة الموضوعية",
+    "خضعت للمراجعة المعمّقة",
+    "ثقة منخفضة بعد المراجعة",
+    "منسوخة من حالة مطابقة",
+    "السؤال الشائع ذو الأولوية",
+    "تغطية السؤال في القائمة المعتمدة",
+    "السؤال المعتمد الذي يجيب عنه",
+    "التصحيحات الآلية",
 ]
 
 
@@ -100,9 +104,7 @@ def write_workbook(path: Path, cases: list[Case], columns: list[str], metrics: d
     header_fill = PatternFill("solid", fgColor=primary.lstrip("#").upper())
     header_font = Font(bold=True, color="FFFFFF")
     universal = [c for c in columns if c in _UNIVERSAL_ATTR]
-    headers = [f"{COLUMN_BY_NAME[c].uid} {COLUMN_BY_NAME[c].label_ar}" for c in universal] + [
-        f"{uid} {label}" for uid, label in WORKBOOK_DERIVED_COLUMNS
-    ]
+    headers = [COLUMN_BY_NAME[c].label_ar for c in universal] + WORKBOOK_DERIVED_COLUMNS
 
     volume = metrics.get("FAQ_CATALOGUE_VOLUME") or []
     faq_questions = {row["index"]: row["question_ar"] for row in volume}

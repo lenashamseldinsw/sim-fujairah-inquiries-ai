@@ -3,11 +3,11 @@ Layer 2 — the classifier, end to end (Prerequisites §1.B, Data Mapping §3).
 
     frozen labels ─► duplicates (identical, then near-identical) share one classification
         ─► keyword rules («آلي - موثوق»)
-            └─ confidence < X5 ─► model, first pass («نموذج»)
+            └─ confidence < model threshold ─► model, first pass («نموذج»)
                   └─ codebook corrections ─► «آلي - مُصحّح»
-                        └─ confidence < X6, or a rule still broken
+                        └─ confidence < review threshold, or a rule still broken
                               ─► deep review, a second AI pass («يدوي - مُراجع»)
-    X8 on: a root cause per case (root-cause codebook); umbrellas are grouped by
+    Root-cause extraction on: a root cause per case (root-cause codebook); umbrellas are grouped by
     ``group_umbrellas``, which the pipeline runs alongside the analysis.
 
 What it guarantees:
@@ -22,8 +22,8 @@ What it guarantees:
   confidence and a provenance, so ``S`` never shrinks here;
 * the "review" tier is an AI pass, not a person: the cases the first pass was unsure
   of are re-classified by the reasoning model with more evidence. A case still below
-  X6 afterwards is marked ``low_confidence`` and reported, never dropped;
-* provenance is set here, never by the model; thresholds come from the settings (R11).
+  the review threshold afterwards is marked ``low_confidence`` and reported, never dropped;
+* provenance is set here, never by the model; thresholds come from the settings.
 """
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def _near_duplicates(candidates: list[Case], threshold: float) -> dict[str, Case
     return {candidates[i].case_id: candidates[source[i]] for i in range(len(candidates)) if source[i] != i}
 
 
-def _apply_answer(case: Case, answer: dict, tax: TaxonomyIndex, *, labels: bool, x8: bool) -> None:
+def _apply_answer(case: Case, answer: dict, tax: TaxonomyIndex, *, labels: bool, with_roots: bool) -> None:
     """Write a model answer onto a case, leaving frozen fields alone."""
     if "contact_type" not in case.frozen:
         contact = answer.get("actual_contact_type")
@@ -124,7 +124,7 @@ def _apply_answer(case: Case, answer: dict, tax: TaxonomyIndex, *, labels: bool,
             case.confidence = max(0.0, min(1.0, float(answer.get("confidence"))))
         except (TypeError, ValueError):
             pass
-    if x8 and "root_cause" not in case.frozen and answer.get("root_cause"):
+    if with_roots and "root_cause" not in case.frozen and answer.get("root_cause"):
         case.root_cause = clean_label(answer.get("root_cause")) or case.root_cause
 
 
@@ -141,15 +141,15 @@ def classify_cases(
 ) -> ClassificationResult:
     """Label every case in place. Umbrellas are grouped separately (``group_umbrellas``).
 
-    ``before_review`` (X8): called once the first pass's root causes are settled, just
+    ``before_review`` (root-cause extraction): called once the first pass's root causes are settled, just
     before the deep review, with the run's umbrella registry and root cause → cases
     (duplicates counted) — so umbrella discovery can start beside the deep review.
     """
     registry = UmbrellaRegistry([Umbrella(**u.__dict__) for u in carried_umbrellas])
     frozen = apply_frozen(cases, tax, registry)
     result = ClassificationResult(umbrellas=registry.umbrellas, frozen=frozen, registry=registry)
-    x8 = settings.root_cause_extraction
-    x5, x6 = settings.llm_threshold, settings.review_threshold
+    with_roots = settings.root_cause_extraction
+    model_gate, review_gate = settings.llm_threshold, settings.review_threshold
 
     # ── Duplicates: classify one case per identical text ─────────────────────
     first_of: dict[str, Case] = {}
@@ -189,7 +189,7 @@ def classify_cases(
 
         needs_service = "main_service" not in fixed
         needs_type = "actual_contact_type" not in fixed
-        needs_root = x8 and not case.root_cause
+        needs_root = with_roots and not case.root_cause
         if not (needs_service or needs_type or needs_root):
             continue
 
@@ -205,7 +205,7 @@ def classify_cases(
         elif needs_type and case.confidence is None:
             case.confidence = rule.type_confidence
 
-        uncertain = (needs_service and rule.confidence < x5) or (needs_type and rule.type_confidence < x5)
+        uncertain = (needs_service and rule.confidence < model_gate) or (needs_type and rule.type_confidence < model_gate)
         if uncertain or needs_root:
             suggestion = {
                 "actual_contact_type": rule.contact_type,
@@ -228,7 +228,7 @@ def classify_cases(
     model: ModelClassifier | None = None
     flagged: dict[str, str] = {}
     if route:
-        model = ModelClassifier(tax, root_causes=x8, entity=entity_name, recurring=recurring, client=client)
+        model = ModelClassifier(tax, root_causes=with_roots, entity=entity_name, recurring=recurring, client=client)
         result.routed_to_model = len(route)
 
         def report(done: int, total: int) -> None:
@@ -244,7 +244,7 @@ def classify_cases(
                 flagged[case.case_id] = "the first pass returned no labels for this case"
                 continue
             settled_by_model = suggestion is not None and case.case_id in labels_from_rules
-            _apply_answer(case, answer, tax, labels=settled_by_model, x8=x8)
+            _apply_answer(case, answer, tax, labels=settled_by_model, with_roots=with_roots)
             if settled_by_model:
                 case.provenance = "llm"
 
@@ -266,21 +266,21 @@ def classify_cases(
                 flagged[case.case_id] = "the sub-classification did not belong to the main service"
                 result.corrected += 1
 
-    if x8 and model is not None:
+    if with_roots and model is not None:
         result.root_cause_fixes = _enforce_root_causes(work, tax, model, flagged)
 
-    if x8 and before_review is not None:
+    if with_roots and before_review is not None:
         before_review(result.registry, pending_counts(cases, Counter(c.duplicate_of for c in copies)))
 
     # ── Tier 3: the deep review — a second, higher-effort AI pass ─────────────
     for case in work:
         if case.frozen and case.provenance == "deep_review":
             continue
-        if case.confidence is None or case.confidence < x6:
-            flagged.setdefault(case.case_id, f"first-pass confidence {case.confidence} is below {x6}")
+        if case.confidence is None or case.confidence < review_gate:
+            flagged.setdefault(case.case_id, f"first-pass confidence {case.confidence} is below {review_gate}")
     review = [c for c in work if c.case_id in flagged and not ("main_service" in c.frozen and "contact_type" in c.frozen)]
     if review:
-        deep = ModelClassifier(tax, root_causes=x8, entity=entity_name, recurring=recurring,
+        deep = ModelClassifier(tax, root_causes=with_roots, entity=entity_name, recurring=recurring,
                                client=client or (model.client if model else None), deep=True)
 
         def report_review(done: int, total: int) -> None:
@@ -291,7 +291,7 @@ def classify_cases(
         items = [
             (c, {"actual_contact_type": c.contact_type, "main_service": c.main_service,
                  "sub_classification": c.sub_classification, "confidence": c.confidence,
-                 "reason": c.reason, **({"root_cause": c.root_cause} if x8 else {})},
+                 "reason": c.reason, **({"root_cause": c.root_cause} if with_roots else {})},
              {k: v for k, v in (("main_service", c.main_service), ("sub_classification", c.sub_classification))
               if k in c.frozen}, flagged[c.case_id])
             for c in review
@@ -302,12 +302,12 @@ def classify_cases(
             if not answer:
                 case.corrections.append("deep review returned no labels; first-pass labels kept")
                 continue
-            _apply_answer(case, answer, tax, labels=True, x8=x8)
+            _apply_answer(case, answer, tax, labels=True, with_roots=with_roots)
             if case.sub_classification and not tax.is_valid_pair(case.main_service, case.sub_classification):
                 mains = tax.mains_for_sub(case.sub_classification)
                 if len(mains) == 1:
                     case.main_service = mains[0]
-            if x8 and case.root_cause:
+            if with_roots and case.root_cause:
                 check = check_root_cause(case.root_cause, main_service=case.main_service,
                                          sub=case.sub_classification, tax=tax)
                 case.root_cause = check.text or case.root_cause
@@ -319,7 +319,7 @@ def classify_cases(
         if case.contact_type and not case.true_type:
             case.true_type = CONTACT_TO_TYPE.get(case.contact_type)
         if not (case.frozen and case.provenance == "deep_review"):
-            case.low_confidence = case.confidence is None or case.confidence < x6
+            case.low_confidence = case.confidence is None or case.confidence < review_gate
     result.low_confidence = sum(1 for c in cases if c.low_confidence)
 
     # ── Copy labels onto the duplicates ───────────────────────────────────────
@@ -355,7 +355,7 @@ def group_umbrellas(
     progress: Callable[[float, str, str], None] | None = None,
     discovery: UmbrellaDiscovery | None = None,
 ) -> None:
-    """Umbrella discovery (X8). Needs root causes only — runs alongside the analysis.
+    """Umbrella discovery (root-cause extraction). Needs root causes only — runs alongside the analysis.
 
     ``discovery``: one already started on the first pass's root causes (``before_review``);
     it is finished here — the root causes the deep review rewrote are filed, then every
@@ -393,7 +393,7 @@ def _enforce_root_causes(cases: list[Case], tax: TaxonomyIndex, model: ModelClas
         )
         if check.fixed:
             case.root_cause = check.text
-            case.corrections.append("root cause: case specifics removed (R1)")
+            case.corrections.append("root cause: case specifics removed (rule 1)")
             fixes += 1
             if case.provenance in ("llm", "auto"):
                 case.provenance = "auto_corrected"

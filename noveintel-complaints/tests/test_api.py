@@ -161,7 +161,8 @@ class TestCreateRoute:
         assert error["code"] == "missing_required_columns"
         assert error["message"].startswith("The following input field(s) were missing or unmapped:")
         assert [f["field"] for f in error["detail"]["fields"]] == ["resolution_text"]
-        assert error["detail"]["fields"][0]["id"] == "U3"
+        assert error["detail"]["fields"][0]["label"] == "الحل / Resolution"
+        assert "id" not in error["detail"]["fields"][0]
         assert client.runner.submitted == []
 
     def test_settings_and_reference_lists_have_defaults(self, client, request_body):
@@ -175,7 +176,7 @@ class TestCreateRoute:
             record.pop("الخدمة")
             record.pop("رقم الطلب")
         error = client.post("/v1/complaints", json=request_body).json()["error"]
-        assert [f["id"] for f in error["detail"]["fields"]] == ["U1", "U5"]
+        assert [f["field"] for f in error["detail"]["fields"]] == ["case_id", "crm_service"]
 
     def test_validate_names_missing_inputs_the_same_way(self, client, request_body):
         for record in request_body["records"]:

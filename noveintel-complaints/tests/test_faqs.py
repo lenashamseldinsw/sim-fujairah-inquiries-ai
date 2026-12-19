@@ -1,8 +1,8 @@
 """
-FAQ detection (O17, the transformation plan's 6.1): grouping, phrasing, the optional
+FAQ detection (the priority FAQs, the transformation plan's 6.1): grouping, phrasing, the optional
 published marking, and the labels the counts are read from.
 
-The BO ruling (C-18): six FAQs ranked by volume, questions only; a tenant catalogue
+The BO's FAQ ruling: six FAQs ranked by volume, questions only; a tenant catalogue
 marks each published / not published, and without one that column is omitted. The
 model only labels — a verdict per question group, a question for the largest — and a
 FAQ's frequency is the number of cases carrying its id. No test needs the network:

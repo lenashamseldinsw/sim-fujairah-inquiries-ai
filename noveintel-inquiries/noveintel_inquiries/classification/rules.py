@@ -15,10 +15,10 @@ Contact type, by the codebook's two tests (Q4-2025 pilot rubric, Full Report Pro
 
 Main service and sub-classification come from the taxonomy's signals (codebook §4),
 counted in H and I with the resolution weighted higher. A sub-classification hint
-column (U16) naming a taxonomy entry settles both.
+column (``sub_classification_hint``) naming a taxonomy entry settles both.
 
-Each tier returns a confidence. The run sends anything below X5 to the model; the
-thresholds live in the settings, never here (R11).
+Each tier returns a confidence. The run sends anything below the model threshold to the model; the
+thresholds live in the settings, never here (thresholds are settings).
 """
 from __future__ import annotations
 

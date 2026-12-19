@@ -42,7 +42,7 @@ class ReportSection(StrEnum):
     ADPF Q2 2026 sample output, which the BO confirmed as the report's sections.
 
     The five numbered sections (01–05) keep their numbers when one is hidden or has no
-    data, so the gap shows (X8 off closes up 02–03: they are not part of that report).
+    data, so the gap shows (root-cause extraction off closes up 02–03: they are not part of that report).
     Match on these values, never on position.
 
     These are the sections a tenant can ask for — the enabled entries of
@@ -57,8 +57,8 @@ class ReportSection(StrEnum):
     COVER = "cover"
     EXECUTIVE_SUMMARY = "executive_summary"
     STATISTICS = "statistics"                                        # Section 01
-    SERVICE_FOCUS = "service_focus"                                  # Section 02 (X8)
-    ROOT_CAUSES = "root_causes"                                      # Section 03 (X8)
+    SERVICE_FOCUS = "service_focus"                                  # Section 02 (root-cause extraction)
+    ROOT_CAUSES = "root_causes"                                      # Section 03 (root-cause extraction)
     DIGITAL_CONTENT_OPPORTUNITIES = "digital_content_opportunities"  # Section 04
     IMPROVEMENT_ROADMAP = "improvement_roadmap"                      # Section 05
     CONCLUSION = "conclusion"
@@ -79,7 +79,7 @@ SECTION_TITLES: dict[ReportSection, dict[str, str]] = {
     ReportSection.APPENDICES: {"ar": "الملاحق", "en": "Appendices"},
 }
 
-#: The methodology (R1) is the appendices' first part, not a section of its own, and it
+#: The methodology is the appendices' first part, not a section of its own, and it
 #: always prints: with the appendices hidden it prints alone, after the last section. A
 #: request may name it, by this key or its printed title, only to leave it shown.
 METHODOLOGY = "methodology"

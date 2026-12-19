@@ -1,7 +1,8 @@
 """
 The section registry (``sections.SECTIONS``): that it agrees with the contract, the
 assembler and the narrative schema; that the core is shown unless hidden and the
-optional sections only when switched on (C-12, as re-ruled on 2026-12-18).
+optional sections only when switched on (the BO's sections ruling, as re-ruled on
+2026-12-18).
 """
 from __future__ import annotations
 
@@ -66,7 +67,7 @@ class TestRegistry:
         off = AnalysisOptions(sections={"customer_journey": {"show": False}})
         assert "customer_journey" not in sections.resolve(off, Settings(), [])
 
-    def test_root_cause_sections_need_x8(self):
+    def test_root_cause_sections_need_root_cause_extraction(self):
         class Settings:
             root_cause_extraction = False
 
@@ -102,7 +103,7 @@ class TestRegistry:
             own = {f for part in PARTS for f in s.fields(part)}
             assert s.always <= own and set(s.chart_text) <= own, s.key
             assert set(s.chart_text.values()) <= keys, s.key
-        # The methodology note (R1) is the one field that prints whatever is hidden.
+        # The methodology note is the one field that prints whatever is hidden.
         assert [f for s in SECTIONS.values() for f in s.always] == ["methodology_note"]
 
 

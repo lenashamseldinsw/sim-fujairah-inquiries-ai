@@ -2,7 +2,7 @@
 Frozen labels — what an earlier run settled and the platform sent back.
 
 Labels are frozen at compute and never overwritten (Prerequisites §1.B): a
-re-classification is a new run. A record may arrive carrying some of D1–D8 from an
+re-classification is a new run. A record may arrive carrying some of the classification labels from an
 earlier pass, and the classifier fills only what is missing. Frozen fields are
 validated against the taxonomy — a frozen sub-classification the catalogue does not
 know is kept as given but counted, so a stale label is visible rather than silently

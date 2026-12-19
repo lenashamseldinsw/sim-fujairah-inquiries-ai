@@ -25,7 +25,7 @@ T: dict[str, dict[str, str]] = {
     "end_of_report": {"ar": "نهاية التقرير", "en": "End of report"},
     "toc": {"ar": "المحتويات", "en": "Contents"},
     "prepared_by": {"ar": "تحليل NoveIntelligence", "en": "Analysis by NoveIntelligence"},
-    # KPI tiles (S0)
+    # KPI tiles (the cover)
     "kpi_total": {"ar": "إجمالي الحالات", "en": "Total cases"},
     "kpi_closed": {"ar": "الحالات المغلقة", "en": "Closed cases"},
     "kpi_classified": {"ar": "الحالات المصنفة", "en": "Classified cases"},

@@ -42,7 +42,7 @@ NOT_PROVIDED = {"ar": "لم يُزوَّد", "en": "Not provided"}
 UNCLASSIFIED = {"ar": "غير مصنَّف", "en": "Unclassified"}
 UNSPECIFIED = {"ar": "غير محدد", "en": "Unspecified"}
 
-# D1 — the actual contact type, over the complaints vocabulary (BO v1.1 §4). Stored on
+# The actual contact type, over the complaints vocabulary (BO v1.1 §4). Stored on
 # a case by key; printed through these names.
 CONTACT_TYPES: tuple[str, ...] = (
     "complaint", "incident", "service_request", "suggestion", "compliment", "inquiry",
@@ -65,7 +65,7 @@ CONTACT_TYPE_EN: dict[str, str] = {
 }
 # The scope is inverted from Inquiries: complaints, incidents and service requests are
 # analysed; inquiries, suggestions and praise that arrived in the complaints queue are
-# mis-routed (D4) — counted, listed by redacted id, never analysed (BO ruling C-5;
+# mis-routed — counted, listed by redacted id, never analysed (the BO's mis-routing ruling;
 # Lena's ruling of 2026-11-16 on incidents and service requests).
 IN_SCOPE_TYPES: frozenset[str] = frozenset({"complaint", "incident", "service_request"})
 MISROUTED_TYPES: frozenset[str] = frozenset({"inquiry", "suggestion", "compliment"})
@@ -81,7 +81,7 @@ _CONTACT_WORDS: list[tuple[str, tuple[str, ...]]] = [
 
 
 def contact_type_key(value: object) -> str | None:
-    """The D1 key a recorded or frozen contact-type label means, or None."""
+    """The contact-type key a recorded or frozen contact-type label means, or None."""
     if value is None:
         return None
     text = str(value).strip()
@@ -100,8 +100,8 @@ def contact_type_key(value: object) -> str | None:
     return None
 
 
-# D10 — the handling outcome: four exclusive outcomes that sum to the total (C-13), and
-# «غير محدد» for a closed case whose status the vocabulary (X13) does not name.
+# The handling outcome: four exclusive outcomes that sum to the total, and
+# «غير محدد» for a closed case whose status the status vocabulary does not name.
 OUTCOMES: tuple[str, ...] = ("approved", "rejected", "completed", "open", "unspecified")
 OUTCOME_LABELS: dict[str, dict[str, str]] = {
     "approved": {"ar": "تمت الموافقة على الحل", "en": "Approved"},
@@ -110,13 +110,13 @@ OUTCOME_LABELS: dict[str, dict[str, str]] = {
     "open": {"ar": "قيد المعالجة", "en": "Open"},
     "unspecified": {"ar": "غير محدد", "en": "Unspecified"},
 }
-# D11 — why a rejected complaint was rejected.
+# The rejection reason — why a rejected complaint was rejected.
 REJECTION_REASON_LABELS: dict[str, dict[str, str]] = {
     "duplicate": {"ar": "شكوى مكررة", "en": "Duplicate complaint"},
     "out_of_jurisdiction": {"ar": "خارج الاختصاص", "en": "Out of jurisdiction"},
     "other": {"ar": "أسباب أخرى", "en": "Other reasons"},
 }
-# O10 — where each case stands against its SLA class.
+# The SLA bands — where each case stands against its SLA class.
 SLA_LABELS: dict[str, dict[str, str]] = {
     "on_time": {"ar": "ضمن المهلة", "en": "On time"},
     "late": {"ar": "متجاوزة المهلة", "en": "Late"},
@@ -125,7 +125,7 @@ SLA_LABELS: dict[str, dict[str, str]] = {
     "unspecified": {"ar": "غير محدد", "en": "Unspecified"},
 }
 
-# D6 — provenance, as the report prints it, in the platform's labelled-master words:
+# Provenance, as the report prints it, in the platform's labelled-master words:
 #   «آلي - موثوق»   auto: settled quickly by the keyword rules or copied from an
 #                   identical case;
 #   «نموذج»         the model's first pass;

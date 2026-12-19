@@ -1,5 +1,5 @@
 """
-The qualitative analysis behind S4–S6: journey frictions, notification opportunities
+The qualitative analysis behind the journey, gap and transformation sections: journey frictions, notification opportunities
 and the guidebook gap table. FAQs are detected separately (``analysis.faqs``), after
 umbrella discovery, because their population is defined by umbrella.
 

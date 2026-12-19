@@ -11,9 +11,9 @@ the client, so there is exactly one renderer and no route returns a bare
 ``{"detail": ...}``.
 
 A missing required input — a column absent from every record, a required setting
-(X2–X4) or the taxonomy — is answered as one ``missing_required_columns`` error whose
+(the timeliness target and framework, the case-type scope) or the taxonomy — is answered as one ``missing_required_columns`` error whose
 message reads "The following input field(s) were missing or unmapped: …" and whose
-``detail.fields`` names each one with its U-/X-id. Required is decided per column,
+``detail.fields`` names each one with its label. Required is decided per column,
 not per record, so this is checked once per request (``pipeline.check_inputs``).
 
 **Records are never echoed back.** A pydantic error carries the offending record as
@@ -115,7 +115,7 @@ def missing_inputs_error(exc: MissingInputs) -> ApiError:
         str(exc),
         detail={
             "fields": [
-                {"field": m.field, "id": m.uid, "label": m.label} for m in exc.missing
+                {"field": m.field, "label": m.label} for m in exc.missing
             ]
         },
     )

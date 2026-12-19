@@ -72,7 +72,8 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   Thresholds are settings (X5/X6), never constants (R11).
 - **Identity never leaves ingest (R3).** Sensitive columns redact their own row's text
   and are dropped; free text is redacted before any model call and in every artefact.
-  `tests/test_pipeline.py::test_r3_*` plants an identity and searches every artefact.
+  `tests/test_pipeline.py::test_no_identity_in_any_artefact` plants an identity and
+  searches every artefact.
 - **Every prompt that writes report text carries `narratives/rules.py`**, the Full
   Report Prompt's style and hard rules. Change wording there, once — a prompt that
   restates a rule differently is how two prompts start contradicting each other.
@@ -405,6 +406,11 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
 
 ### Editing
 
+- **No requirement codes in code** (platform handoff, ground rule 3): U, O, S, X, D, R
+  codes and the BO's C-rulings live in the docs only — `docs/schema.md` is the code ↔
+  field mapping. Code, prompts, outputs, tests, scripts and fixtures name the thing
+  instead ("root-cause extraction", not its code). `tests/test_package_ids.py` (identical
+  in both services) scans every line, with no allow-list.
 - A contract change (records, settings, reference lists, bundle) → update
   `docs/schema.md` and `docs/api.md` in the same change.
 - A change shared by both services (the Core42 layer, the job layer, storage) → change

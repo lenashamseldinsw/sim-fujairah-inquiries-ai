@@ -7,8 +7,8 @@ all 29 are here.) Strict structured output has no optional fields — a conditio
 field is returned empty when its input is absent (Domain 01 ruling).
 
 ``SectionNarratives`` carries the prose the nine-section report needs and the ADPF
-schema has no slot for: the recorded-vs-actual reading of S3, the journey, gap and
-transformation sections (S4–S6), and the AI use cases (S7). Those sections are
+schema has no slot for: the recorded-vs-actual reading of the classification map, the journey, gap and
+transformation sections, and the AI use cases. Those sections are
 disabled (``sections.SECTIONS``), so it is empty in every run; when one is enabled it is
 written by the same model, under the same system prompt and the same hard rules.
 Which section prints which field is ``sections.SECTIONS``.
@@ -124,20 +124,20 @@ class AiUseCase(BaseModel):
 class SectionNarratives(BaseModel):
     """Prose for the nine-section report that the ADPF schema has no field for."""
 
-    contact_type_narrative: str = Field(description="S3 — actual contact-type mix.")
+    contact_type_narrative: str = Field(description="Classification map — actual contact-type mix.")
     reclassification_narrative: str = Field(
-        description="S3 — recorded type vs actual type; 'eligible for smart re-classification'."
+        description="Classification map — recorded type vs actual type; 'eligible for smart re-classification'."
     )
     out_of_scope_narrative: str = Field(
-        description="S3 — complaints / incidents / compliments detected inside scope. "
+        description="Classification map — complaints / incidents / compliments detected inside scope. "
         "Empty when none were detected."
     )
-    department_narrative: str = Field(description="S3 — empty without a department column.")
-    journey_narrative: str = Field(description="S4 — the journey frictions.")
-    digital_gaps_narrative: str = Field(description="S5 — empty without a guidebook.")
-    gap_root_causes_narrative: str = Field(description="S5.2 — empty without a guidebook.")
-    digital_transformation_narrative: str = Field(description="S6.")
-    ai_use_cases_intro: str = Field(description="S7.")
+    department_narrative: str = Field(description="Classification map — empty without a department column.")
+    journey_narrative: str = Field(description="Customer journey — the journey frictions.")
+    digital_gaps_narrative: str = Field(description="Digital gaps — empty without a guidebook.")
+    gap_root_causes_narrative: str = Field(description="Root causes behind the gaps — empty without a guidebook.")
+    digital_transformation_narrative: str = Field(description="Digital transformation.")
+    ai_use_cases_intro: str = Field(description="AI use cases.")
     ai_use_cases: list[AiUseCase]
 
 

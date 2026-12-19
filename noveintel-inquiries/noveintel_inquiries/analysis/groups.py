@@ -3,10 +3,10 @@ Case groups — the unit the qualitative analysis reasons over and the engine co
 
 A group is one (main service, sub-classification) pair over the labelled cases. The
 analysis model sees each group's size, its contact-type mix, a few redacted sample
-cases and, with X8, its most frequent root causes; it then assigns whole groups to the
+cases and, with root-cause extraction, its most frequent root causes; it then assigns whole groups to the
 items it names (a friction, a notification opportunity). The engine sums the group
-sizes. So every count in S4–S6 is a sum of frozen labels, and the model never emits a
-number (R6, hard rule 10).
+sizes. So every count in the journey, gap and transformation sections is a sum of frozen labels, and the model never emits a
+number (counts come from their source; hard rule 10).
 """
 from __future__ import annotations
 

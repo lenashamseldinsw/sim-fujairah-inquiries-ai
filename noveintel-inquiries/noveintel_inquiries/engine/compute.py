@@ -6,11 +6,11 @@ Mapping §4 keys out. No model call. The narrative writer receives this and noth
 else, and every figure in its prose must equal a value here (Prerequisites §8,
 "numeric fidelity — hard gate").
 
-**One denominator (R2).** ``S`` is the in-scope case set after artefact rows,
+**One denominator.** ``S`` is the in-scope case set after artefact rows,
 duplicates and the case-type scope — the parse log accounts for everything outside
 it. Every key reads ``S``; distributions over the labelled subset ``L`` say so.
 Nothing is dropped between here and the report, so the cover total equals the sum of
-the S3.1 distribution equals the sum of the per-type sheets.
+the actual contact-type distribution equals the sum of the per-type sheets.
 
 Labels are the canonical Arabic names (taxonomy, contact types, umbrella names).
 ``engine.localize`` renders them in English for the English report.
@@ -150,7 +150,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     has = lambda col: col in supplied and col not in inputs.parse_log.columns_present_but_empty  # noqa: E731
     out: dict[str, Any] = {}
     umbrella_by_id = {u.id: u for u in inputs.umbrellas}
-    x8 = settings.root_cause_extraction or any(c.bundle for c in cases)
+    with_roots = settings.root_cause_extraction or any(c.bundle for c in cases)
 
     # ── Out of scope detected (mis-tagged complaints / incidents / compliments) ──
     oos = Counter(_in_scope_type(c) for c in cases if _in_scope_type(c) in ("complaint", "incident", "compliment"))
@@ -291,7 +291,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
             sub_by_type[contact] = _dist(Counter(c.sub_classification for c in group), len(group))
     out["SUB_CLASS_BY_TYPE"] = sub_by_type
 
-    # ── Recorded service tag (O9) and RECORDED_VS_TRUE ─────────────────────────
+    # ── Recorded service tag and RECORDED_VS_TRUE ──────────────────────────────
     if has("crm_service"):
         out["SERVICE"] = _dist(
             Counter((c.crm_service_ar or c.crm_service or "—") for c in cases), S
@@ -357,8 +357,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
             dept["dominant_sub"][name] = subs.most_common(1)[0][0] if subs else ""
         out["DEPARTMENT"] = dept
 
-    # ── Bundles and root causes (X8) ──────────────────────────────────────────
-    if x8:
+    # ── Bundles and root causes (root-cause extraction) ────────────────────────
+    if with_roots:
         bundle_counter = Counter(c.bundle for c in L_cases if c.bundle)
         ordered = sorted(inputs.umbrellas, key=lambda u: -bundle_counter.get(u.id, 0))
         out["BUNDLE"] = {
@@ -440,7 +440,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     # (analysis.faqs) puts on the cases, which runs after this — see ``faq_coverage``.
 
     # ── Events ─────────────────────────────────────────────────────────────────
-    out["EVENTS"] = _events(L_cases, umbrella_by_id, settings, x8)
+    out["EVENTS"] = _events(L_cases, umbrella_by_id, settings, with_roots)
 
     # ── Classification quality ─────────────────────────────────────────────────
     prov = Counter(c.provenance for c in cases if c.provenance)
@@ -458,7 +458,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "review_threshold": settings.review_threshold,
         "deep_reviewed": sum(1 for c in cases if c.deep_reviewed),
         "duplicates_reused": sum(1 for c in cases if c.duplicate_of),
-        # The ADPF key, kept: the cases still below X6 after the deep review.
+        # The ADPF key, kept: the cases still below the review threshold after the deep review.
         "queue_size_at_compute": len(queue),
         "queue_cleared": not queue,
         "taxonomy": tax.label,
@@ -466,7 +466,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "unclassified": unclassified,
     }
 
-    # ── Agents (X9) ────────────────────────────────────────────────────────────
+    # ── Agents (agent-level reporting) ─────────────────────────────────────────
     if settings.agent_level_reporting and has("owner"):
         import re
 
@@ -500,7 +500,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "reclassified": len(reclassified),
         "main_services": len([k for k in main_counter if k]),
         "sub_classes": len([k for k in sub_counter if k]),
-        "bundles": len(inputs.umbrellas) if x8 else None,
+        "bundles": len(inputs.umbrellas) if with_roots else None,
         "within_deadline_pct": out["TIMELINESS"]["within_deadline_pct"],
         "digital_share_pct": pct(digital, S) if has_channel else None,
         "top_service": top_service,
@@ -516,7 +516,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "entity_en": inputs.entity_name_en,
     }
 
-    # ── Comparison (R9) ────────────────────────────────────────────────────────
+    # ── Comparison (against history) ───────────────────────────────────────────
     snap = snapshot_of(out, inputs.period)
     previous = _previous(inputs.history, settings)
     if previous:
@@ -640,7 +640,7 @@ class FaqPopulation:
     With umbrellas: the self-service-able umbrellas (``settings.deflectable()``) plus the
     procedures umbrella — the questions a published FAQ could answer — and coverage is
     measured on the procedures umbrella alone, as the BO defined it. Without umbrellas
-    (X8 off): the inquiry-type cases, for both.
+    (root-cause extraction off): the inquiry-type cases, for both.
     """
 
     cases: list[Case]
@@ -734,12 +734,12 @@ def faq_catalogue_volume(population: FaqPopulation, entries: list[dict[str, Any]
     return rows
 
 
-def _events(L_cases, umbrellas, settings: TenantSettings, x8: bool) -> list[dict[str, Any]]:
+def _events(L_cases, umbrellas, settings: TenantSettings, with_roots: bool) -> list[dict[str, Any]]:
     clusters: dict[str, Counter] = defaultdict(Counter)
     for c in L_cases:
         if not c.opened:
             continue
-        key = (umbrellas[c.bundle].name_ar if c.bundle in umbrellas else c.bundle) if x8 and c.bundle else c.sub_classification
+        key = (umbrellas[c.bundle].name_ar if c.bundle in umbrellas else c.bundle) if with_roots and c.bundle else c.sub_classification
         if key:
             clusters[key][(c.opened.year, c.opened.month)] += 1
     theta = settings.event_threshold_pct / 100

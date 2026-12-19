@@ -8,7 +8,7 @@ ones to review; the **narrative writer** receives the engine's numbers and write
 prose only. The rule of thumb: the classifier may create labels, the engine alone
 creates numbers, the narrative writer creates neither.
 
-``metrics`` is the engine output — every Data Mapping key, with the complaints outputs O1–O33 — and is the ground
+``metrics`` is the engine output — every Data Mapping key, with the complaints outputs — and is the ground
 truth the prose is checked against. ``narratives`` is the prose, per language.
 ``report`` is both languages of the assembled report the Word documents were drawn
 from, and ``sections`` what each section printed. ``documents`` carries references,
@@ -56,7 +56,7 @@ class BundleWarning(BaseModel):
             "catalogue family (``entity.catalogue``), the taxonomy's names, or an "
             "AI-generated family whose translation failed. "
             "'pricing_not_configured': tokens counted, cost unknown. "
-            "'low_confidence_after_review': cases still below X6 after the deep AI review; "
+            "'low_confidence_after_review': cases still below the review threshold after the deep AI review; "
             "they are counted with their best labels and listed in ``classification.deep_review``. "
             "'umbrellas_pending_confirmation': umbrellas were proposed this run; the "
             "platform stores the set and sends it back next period (nothing for an admin to enter). "
@@ -74,7 +74,7 @@ class BundleWarning(BaseModel):
             "subsection was left out with a data note. "
             "'metric_gap': an indicator could not be computed from this export; the "
             "report recommends the field instead of printing zero. "
-            "'section_not_available': severity (U7) or status (U12) is missing, so "
+            "'section_not_available': severity or status is missing, so "
             "timeliness or the handling outcome reads 'not available'."
         )
     )
@@ -90,10 +90,10 @@ class RunDocuments(BaseModel):
     )
     workbook: DocumentRef | None = Field(
         default=None,
-        description="The companion workbook, in the layout the client accepted (BO ruling "
-        "C-9): a summary, all cases, one sheet per complaint category, the mis-routed "
+        description="The companion workbook, in the layout the client accepted (the BO's "
+        "workbook ruling): a summary, all cases, one sheet per complaint category, the mis-routed "
         "contacts and the deep-reviewed cases. Declared column order; no identity "
-        "columns (R3, R10).",
+        "columns (identity never leaves ingest).",
     )
     report_data: dict[Language, DocumentRef] = Field(
         default_factory=dict,
@@ -101,21 +101,21 @@ class RunDocuments(BaseModel):
     )
     labels: DocumentRef | None = Field(
         default=None,
-        description="Per-case labels (D1–D12, confidence, provenance, deep-review and "
+        description="Per-case labels (contact type, category, reason, root cause, umbrella, the handling labels, confidence, provenance, deep-review and "
         "low-confidence flags, duplicate source) as JSON — what the platform stores and "
-        "sends back as frozen labels (D1–D8; D9–D12 are recomputed every run).",
+        "sends back as frozen labels (the handling labels are recomputed every run).",
     )
 
 
 class DeepReview(BaseModel):
     """The deep review: a second, higher-effort AI pass («يدوي - مُراجع»).
 
-    Not a human queue. Cases the first pass was unsure of (below X6, or with a broken
+    Not a human queue. Cases the first pass was unsure of (below the review threshold, or with a broken
     rule) are re-classified by the reasoning model with more evidence.
     """
 
     reviewed: int = Field(ge=0, description="Cases that went through the deep review.")
-    low_confidence: int = Field(ge=0, description="Cases still below X6 afterwards.")
+    low_confidence: int = Field(ge=0, description="Cases still below the review threshold afterwards.")
     duplicates_reused: int = Field(
         ge=0, description="Cases whose labels were copied from an identical case («آلي - موثوق»)."
     )
@@ -147,7 +147,7 @@ class ClassificationSummary(BaseModel):
     taxonomy: str = Field(description="Which taxonomy the run used.")
     llm_threshold: float
     review_threshold: float
-    provenance: dict[str, int] = Field(description="D6 split.")
+    provenance: dict[str, int] = Field(description="Provenance split.")
     mean_confidence: float | None = None
     deep_review: DeepReview
     umbrella_set_version: str | None = None
@@ -162,7 +162,7 @@ class ComplaintsBundle(BaseModel):
     total_cases: int = Field(
         ge=0,
         description="|S| — the recorded complaints after artefact rows and duplicates "
-        "(X4). The one denominator every section reads (R2); mis-routed contacts are "
+        "(the fixed scope). The one denominator every section reads; mis-routed contacts are "
         "inside it, counted and listed, never analysed.",
     )
     metrics: dict[str, Any] = Field(
@@ -188,7 +188,7 @@ class ComplaintsBundle(BaseModel):
     documents: RunDocuments = Field(default_factory=RunDocuments)
     snapshot: PeriodSnapshot = Field(
         description="This run's comparable figures. Store it and send it back as "
-        "``history`` next period (R9)."
+        "``history`` next period, for the comparison."
     )
     usage: RunUsage
     warnings: list[BundleWarning] = Field(default_factory=list)

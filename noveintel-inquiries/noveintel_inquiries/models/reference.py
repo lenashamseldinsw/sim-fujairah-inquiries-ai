@@ -15,12 +15,12 @@ identity pack.
 * **transaction_crosswalk** — optional. A transaction-volume service name → the
   taxonomy main service it counts under, for names that differ from the taxonomy's
   (BO, 2026-12-18).
-* **guidebook** — optional. The service guidebook the digital-gap analysis (S5) is
-  checked against. Without it S5's gap table is omitted with a data note.
+* **guidebook** — optional. The service guidebook the digital-gap analysis is
+  checked against. Without it the gap table is omitted with a data note.
 * **umbrellas** — optional. The tenant's confirmed umbrella set, carried forward so
   the next period assigns to the same umbrellas first.
 
-``history`` is the comparison basis (R9): the platform serves the stored snapshot of
+``history`` is the comparison basis: the platform serves the stored snapshot of
 an earlier run instead of a JSON upload. Every bundle returns a ``snapshot`` shaped
 the same way, for the platform to store and send back next period.
 """
@@ -74,7 +74,7 @@ class MainService(BaseModel):
     )
     crm_service_aliases: list[str] = Field(
         default_factory=list,
-        description="Recorded CRM service tags (U5) that correspond to this main "
+        description="Recorded CRM service tags (``crm_service``) that correspond to this main "
         "service — the catalogue crosswalk RECORDED_VS_TRUE is computed on.",
     )
     sub_classifications: list[SubClassification] = Field(min_length=1)
@@ -177,7 +177,7 @@ class GuidebookEntry(BaseModel):
 
 
 class Guidebook(BaseModel):
-    """The tenant's service guidebook (S5's reference).
+    """The tenant's service guidebook (the digital-gap analysis's reference).
 
     Accepts the generic shape (``entries``) or the Fujairah ``guidebook_final.json``
     shape (``document`` / ``sections`` / ``services`` / ``faq``) unchanged.
@@ -256,7 +256,7 @@ class PeriodSnapshot(BaseModel):
 
 
 class History(BaseModel):
-    """Stored runs to compare against (R9). The platform serves these."""
+    """Stored runs to compare against. The platform serves these."""
 
     previous_period: PeriodSnapshot | None = None
     same_period_last_year: PeriodSnapshot | None = None

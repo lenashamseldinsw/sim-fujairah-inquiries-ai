@@ -4,7 +4,7 @@ Text normalisation shared by the parser, the rule chain and the evidence matcher
 Two different jobs, kept apart on purpose:
 
 ``fold_header`` folds a *column name* so that spelling variants of one header compare
-equal (Platformisation requirement R4). One reference export spells the department
+equal (the Platformisation requirement on header normalisation). One reference export spells the department
 header «الإداره العامة» with ه where the contract had ة; another arrives in English
 with mixed case and stray spaces. A list of known spellings misses the next
 one, so headers are compared after folding instead.

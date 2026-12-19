@@ -65,7 +65,7 @@ class TestMatching:
 
 
 def _prompts() -> list[str]:
-    prompts = [narrative_system_prompt("ar", root_causes=x8, section_fields=s) for x8 in (True, False) for s in (True, False)]
+    prompts = [narrative_system_prompt("ar", root_causes=with_roots, section_fields=s) for with_roots in (True, False) for s in (True, False)]
     prompts.append(translation_system_prompt())
     prompts.append(analysis_system_prompt("Entity", "Task: group the cases."))
     return prompts

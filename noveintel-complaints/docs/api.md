@@ -451,11 +451,11 @@ Every missing required column, in one answer:
 {
   "error": {
     "code": "missing_required_columns",
-    "message": "The following input field(s) were missing or unmapped: case_id (U1 · رقم الطلب / Case ID), crm_service (U5 · الخدمة / Recorded service).",
+    "message": "The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID), crm_service (الخدمة / Recorded service).",
     "detail": {
       "fields": [
-        { "field": "case_id", "id": "U1", "label": "رقم الطلب / Case ID" },
-        { "field": "crm_service", "id": "U5", "label": "الخدمة / Recorded service" }
+        { "field": "case_id", "label": "رقم الطلب / Case ID" },
+        { "field": "crm_service", "label": "الخدمة / Recorded service" }
       ]
     }
   }
@@ -464,6 +464,10 @@ Every missing required column, in one answer:
 
 "Unmapped" covers a column the platform did not map onto its universal name and that
 no recognised header spelling matched.
+
+Each `detail.fields[]` entry is `{ field, label }`: the contract name and the bilingual
+label. It carries no requirement code (it had an `id` — `U1`, `U5` — until 2026-12-20);
+[`schema.md`](schema.md) maps names to the Definition Sheet's codes.
 
 ### Records are never echoed
 
@@ -490,8 +494,8 @@ something that went wrong without costing the run.
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
-| `section_omitted` | An optional input was absent (the guidebook), or a root-cause section was asked for without X8, so it was left out with a data note |
-| `section_not_available` | Severity (U7) / the closure date, or status (U12), is missing: timeliness, or the handling outcome and the rejection rate, read "not available". `detail` names the outputs and inputs |
+| `section_omitted` | An optional input was absent (the guidebook: `{ section: "digital_gaps", input }`), or a root-cause section was asked for while `settings.root_cause_extraction` (X8) is off (`{ sections, input }`), so it was left out with a data note |
+| `section_not_available` | Severity (U7) / the closure date, or status (U12), is missing: timeliness, or the handling outcome and the rejection rate, read "not available". `detail.outputs` names the `metrics` keys affected — `TIMELINESS`, `SLA_BANDS`, `SLA_BY_CLASS` (O4, O10, O32), or `OUTCOME`, `REJECTION`, `REJECTION_REASONS` (O27–O29) — and `detail.inputs` the fields or reference lists missing (`severity`, `closed_datetime`, `reference_lists.deadline_registry`; `status`, `reference_lists.status_values`). Until 2026-12-20 `outputs` carried the codes |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
 | `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |
 

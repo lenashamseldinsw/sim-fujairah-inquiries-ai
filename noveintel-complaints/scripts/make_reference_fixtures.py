@@ -4,11 +4,11 @@ Build the reference-period test fixtures from the BO's 3-References folder.
 
 The fixtures the engine tests reproduce the expected figures on (BO, *Differences from
 the Inquiries Implementation* v1.1 §9): each period's redacted CRM export, joined on
-the case id to the delivered classification workbook's category (D2) — the frozen
+the case id to the delivered classification workbook's category — the frozen
 label set. Only the structured columns and the label are kept; the free text is not
 (the redacted exports still carry names inside it). The resolution text is reduced to
-the duplicate and rejection keywords it contains, which is all the D11 and D12 rules
-read, so the duplicate indicator (O30) is reproduced from the same words.
+the duplicate and rejection keywords it contains, which is all the rejection-reason and
+duplicate rules read, so the duplicate indicator is reproduced from the same words.
 
     uv run python scripts/make_reference_fixtures.py ~/Downloads/3-References
 

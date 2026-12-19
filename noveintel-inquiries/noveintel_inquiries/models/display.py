@@ -59,7 +59,7 @@ class AbsenceReason(StrEnum):
     """Why a section is not in the report."""
 
     HIDDEN = "hidden"                                        # options.sections hid it, or an optional section was not switched on
-    ROOT_CAUSE_EXTRACTION_OFF = "root_cause_extraction_off"  # a root-cause section, with X8 off
+    ROOT_CAUSE_EXTRACTION_OFF = "root_cause_extraction_off"  # a root-cause section, with root-cause extraction off
     NO_DATA = "no_data"                                      # the run had nothing for it (e.g. no bundles)
 
 

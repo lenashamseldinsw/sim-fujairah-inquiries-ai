@@ -93,8 +93,8 @@ missing any of them is refused before a job starts:
 
 ```json
 { "error": { "code": "missing_required_columns",
-  "message": "The following input field(s) were missing or unmapped: resolution_text (U3 · الحل / Resolution), settings.case_type_scope (X4 · …).",
-  "detail": { "fields": [ { "field": "resolution_text", "id": "U3", "label": "الحل / Resolution" }, … ] } } }
+  "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), settings.case_type_scope (Case-type scope / …).",
+  "detail": { "fields": [ { "field": "resolution_text", "label": "الحل / Resolution" }, … ] } } }
 ```
 
 A required column counts as present when any record carries it. A blank cell in it is
@@ -150,7 +150,7 @@ noveintel_inquiries/
 ├── engine/                LAYER 1 — parse (ingest rules, redaction), compute (every key),
 │                          frameworks (TAMM registry, working time), taxonomy, wording, localize
 ├── classification/        LAYER 2 — rules (codebook), model (batched tool calls),
-│                          rootcause (R1–R7), umbrellas (discovery), classify (routing)
+│                          rootcause (the codebook's rules 1–7), umbrellas (discovery), classify (routing)
 ├── analysis/              S4–S6 qualitative items, tied to case groups the engine counts;
 │                          faqs — Section 04's questions and coverage (embeddings + judge)
 ├── narratives/            LAYER 3 — prompts (Full Report Prompt §1–2), rules, context, writer

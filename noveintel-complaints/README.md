@@ -176,7 +176,7 @@ noveintel_complaints/
 ├── engine/                LAYER 1 — parse, handling (D9–D12, the working calendar), compute,
 │                          taxonomy (categories), wording, localize, redact
 ├── classification/        LAYER 2 — rules (the decision tree), model (batched tool calls),
-│                          rootcause (R1–R7), umbrellas, classify (routing)
+│                          rootcause (rules 1–7), umbrellas, classify (routing)
 ├── analysis/              groups (topic groups by embeddings), analyse (journey, notifications,
 │                          gaps), faqs (the six priority questions)
 ├── narratives/            LAYER 3 — prompts, rules, context, writer, translate

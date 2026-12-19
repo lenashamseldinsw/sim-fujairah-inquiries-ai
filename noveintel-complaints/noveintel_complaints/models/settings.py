@@ -1,5 +1,5 @@
 """
-Tenant settings — the context fields X1–X16 of the Complaints domain.
+Tenant settings — the context fields of the Complaints domain.
 
 The Domain Admin fills these in the Builder's data home; the platform sends them on
 every run. The domain is a configuration, not one tenant's product (BO v1.1 §0): every
@@ -11,10 +11,10 @@ What differs from Inquiries (BO, *Differences from the Inquiries Implementation*
 
 * **The deadline registry** — one class per severity group, each with its own target,
   unit and KPI target — is a reference list (``reference_lists.deadline_registry``).
-* **X4 is fixed** to recorded complaints; a Domain Admin cannot widen it.
-* **X11 is required in substance** when any class counts working time; it has a UAE
+* **The case-type scope is fixed** to recorded complaints; a Domain Admin cannot widen it.
+* **The working calendar is required in substance** when any class counts working time; it has a UAE
   default (Monday–Friday) so it is never missing.
-* **X14–X16 are new**: the duplicate marker, the satisfaction target and the
+* **Three fields are new**: the duplicate marker, the satisfaction target and the
   acknowledgement target. The status values behind the handling outcome and the
   rejection-reason keywords are reference lists.
 
@@ -46,8 +46,8 @@ __all__ = [
 
 
 class TimelinessFramework(StrEnum):
-    """X3 — the framework the SLA registry comes from. It names the registry; the
-    classes and targets themselves are X2."""
+    """The framework the SLA registry comes from. It names the registry; the
+    classes and targets themselves are the deadline registry."""
 
     ENTITY_METHODOLOGY = "entity_methodology"
     TAMM = "tamm"
@@ -56,21 +56,21 @@ class TimelinessFramework(StrEnum):
 
 
 class DigitalChannelDefinition(StrEnum):
-    """X7 — what counts as a digital channel."""
+    """What counts as a digital channel."""
 
     ALL_NON_PHONE = "all_non_phone"
     LIVE_CHAT_AND_SELF_SERVICE = "live_chat_and_self_service"
 
 
 class ComparisonBasis(StrEnum):
-    """X12 — what a run is compared with."""
+    """What a run is compared with."""
 
     PREVIOUS_PERIOD = "previous_period"
     SAME_PERIOD_LAST_YEAR = "same_period_last_year"
 
 
 class RecordedType(StrEnum):
-    """The canonical form of a CRM's recorded case type (U4)."""
+    """The canonical form of a CRM's recorded case type."""
 
     INQUIRY = "inquiry"
     SERVICE_REQUEST = "service_request"
@@ -89,14 +89,14 @@ class SlaUnit(StrEnum):
 
 
 class SlaClass(BaseModel):
-    """One row of the SLA registry (X2a–X2c): a severity group and its target."""
+    """One row of the SLA registry: a severity group and its target."""
 
     key: str = Field(min_length=1, description="Stable id, e.g. 'urgent'.")
     name_ar: str
     name_en: str | None = None
     severity_values: list[str] = Field(
         default_factory=list,
-        description="The recorded severity values (U7) that belong to this class. Matched "
+        description="The recorded severity values (``severity``) that belong to this class. Matched "
         "on the folded spelling. A value no class lists is reported as 'unspecified'.",
     )
     target: float = Field(gt=0, description="The resolution target, in ``unit``.")
@@ -132,7 +132,7 @@ _CALENDAR_RE = re.compile(
 
 
 class WorkingCalendar(BaseModel):
-    """X11, parsed: which weekdays are worked and between which hours."""
+    """The working calendar, parsed: which weekdays are worked and between which hours."""
 
     weekdays: list[int] = Field(description="Python weekday numbers, Monday = 0.")
     start: time
@@ -161,74 +161,74 @@ class WorkingCalendar(BaseModel):
 
 
 class TenantSettings(BaseModel):
-    """The Complaints domain's context fields, X1–X16."""
+    """The Complaints domain's context fields."""
 
     source_system: str | None = Field(
         default=None,
-        description="X1 · Source system / نظام المصدر. Printed in the introduction and "
+        description="Source system / نظام المصدر. Printed in the introduction and "
         "the methodology sources table.",
     )
     timeliness_framework: TimelinessFramework = Field(
         default=TimelinessFramework.ENTITY_METHODOLOGY,
-        description="X3 · The framework the registry comes from; printed in the methodology.",
+        description="The framework the registry comes from; printed in the methodology.",
     )
     llm_threshold: float = Field(
         default=0.75, ge=0, le=1,
-        description="X5 · Rule-chain confidence below this goes to the model.",
+        description="Rule-chain confidence below this goes to the model.",
     )
     review_threshold: float = Field(
         default=0.65, ge=0, le=1,
-        description="X6 · Confidence below this goes to the deep review — a second, "
+        description="Confidence below this goes to the deep review — a second, "
         "higher-effort AI pass («يدوي - مُراجع»), not a person.",
     )
     digital_channel_definition: DigitalChannelDefinition = Field(
         default=DigitalChannelDefinition.ALL_NON_PHONE,
-        description="X7 · Default: every channel except phone and walk-in.",
+        description="Default: every channel except phone and walk-in.",
     )
     digital_channels: list[str] | None = Field(
         default=None,
-        description="An explicit digital-channel list that overrides X7, matched on "
+        description="An explicit digital-channel list that overrides ``digital_channel_definition``, matched on "
         "the channel values as recorded.",
     )
     root_cause_extraction: bool = Field(
         default=False,
-        description="X8 · On: a root cause per case, umbrella discovery, and Sections 02–03. "
+        description="On: a root cause per case, umbrella discovery, and Sections 02–03. "
         "Off by default for complaints: the journey frictions already carry a "
-        "root-cause category (BO ruling C-8).",
+        "root-cause category (the BO's root-cause ruling).",
     )
     umbrella_count_range: str = Field(
         default="6–10",
-        description="X8a · Target umbrella count for the discovery step.",
+        description="Target umbrella count for the discovery step.",
     )
     agent_level_reporting: bool = Field(
         default=False,
-        description="X9 · Non-punitive per-owner figures. Queues excluded; never ranked.",
+        description="Non-punitive per-owner figures. Queues excluded; never ranked.",
     )
     focus_categories_count: int = Field(
-        default=2, ge=1, le=5, description="X10 · Focus categories in Section 02 (X8)."
+        default=2, ge=1, le=5, description="Focus categories in Section 02 (root-cause extraction)."
     )
     working_calendar: str = Field(
         default="Mon–Fri 07:30–15:30",
-        description="X11 · The working week and hours the working-day and working-hour "
+        description="The working week and hours the working-day and working-hour "
         "SLA classes are counted in. Default: the UAE federal working week.",
     )
     public_holidays: list[date] = Field(
         default_factory=list,
-        description="X11 · Non-working dates, maintained by the Client Admin.",
+        description="Non-working dates, maintained by the Client Admin.",
     )
     comparison_basis: ComparisonBasis = Field(
         default=ComparisonBasis.PREVIOUS_PERIOD,
-        description="X12 · Which stored run the comparison reads from ``history``.",
+        description="Which stored run the comparison reads from ``history``.",
     )
     duplicate_keywords: list[str] = Field(
         default_factory=lambda: ["مكرر"],
-        description="X14 · Keywords in the resolution text that flag a duplicate — a "
+        description="Keywords in the resolution text that flag a duplicate — a "
         "data-quality indicator reported beside the formal duplicate category, never "
         "used to reclassify.",
     )
     satisfaction_target_pct: float | None = Field(
         default=None, gt=0, le=100,
-        description="X15 · Post-resolution satisfaction target. Reported only with "
+        description="Post-resolution satisfaction target. Reported only with "
         "``satisfaction_result_pct``.",
     )
     satisfaction_result_pct: float | None = Field(
@@ -238,13 +238,13 @@ class TenantSettings(BaseModel):
     )
     acknowledgement_target_hours: float | None = Field(
         default=24, gt=0,
-        description="X16 · Time to acknowledge receipt, in calendar hours. Computed only "
-        "when the export carries the accepted date-time (U19).",
+        description="Time to acknowledge receipt, in calendar hours. Computed only "
+        "when the export carries the accepted date-time (``accepted_datetime``).",
     )
     case_type_map: dict[str, RecordedType] | None = Field(
         default=None,
         description="Recorded case-type value → canonical type, for values the built-in "
-        "recogniser does not know. The scope stays complaints (X4 is fixed).",
+        "recogniser does not know. The scope stays complaints (fixed).",
     )
     event_threshold_pct: float = Field(
         default=50.0, gt=0,
@@ -280,11 +280,11 @@ class TenantSettings(BaseModel):
     )
     priority_faqs: int = Field(
         default=6, ge=1, le=30,
-        description="Priority FAQs listed (O17), the largest question groups — a design constant.",
+        description="Priority FAQs listed, the largest question groups — a design constant.",
     )
     initiatives_count: int = Field(
         default=6, ge=1, le=12,
-        description="Roadmap initiatives asked for (S8) — a design constant.",
+        description="Roadmap initiatives asked for — a design constant.",
     )
     faq_min_cases: int = Field(
         default=3, ge=1,
@@ -317,8 +317,8 @@ class TenantSettings(BaseModel):
     def _thresholds(self) -> "TenantSettings":
         if self.review_threshold > self.llm_threshold:
             raise ValueError(
-                "review_threshold (X6) cannot exceed llm_threshold (X5): a case below "
-                "X6 is by definition below X5."
+                "review_threshold cannot exceed llm_threshold: a case below the review "
+                "threshold is by definition below the model threshold."
             )
         return self
 
@@ -338,4 +338,4 @@ class TenantSettings(BaseModel):
 
 # No context field is required: each has the default the BO document states, and the
 # methodology section prints the values used. Kept as the one place that would say so.
-REQUIRED_SETTINGS: dict[str, tuple[str, str]] = {}
+REQUIRED_SETTINGS: dict[str, str] = {}

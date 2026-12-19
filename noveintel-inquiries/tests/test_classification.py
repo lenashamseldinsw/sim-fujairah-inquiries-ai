@@ -64,21 +64,21 @@ class TestRootCauseCodebook:
         assert check.fixed and "7869231" not in check.text
 
     @pytest.mark.parametrize("text,rule", [
-        ("متابعة", "R1"), ("متابعة حالة سابقة", "R1"),
-        ("الاستفسار " * 16, "R1"),
+        ("متابعة", "Rule 1"), ("متابعة حالة سابقة", "Rule 1"),
+        ("الاستفسار " * 16, "Rule 1"),
     ])
     def test_breaches_are_named(self, text, rule):
         check = check_root_cause(text, main_service="أخرى", sub="أخرى", tax=TAX)
         assert check.violation and check.violation.startswith(rule)
 
-    def test_a_cause_naming_another_service_breaks_r3(self):
+    def test_a_cause_naming_another_service_breaks_the_sub_classification_rule(self):
         check = check_root_cause("الاستفسار عن كيفية التواصل بخصوص تسجيل المؤمن عليه في الصندوق",
                                  main_service="دعم جهات العمل", sub="متابعة خدمات جهات العمل", tax=TAX)
-        assert check.violation and check.violation.startswith("R3")
+        assert check.violation and check.violation.startswith("Rule 3")
 
 
 class TestRouting:
-    def test_rules_below_x5_go_to_the_model_and_provenance_is_set_by_the_pipeline(self, gateway):
+    def test_rules_below_the_model_threshold_go_to_the_model_and_provenance_is_set_by_the_pipeline(self, gateway):
         cases, s = _cases([
             {"case_id": "rule", "description": "تجديد الإقرار السنوي",
              "resolution_text": "يرجى تجديد الإقرار السنوي من خلال الإقرار السنوي في المنصة الإقرار السنوي"},
@@ -90,7 +90,7 @@ class TestRouting:
         assert by_id["model"].provenance == "llm"
         assert result.routed_to_model == 1
 
-    def test_below_x6_goes_to_the_deep_review(self, gateway):
+    def test_below_the_review_threshold_goes_to_the_deep_review(self, gateway):
         cases, s = _cases([{"case_id": "1", "description": "review-me مرحبا", "resolution_text": "تم"}])
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
         case = cases[0]
@@ -125,10 +125,10 @@ class TestRouting:
         assert cases[0].main_service  # counted with its best labels
         assert result.low_confidence == 1
 
-    def test_raising_x6_routes_more_to_the_deep_review_without_code(self, gateway):
+    def test_raising_the_review_threshold_routes_more_to_the_deep_review_without_code(self, gateway):
         cases, s = _cases([{"case_id": "1", "description": "مرحبا", "resolution_text": "تم"}], llm_threshold=0.9, review_threshold=0.9)
         classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
-        assert cases[0].deep_reviewed  # first-pass confidence 0.88 < X6 0.9
+        assert cases[0].deep_reviewed  # first-pass confidence 0.88 < review threshold 0.9
         assert not cases[0].low_confidence  # the deep review answered 0.92
 
     def test_a_failed_model_keeps_rule_labels_and_flags_low_confidence(self, monkeypatch):
@@ -181,7 +181,7 @@ class TestRouting:
 
 
 class TestRootCausesAndUmbrellas:
-    def test_x8_writes_a_cause_per_case_and_discovers_an_umbrella(self, gateway):
+    def test_root_cause_extraction_writes_a_cause_per_case_and_discovers_an_umbrella(self, gateway):
         cases, s = _cases([{"case_id": str(i), "description": "مرحبا", "resolution_text": "تم"} for i in range(3)],
                           root_cause_extraction=True)
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])

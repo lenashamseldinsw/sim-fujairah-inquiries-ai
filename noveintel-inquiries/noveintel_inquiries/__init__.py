@@ -7,7 +7,7 @@ Turns a period's customer-inquiry cases into an analysed report, in three layers
 1. **Parser + engine** (``engine/``) — cleans the cases and computes every number,
    on frozen labels. Pure code.
 2. **Classifier** (``classification/``) — labels each case (contact type, main
-   service, sub-classification, and with X8 a root cause and umbrella) under the
+   service, sub-classification, and with root-cause extraction a root cause and umbrella) under the
    tenant's taxonomy and the codebooks, with confidence and provenance; routes the
    uncertain ones to review.
 3. **Narrative writer** (``narratives/``) — writes prose around the engine's figures

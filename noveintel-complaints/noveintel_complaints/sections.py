@@ -3,20 +3,20 @@ The report's sections — one entry each, and everything a run needs to know abo
 
 A section declares its title, whether it is numbered (fixed: a hidden section's number
 is left unused), whether it is optional (a section the tenant switches on) or needs
-root causes (X8), what it needs from the qualitative analysis, the narrative fields it
+root causes (root-cause extraction), what it needs from the qualitative analysis, the narrative fields it
 prints and which narrative call writes them, the context keys only it reads, the
 fields that print even when it is hidden and the fields that go with its charts. The
 pipeline, the narrative writer and the assembler all read this table, so adding a
 section is an entry here, a builder in ``report/assemble.BUILDERS`` and its prompt
 lines; ``tests/test_sections.py`` fails when one of the three is missing.
 
-The core (BO ruling C-12) is the Inquiries core with the complaints content: Section
+The core (the BO's sections ruling) is the Inquiries core with the complaints content: Section
 01 carries the delivered report's classification map — categories, channels, handling
 outcome and SLA by class, departments, mis-routed contacts — and Section 04 the
 digital-transformation plan (the priority FAQs and the preventable cases). The
 customer journey, the guidebook gaps and the AI use cases are optional: off unless
 ``options.sections`` shows them. Any core section may be hidden but the cover and the
-methodology (Lena's ruling of 2026-12-18, superseding C-12's mandatory core).
+methodology (Lena's ruling of 2026-12-18, superseding the BO's mandatory core).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ ANALYSIS_ITEMS = ("journey", "faqs", "gaps")
 # The narrative is written in calls that run side by side. Every field is written from
 # the same figures and none reads another field's text, so the calls are independent:
 #   A — the descriptive sections, before the analysis is in;
-#   B — Sections 02 and 03 (X8), before the analysis is in;
+#   B — Sections 02 and 03 (root-cause extraction), before the analysis is in;
 #   C — once the analysis is in: what uses it, and the conclusion, kept with the roadmap
 #       so the recommendations, the initiatives and the axes are written together.
 EARLY_GROUPS = ("A", "B")
@@ -58,7 +58,7 @@ class Section:
     enabled: bool = True
     #: A section the tenant switches on (Module 06); the rest is the mandatory core.
     optional: bool = False
-    #: Sections 02–03: shown only with root-cause extraction (X8) and umbrellas.
+    #: Sections 02–03: shown only with root-cause extraction and umbrellas.
     needs_bundles: bool = False
     #: Items of ``ANALYSIS_ITEMS`` this section prints.
     analysis: frozenset[str] = frozenset()
@@ -73,7 +73,7 @@ class Section:
     #: block and the figures every section may cite).
     reads: frozenset[str] = frozenset()
     #: Narrative fields that print even when the section is hidden: the methodology
-    #: note (R1), which prints alone when the appendices are hidden.
+    #: note, which prints alone when the appendices are hidden.
     always: frozenset[str] = frozenset()
     #: A narrative field that only describes one of the section's charts → that chart's
     #: key: it goes with the charts when ``show_chart`` is off. None does today — every
@@ -199,14 +199,14 @@ def _enabled() -> list[Section]:
 def resolve(options: Any, settings: Any, warnings: list[BundleWarning]) -> list[str]:
     """The sections this run builds, in report order: the cover always; every core
     section the tenant did not hide and every optional one it switched on
-    (``options.sections``); the root-cause sections only with X8."""
+    (``options.sections``); the root-cause sections only with root-cause extraction."""
     wanted = [s.key for s in _enabled() if s.key == RS.COVER.value or options.section_display(s.key).show]
     if not settings.root_cause_extraction:
         dropped = [s.key for s in _enabled() if s.needs_bundles and s.key in wanted and s.key in options.sections]
         if dropped:
             warnings.append(BundleWarning(
                 code="section_omitted",
-                message="Root-cause sections were requested but root-cause extraction (X8) is off, so they are left out.",
+                message="Root-cause sections were requested but root-cause extraction (settings.root_cause_extraction) is off, so they are left out.",
                 detail={"sections": dropped, "input": "settings.root_cause_extraction"},
             ))
         wanted = [k for k in wanted if not SECTIONS[k].needs_bundles]
@@ -216,7 +216,7 @@ def resolve(options: Any, settings: Any, warnings: list[BundleWarning]) -> list[
 def numbers(options: Any, settings: Any) -> dict[str, int]:
     """Each numbered section's number: its place among the numbered sections of the full
     report — the core and the optional sections switched on, less the root-cause
-    sections when X8 is off. A section hidden, or left out for want of data, keeps its
+    sections when root-cause extraction is off. A section hidden, or left out for want of data, keeps its
     number unused, so the gap shows."""
     full = [s.key for s in _enabled() if s.numbered
             and (not s.optional or options.section_display(s.key).show)
@@ -308,7 +308,7 @@ def items(options: Any, settings: Any, contents: dict[str, dict[str, dict[str, l
 
     ``contents`` is what ``report.assemble.assemble_report`` printed, per language and
     section key. A section is available when the report printed it; otherwise it was
-    hidden, needs X8, or had no data. With the appendices hidden, the methodology still
+    hidden, needs root-cause extraction, or had no data. With the appendices hidden, the methodology still
     prints, and what it holds is listed on the appendices.
     """
     out: dict[RS, ReportSectionItems] = {}

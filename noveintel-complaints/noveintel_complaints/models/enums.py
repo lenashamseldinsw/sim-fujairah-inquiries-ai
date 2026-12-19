@@ -40,10 +40,10 @@ class PeriodGranularity(StrEnum):
 class ReportSection(StrEnum):
     """A section of the generated report, in report order.
 
-    The five-section core is the Inquiries core (BO ruling C-12): Section 01 general
+    The five-section core is the Inquiries core (the BO's sections ruling): Section 01 general
     statistics — which carries the delivered report's §3, the complaint classification
-    map with its handling and department subsections — 02 and 03 (root causes, with X8
-    only), 04 the digital-transformation plan (the priority FAQs and the
+    map with its handling and department subsections — 02 and 03 (root causes, with
+    root-cause extraction only), 04 the digital-transformation plan (the priority FAQs and the
     proactive-notification opportunities) and 05 the roadmap, with the executive
     summary, the conclusion and the appendices. Since Lena's ruling of 2026-12-18 any of
     it may be hidden but the cover. The customer journey, the guidebook digital gaps and
@@ -51,7 +51,7 @@ class ReportSection(StrEnum):
     has them on.
 
     Numbered sections are numbered by their place in the full report — the core and the
-    optional sections switched on, less 02–03 when X8 is off — so a section hidden or
+    optional sections switched on, less 02–03 when root-cause extraction is off — so a section hidden or
     without data leaves a gap and an optional one that is off leaves none. Match on
     these values, never on position.
     ``sections.SECTIONS`` says everything else about each one.
@@ -60,8 +60,8 @@ class ReportSection(StrEnum):
     COVER = "cover"
     EXECUTIVE_SUMMARY = "executive_summary"
     STATISTICS = "statistics"                          # core — the classification map
-    CATEGORY_FOCUS = "category_focus"                  # core, X8
-    ROOT_CAUSES = "root_causes"                        # core, X8
+    CATEGORY_FOCUS = "category_focus"                  # core, root-cause extraction
+    ROOT_CAUSES = "root_causes"                        # core, root-cause extraction
     CUSTOMER_JOURNEY = "customer_journey"              # optional
     DIGITAL_GAPS = "digital_gaps"                      # optional
     DIGITAL_TRANSFORMATION = "digital_transformation"  # core — FAQs and notifications
@@ -95,7 +95,7 @@ OPTIONAL_SECTIONS: frozenset[ReportSection] = frozenset({
     ReportSection.CUSTOMER_JOURNEY, ReportSection.DIGITAL_GAPS, ReportSection.AI_USE_CASES,
 })
 
-#: The methodology (R1) is the appendices' first part, not a section of its own, and it
+#: The methodology is the appendices' first part, not a section of its own, and it
 #: always prints: with the appendices hidden it prints alone, after the last section. A
 #: request may name it, by this key or its printed title, only to leave it shown.
 METHODOLOGY = "methodology"

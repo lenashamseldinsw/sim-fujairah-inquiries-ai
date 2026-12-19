@@ -26,7 +26,7 @@ from noveintel_inquiries.models.columns import HeaderMatch
 
 
 def _variants(spelling: str) -> list[str]:
-    """The spellings real exports produce for one header (R4)."""
+    """The spellings real exports produce for one header (header normalisation)."""
     out = {spelling, spelling + " ", " " + spelling, spelling.replace(" ", "_"), spelling.upper(), spelling.lower()}
     for a, b in (("ة", "ه"), ("أ", "ا"), ("إ", "ا"), ("ي", "ى"), ("ه", "ة")):
         if a in spelling:
@@ -36,7 +36,7 @@ def _variants(spelling: str) -> list[str]:
 
 
 class TestHeaderNormalisation:
-    """Platformisation R4: headers are matched by normalisation, not a spelling list."""
+    """Platformisation requirement: headers are matched by normalisation, not a spelling list."""
 
     @pytest.mark.parametrize("spec", COLUMNS + LABEL_COLUMNS + SENSITIVE_COLUMNS, ids=lambda s: s.name)
     def test_every_spelling_variant_of_every_column_maps(self, spec):
@@ -117,7 +117,7 @@ class TestRequiredInputs:
         assert [m.field for m in missing] == [spec.name]
         message = missing_fields_message(missing)
         assert message.startswith("The following input field(s) were missing or unmapped:")
-        assert spec.uid in message
+        assert spec.label_ar in message and spec.label_en in message
 
     def test_a_column_present_in_one_record_is_present(self, request_body):
         for record in request_body["records"][1:]:
@@ -167,7 +167,7 @@ class TestSettings:
         with pytest.raises(ValidationError):
             TenantSettings(working_calendar="weekdays")
 
-    def test_the_x3_framework_is_the_default_selection(self):
+    def test_the_timeliness_framework_is_the_default_selection(self):
         s = TenantSettings(timeliness_framework="tamm")
         assert [f.id.value for f in s.selected_frameworks()] == ["tamm_contact_centre"]
 

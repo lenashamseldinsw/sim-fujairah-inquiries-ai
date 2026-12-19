@@ -31,7 +31,7 @@ in full. [`api.md`](api.md) has the rules and refusals.
 
 A request missing a required column is refused with `422 missing_required_columns`
 and the message *"The following input field(s) were missing or unmapped: …"*, naming
-each with its U-id ([`api.md`](api.md)).
+each by its field name and label ([`api.md`](api.md)).
 
 ### `ComplaintRecord` — the universal columns
 
@@ -324,7 +324,8 @@ input is absent. `addresses_cases` is the referenced item's engine count.
 ### `report` — the sections as data
 
 `{ document_name, language, rtl, entity, period, cover, metadata, sections[] }`. `cover`
-has `tiles` — O1, O5, O28, O4, O6 — and `extra_tiles` (O2, O31, the CRM figure, O3).
+has `tiles` — O1, O5, O28, O4, O6 — and `extra_tiles` (O2, O31, the CRM figure, O3), each
+`{ label, value }`: a tile carries no requirement code (it had an `output_id` until 2026-12-20).
 Each section has `id`, `key` (`ReportSection`), `title`, and any of `content`, `bullets`,
 `tables` (`columns`, `rows`), `charts`, `notes`, `subsections`. In the English report, a
 table printing a name with no English is `{ "withheld": true, "note" }` and its chart
@@ -415,7 +416,7 @@ only), `top_root_causes_bar` (O24), `late_by_bundle_bar` (O25),
 |---|---|
 | `report` | `{ ar, en? }` Word documents. |
 | `report_data` | `{ ar, en? }` the report JSON they were drawn from. |
-| `workbook` | The companion workbook (R10) in the layout the client accepted (C-9): «ملخص التصنيف» (totals, categories, outcomes, channels, the notification count) · «جميع الحالات» · one sheet per complaint category · unclassified · «تواصل وارد في غير مساره» · «المراجعة المعمّقة». Columns: the universal columns sent (by U-id), then D1–D12, the computed on-time and overdue, the friction and notification ids, the priority FAQ and its published mark, deep-reviewed, low-confidence, copied-from-duplicate, corrections. No identity column; redacted text. |
+| `workbook` | The companion workbook (R10) in the layout the client accepted (C-9): «ملخص التصنيف» (totals, categories, outcomes, channels, the notification count) · «جميع الحالات» · one sheet per complaint category · unclassified · «تواصل وارد في غير مساره» · «المراجعة المعمّقة». Columns: the universal columns sent (in U-id order), then D1–D12, the computed on-time and overdue, the friction and notification ids, the priority FAQ and its published mark, deep-reviewed, low-confidence, copied-from-duplicate, corrections. Each header is the column's Arabic label alone, without its code. No identity column; redacted text. |
 | `labels` | Per-case labels JSON: `label_contact_type`, `label_category`, `label_reason`, `label_confidence`, `label_provenance`, `label_root_cause`, `label_bundle` (D1–D8, what the platform stores and sends back as frozen labels), `misrouted`, and — recomputed every run — `sla_class`, `deadline`, `on_time`, `overdue`, `outcome`, `status_rejected`, `rejection_reason`, `duplicate_flag`, `friction_id`, `notification_id`, `faq_id`, `faq_status`, plus `deep_reviewed`, `low_confidence`, `duplicate_of`, `corrections`. |
 
 `DocumentRef`: `container`, `key`, `filename`, `content_type`, `size_bytes`, `url`,

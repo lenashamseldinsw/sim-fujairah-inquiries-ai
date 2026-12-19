@@ -5,12 +5,12 @@ Turns a period's recorded complaints into an analysed report, in three layers
 (Prerequisites §0) — the Inquiries service's structure with the complaints delta
 (BO, *Differences from the Inquiries Implementation* v1.1):
 
-1. **Parser + engine** (``engine/``) — cleans the cases, applies the rules D9–D12
+1. **Parser + engine** (``engine/``) — cleans the cases, applies the handling rules
    (SLA class and timeliness against the tenant's registry, handling outcome,
    rejection reason, duplicate indicator) and computes every number, on frozen
    labels. Pure code.
 2. **Classifier** (``classification/``) — labels each case (contact type, which says
-   whether it is mis-routed, complaint category, and with X8 a root cause and
+   whether it is mis-routed, complaint category, and with root-cause extraction a root cause and
    umbrella) under the tenant's categories, with confidence and provenance; routes
    the uncertain ones to the deep review.
 3. **Narrative writer** (``narratives/``) — writes prose around the engine's figures

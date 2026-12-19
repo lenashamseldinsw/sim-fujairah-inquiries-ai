@@ -26,7 +26,7 @@ T: dict[str, dict[str, str]] = {
     "end_of_report": {"ar": "نهاية التقرير", "en": "End of report"},
     "toc": {"ar": "المحتويات", "en": "Contents"},
     "prepared_by": {"ar": "تحليل NoveIntelligence", "en": "Analysis by NoveIntelligence"},
-    # KPI tiles (S0)
+    # KPI tiles (the cover)
     "kpi_total": {"ar": "إجمالي الشكاوى", "en": "Total complaints"},
     "kpi_closed": {"ar": "الشكاوى المغلقة", "en": "Closed complaints"},
     "kpi_digital": {"ar": "نسبة التقديم الرقمي", "en": "Digital submission rate"},
@@ -165,7 +165,7 @@ T: dict[str, dict[str, str]] = {
                                   "provided for its entries."},
 }
 
-#: A friction's root-cause category (BO v1.1 §2, X8 row).
+#: A friction's root-cause category (BO v1.1 §2, the root-cause extraction row).
 CATEGORY = {
     "no_proactive_notification": {"ar": "غياب الإشعار الاستباقي", "en": "Absence of proactive notification"},
     "platform_fault": {"ar": "خلل تقني في المنصة", "en": "Technical platform malfunction"},
@@ -200,7 +200,7 @@ EFFORT = {
     "medium": {"ar": "متوسط", "en": "Medium"},
     "high": {"ar": "مرتفع", "en": "High"},
 }
-#: A priority FAQ against the tenant's catalogue (C-18). Without a catalogue the column is omitted.
+#: A priority FAQ against the tenant's catalogue (the BO's FAQ ruling). Without a catalogue the column is omitted.
 PUBLISHED = {
     "published": {"ar": "منشور", "en": "Published"},
     "not_published": {"ar": "غير منشور", "en": "Not published"},
@@ -210,7 +210,7 @@ AXIS = {
     "availability": {"ar": "الإتاحة", "en": "Availability"},
     "intelligence": {"ar": "الذكاء", "en": "Intelligence"},
 }
-#: The rejection-reason diagnosis printed beside each reason (O29).
+#: The rejection-reason diagnosis printed beside each reason.
 DIAGNOSIS = {
     "duplicate": {"ar": "طلبات مطابقة أو شديدة التشابه سبق استلامها ومعالجتها",
                   "en": "Identical or very similar requests already received and handled"},

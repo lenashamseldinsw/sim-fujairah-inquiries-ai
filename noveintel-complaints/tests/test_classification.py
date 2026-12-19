@@ -28,7 +28,7 @@ def _cases(rows, **settings):
 
 
 class TestRules:
-    """The four-level decision tree (D1) and the category signals (D2)."""
+    """The four-level decision tree (the contact type) and the category signals."""
 
     @pytest.mark.parametrize("description,expected", [
         ("أشتكي من تأخر الرد على بلاغي وعدم التواصل معي", "complaint"),
@@ -73,18 +73,18 @@ class TestRootCauseRules:
         check = check_root_cause("متابعة شكوى سابقة بخصوص تأخر الرد على البلاغ 2025256919 المقدم سابقاً", category=SECURITY, tax=TAX)
         assert check.fixed and "2025256919" not in check.text
 
-    @pytest.mark.parametrize("text,rule", [("متابعة", "R1"), ("متابعة شكوى سابقة", "R1"), ("التأخر " * 16, "R1")])
+    @pytest.mark.parametrize("text,rule", [("متابعة", "Rule 1"), ("متابعة شكوى سابقة", "Rule 1"), ("التأخر " * 16, "Rule 1")])
     def test_breaches_are_named(self, text, rule):
         check = check_root_cause(text, category=SECURITY, tax=TAX)
         assert check.violation and check.violation.startswith(rule)
 
-    def test_a_cause_naming_another_category_breaks_r3(self):
+    def test_a_cause_naming_another_category_breaks_the_category_rule(self):
         check = check_root_cause("تأخر معالجة شكاوى شهادات وتصاريح المتعاملين دون توضيح", category=SECURITY, tax=TAX)
-        assert check.violation and check.violation.startswith("R3")
+        assert check.violation and check.violation.startswith("Rule 3")
 
 
 class TestRouting:
-    def test_rules_below_x5_go_to_the_model_and_provenance_is_set_by_the_pipeline(self, gateway):
+    def test_rules_below_the_model_threshold_go_to_the_model_and_provenance_is_set_by_the_pipeline(self, gateway):
         cases, s = _cases([
             {"case_id": "rule", "description": TRAFFIC_TEXT[0], "resolution_text": TRAFFIC_TEXT[1]},
             {"case_id": "model", "description": "مرحبا", "resolution_text": "تم"},
@@ -97,7 +97,7 @@ class TestRouting:
         assert result.routed_to_model == 2
         assert by_id["rule"].category == TRAFFIC and by_id["rule"].subject
 
-    def test_below_x6_goes_to_the_deep_review(self, gateway):
+    def test_below_the_review_threshold_goes_to_the_deep_review(self, gateway):
         cases, s = _cases([{"case_id": "1", "description": "review-me مرحبا", "resolution_text": "تم"}])
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
         case = cases[0]
@@ -132,10 +132,10 @@ class TestRouting:
         assert cases[0].category  # counted with its best labels
         assert result.low_confidence == 1
 
-    def test_raising_x6_routes_more_to_the_deep_review_without_code(self, gateway):
+    def test_raising_the_review_threshold_routes_more_to_the_deep_review_without_code(self, gateway):
         cases, s = _cases([{"case_id": "1", "description": "مرحبا", "resolution_text": "تم"}], llm_threshold=0.9, review_threshold=0.9)
         classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
-        assert cases[0].deep_reviewed  # first-pass confidence 0.88 < X6 0.9
+        assert cases[0].deep_reviewed  # first-pass confidence 0.88 < review threshold 0.9
         assert not cases[0].low_confidence  # the deep review answered 0.92
 
     def test_a_failed_model_keeps_rule_labels_and_flags_low_confidence(self, monkeypatch):
@@ -181,7 +181,7 @@ class TestRouting:
         assert gateway.calls == ["classify_cases"] and case.subject
 
     def test_a_frozen_category_without_contact_type_only_fills_the_type(self, gateway):
-        """The reference fixtures: the delivered workbook carries D2 only."""
+        """The reference fixtures: the delivered workbook carries the category only."""
         cases, s = _cases([{"case_id": "1", "description": "misrouted سؤال عن المخالفات", "resolution_text": "تم",
                             "label_category": "شكاوى على الخدمات المرورية"}])
         classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])
@@ -195,7 +195,7 @@ class TestRouting:
 
 
 class TestRootCausesAndUmbrellas:
-    def test_x8_writes_a_cause_per_case_and_discovers_an_umbrella(self, gateway):
+    def test_root_cause_extraction_writes_a_cause_per_case_and_discovers_an_umbrella(self, gateway):
         cases, s = _cases([{"case_id": str(i), "description": "مرحبا", "resolution_text": "تم"} for i in range(3)],
                           root_cause_extraction=True)
         result = classify_cases(cases, TAX, s, entity_name="E", carried_umbrellas=[])

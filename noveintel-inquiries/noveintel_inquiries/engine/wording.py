@@ -34,7 +34,7 @@ __all__ = [
 NOT_PROVIDED = {"ar": "لم يُزوَّد", "en": "Not provided"}
 UNCLASSIFIED = {"ar": "غير مصنَّف", "en": "Unclassified"}
 
-# D1 — the four actual contact types, and their English names.
+# The actual contact type — the four actual contact types, and their English names.
 CONTACT_TYPES: tuple[str, ...] = ("استفسار", "طلب خدمة", "شكوى", "شكر وثناء")
 CONTACT_TYPE_EN: dict[str, str] = {
     "استفسار": "Inquiry",
@@ -42,7 +42,7 @@ CONTACT_TYPE_EN: dict[str, str] = {
     "شكوى": "Complaint",
     "شكر وثناء": "Compliment",
 }
-# Canonical recorded/true type → D1.
+# Canonical recorded/true type → the actual contact type.
 TYPE_TO_CONTACT = {
     "inquiry": "استفسار",
     "service_request": "طلب خدمة",
@@ -61,7 +61,7 @@ TRUE_TYPES: tuple[str, ...] = (
     "inquiry", "service_request", "complaint", "incident", "compliment", "out_of_scope",
 )
 
-# D6 — provenance, as the report prints it, in the ADPF practice's own words:
+# Provenance, as the report prints it, in the ADPF practice's own words:
 #   «آلي - موثوق»   auto: settled quickly by the keyword rules or copied from an
 #                   identical case;
 #   «نموذج»         the model's first pass;

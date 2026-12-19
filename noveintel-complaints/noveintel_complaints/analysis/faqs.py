@@ -1,12 +1,12 @@
 """
-FAQ detection for the transformation plan (O17, S6.1) — the questions customers' complaints
+FAQ detection for the transformation plan (the priority FAQs) — the questions customers' complaints
 raise, never their answers.
 
-The BO ruling (C-18): six FAQs ranked by volume, questions only; a tenant FAQ catalogue
+The BO's FAQ ruling: six FAQs ranked by volume, questions only; a tenant FAQ catalogue
 is an optional upload — with it each FAQ is marked published / not published, without
 it that column is omitted. One pass over the in-scope complaints, in three steps:
 
-1. **Group** (embeddings). Each complaint's question is its root cause (X8), else its
+1. **Group** (embeddings). Each complaint's question is its root cause (with root-cause extraction), else its
    redacted description. Identical texts are one unit; units are embedded and grouped
    greedily — largest first, each unit joining the group whose leader it is most
    similar to, if at least ``faq_group_similarity``, else leading a new one.
@@ -17,7 +17,7 @@ it that column is omitted. One pass over the in-scope complaints, in three steps
    question in different words, which a single threshold cannot always tell apart.
 
 The model never states a count. The cases behind each priority FAQ carry its id
-(``faq_id``, R5) and, with a catalogue, its verdict (``faq_status``), so a FAQ's
+(``faq_id`` — a FAQ's frequency is its evidence) and, with a catalogue, its verdict (``faq_status``), so a FAQ's
 frequency is the number of cases carrying its id.
 """
 from __future__ import annotations
@@ -87,14 +87,14 @@ class _Group:
 
 
 def unit_text(case: Case) -> str:
-    """The text a case's question is grouped on: its root cause (X8), else its subject,
+    """The text a case's question is grouped on: its root cause (with root-cause extraction), else its subject,
     else its redacted description."""
     text = case.root_cause or case.subject or (case.description or "")[:_DESCRIPTION_CHARS]
     return " ".join(text.replace("ـ", "").split())
 
 
 def faq_entries(catalogue: list[FaqEntry] | None, guidebook: Guidebook | None = None) -> list[dict[str, Any]]:
-    """The published FAQs a group is judged against: the tenant's catalogue (C-18). The
+    """The published FAQs a group is judged against: the tenant's catalogue (the BO's FAQ ruling). The
     guidebook is the gap analysis's reference, not the catalogue."""
     return [
         {"question_ar": e.question_ar, "question_en": e.question_en or "", "answer": e.answer_ar or e.answer_en or "",

@@ -2,15 +2,15 @@
 The input payload for an inquiries analysis run.
 
 The request carries the data itself — mapping and file parsing happen upstream in the
-platform's data home — plus the tenant's settings (X1–X12), its reference lists, the
+platform's data home — plus the tenant's settings, its reference lists, the
 stored history the comparison reads, and the identity pack.
 
 ``missing_required_fields`` is the one place "required" is decided. A required column
 absent from every record, a required setting not sent, and the required taxonomy all
 come back in one ``missing_required_columns`` answer:
 
-    The following input field(s) were missing or unmapped: case_id (U1 · رقم الطلب),
-    settings.case_type_scope (X4 · Case-type scope / نطاق أنواع الحالات).
+    The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID),
+    settings.case_type_scope (Case-type scope / نطاق أنواع الحالات).
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ class AnalysisOptions(BaseModel):
         "in full (asking otherwise is refused), and at least one other section must stay "
         "shown. With the appendices hidden the methodology prints alone. Numbered sections "
         "keep their numbers when one is hidden or has no data, so the gap shows. "
-        "``service_focus`` and ``root_causes`` also need root-cause extraction (X8); shown "
+        "``service_focus`` and ``root_causes`` also need root-cause extraction; shown "
         "without it they are left out with a ``section_omitted`` warning. An unknown "
         "section or flag is refused.",
     )
@@ -193,7 +193,8 @@ class GenerateInquiriesReportRequest(BaseModel):
     )
     settings: TenantSettings = Field(
         default_factory=TenantSettings,
-        description="The tenant's context fields X1–X12. X2, X3 and X4 are required.",
+        description="The tenant's context fields. The timeliness target, the timeliness "
+        "framework and the case-type scope are required.",
     )
     reference_lists: ReferenceLists = Field(
         default_factory=ReferenceLists,
@@ -219,11 +220,10 @@ class MissingField:
     """One required input that did not arrive."""
 
     field: str
-    uid: str
     label: str
 
     def describe(self) -> str:
-        return f"{self.field} ({self.uid} · {self.label})"
+        return f"{self.field} ({self.label})"
 
 
 def missing_required_fields(request: GenerateInquiriesReportRequest) -> list[MissingField]:
@@ -237,18 +237,17 @@ def missing_required_fields(request: GenerateInquiriesReportRequest) -> list[Mis
         supplied |= record.supplied_columns()
 
     missing = [
-        MissingField(spec.name, spec.uid, f"{spec.label_ar} / {spec.label_en}")
+        MissingField(spec.name, f"{spec.label_ar} / {spec.label_en}")
         for spec in REQUIRED_COLUMNS
         if spec.name not in supplied
     ]
-    for name, (uid, label) in REQUIRED_SETTINGS.items():
+    for name, label in REQUIRED_SETTINGS.items():
         if getattr(request.settings, name) is None:
-            missing.append(MissingField(f"settings.{name}", uid, label))
+            missing.append(MissingField(f"settings.{name}", label))
     if request.reference_lists.taxonomy is None:
         missing.append(
             MissingField(
                 "reference_lists.taxonomy",
-                "OCL",
                 "Classification taxonomy / التصنيف",
             )
         )

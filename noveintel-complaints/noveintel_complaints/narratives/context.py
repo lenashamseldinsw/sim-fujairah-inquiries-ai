@@ -199,7 +199,7 @@ def build_context(
             for g in m["GAP_TABLE"]
         ]
     if m.get("VALIDATED_FAQS"):
-        # Questions only — the tool writes no FAQ answers (BO ruling C-18).
+        # Questions only — the tool writes no FAQ answers (the BO's FAQ ruling).
         ctx["VALIDATED_FAQS"] = [
             {"id": q["id"], "question": pick(q, "question"), "category": L(q["category"]),
              "frequency": q["frequency"],

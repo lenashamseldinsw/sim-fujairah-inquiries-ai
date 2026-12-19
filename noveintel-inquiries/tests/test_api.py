@@ -161,7 +161,8 @@ class TestCreateRoute:
         assert error["code"] == "missing_required_columns"
         assert error["message"].startswith("The following input field(s) were missing or unmapped:")
         assert [f["field"] for f in error["detail"]["fields"]] == ["resolution_text"]
-        assert error["detail"]["fields"][0]["id"] == "U3"
+        assert error["detail"]["fields"][0]["label"] == "الحل / Resolution"
+        assert "id" not in error["detail"]["fields"][0]
         assert client.runner.submitted == []
 
     def test_missing_settings_and_taxonomy_are_named_together(self, client, request_body):
@@ -169,7 +170,9 @@ class TestCreateRoute:
         request_body.pop("reference_lists")
         error = client.post("/v1/inquiries", json=request_body).json()["error"]
         assert error["code"] == "missing_required_columns"
-        assert [f["id"] for f in error["detail"]["fields"]] == ["X2", "X3", "X4", "OCL"]
+        assert [f["field"] for f in error["detail"]["fields"]] == [
+            "settings.timeliness_target_working_days", "settings.timeliness_framework",
+            "settings.case_type_scope", "reference_lists.taxonomy"]
 
     def test_validate_names_missing_inputs_the_same_way(self, client, request_body):
         for record in request_body["records"]:

@@ -1,6 +1,6 @@
 """
 A whole run, end to end, with the fake gateway — and the Platformisation
-Requirements' closing conditions (R1–R12) checked on what it produced.
+Requirements' closing conditions checked on what it produced.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import pytest
 from noveintel_complaints.exceptions import MissingInputs
 from noveintel_complaints.models import GenerateComplaintsReportRequest, Language
 from noveintel_complaints.pipeline import generate_report, validate_records
+from noveintel_complaints.report.labels import T
 from noveintel_complaints.storage import LocalDirectoryStore
 
 from .sample_lists import fujairah_lists
@@ -48,10 +49,10 @@ def _on(*keys):
     return {k: {"show": True} for k in keys}
 
 
-def _request(reference, *, sections=None, catalogue=False, x8=False, english=True, **overrides):
+def _request(reference, *, sections=None, catalogue=False, with_roots=False, english=True, **overrides):
     body = {
         "records": _records(reference),
-        "settings": {"root_cause_extraction": x8, "source_system": "CRM"},
+        "settings": {"root_cause_extraction": with_roots, "source_system": "CRM"},
         "reference_lists": {
             **fujairah_lists(),
             "guidebook": {"title": "دليل الخدمات", "pages": 160, "year": "2025",
@@ -123,7 +124,8 @@ class TestRun:
     def test_the_cover_is_the_reference_cover(self, run):
         bundle = run[0]
         tiles = bundle.report[Language.AR]["cover"]["tiles"]
-        assert [t["output_id"] for t in tiles] == ["O1", "O5", "O28", "O4", "O6"]
+        assert [t["label"] for t in tiles] == [T[k]["ar"] for k in ("kpi_total", "kpi_digital", "kpi_rejection", "kpi_on_time", "kpi_top")]
+        assert all(set(t) == {"label", "value"} for t in tiles)
         kpi = bundle.metrics["KPI"]
         assert tiles[0]["value"] == "60" and tiles[2]["value"] == f"{kpi['formal_rejection_rate']}%"
 
@@ -159,16 +161,16 @@ class TestRun:
         prevented = bundle.metrics["PREVENTABLE"]
         assert prevented["count"] == sum(1 for c in json.loads(_all_text(run[1]["labels.json"]))["cases"] if c["notification_id"])
         cover = bundle.report[Language.AR]["cover"]["extra_tiles"]
-        assert any(t["output_id"] == "O31" and t["value"].startswith(str(prevented["count"])) for t in cover)
+        assert any(t["label"] == T["kpi_preventable"]["ar"] and t["value"].startswith(str(prevented["count"])) for t in cover)
         plan = _section(bundle, "digital_transformation")
         assert any(f"إلغاء {prevented['count']} حالة" in x["title"] for x in plan["subsections"])
         assert bundle.snapshot.preventable_cases == prevented["count"]
 
 
 class TestOneDenominator:
-    """R2: cover total = Σ category table + mis-routed = Σ the workbook's case sheets."""
+    """One denominator: cover total = Σ category table + mis-routed = Σ the workbook's case sheets."""
 
-    def test_r2(self, run):
+    def test_one_denominator(self, run):
         bundle, files, _ = run
         m = bundle.metrics
         assert m["KPI"]["total_cases"] == sum(m["CATEGORY"]["values"]) + m["MISROUTED"]["count"]
@@ -191,9 +193,9 @@ class TestOneDenominator:
 
 
 class TestIdentity:
-    """R3: identity never leaves ingest — planted identity found in no artefact."""
+    """Identity never leaves ingest — planted identity found in no artefact."""
 
-    def test_r3_identity_in_no_artefact(self, run):
+    def test_identity_in_no_artefact(self, run):
         bundle, files, _ = run
         for path in files.values():
             text = _all_text(path)
@@ -201,7 +203,7 @@ class TestIdentity:
                 assert value not in text, (path.name, value)
         assert IDENTITY[0] not in bundle.model_dump_json()
 
-    def test_r3_identity_never_reaches_a_model(self, reference_2025, monkeypatch, tmp_path):
+    def test_identity_never_reaches_a_model(self, reference_2025, monkeypatch, tmp_path):
         from .fakes import FakeGateway, install
 
         seen: list[str] = []
@@ -225,13 +227,13 @@ class TestSections:
         # The journey analysis still runs: the plan and the roadmap need it.
         assert bundle.metrics["JOURNEY_MAP"] and bundle.metrics["NOTIFICATION_OPPORTUNITIES"]
 
-    def test_root_cause_sections_with_x8(self, reference_2025, gateway, tmp_path):
-        bundle, _ = _run(_request(reference_2025, english=False, x8=True), tmp_path)
+    def test_root_cause_sections_with_root_cause_extraction(self, reference_2025, gateway, tmp_path):
+        bundle, _ = _run(_request(reference_2025, english=False, with_roots=True), tmp_path)
         keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
         assert keys[:4] == ["executive_summary", "statistics", "category_focus", "root_causes"]
         assert bundle.classification.umbrellas
 
-    def test_root_cause_sections_asked_for_without_x8(self, reference_2025, gateway, tmp_path):
+    def test_root_cause_sections_asked_for_without_root_cause_extraction(self, reference_2025, gateway, tmp_path):
         bundle, _ = _run(_request(reference_2025, english=False, sections=_on("root_causes")), tmp_path)
         assert "root_causes" not in [s["key"] for s in bundle.report[Language.AR]["sections"]]
         assert any(w.code == "section_omitted" for w in bundle.warnings)
@@ -284,7 +286,7 @@ class TestValidation:
             record.pop("crm_service", None)
         with pytest.raises(MissingInputs) as exc:
             asyncio.run(generate_report(GenerateComplaintsReportRequest.model_validate(body)))
-        assert "crm_service (U5" in str(exc.value)
+        assert "crm_service (الخدمة / Recorded service)" in str(exc.value)
 
 
 class TestGuidebookDocument:

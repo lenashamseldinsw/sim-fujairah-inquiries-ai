@@ -374,7 +374,7 @@ def assemble_report(
             section["id"] = key
         _number_subsections(section)
         sections.append(section)
-    # The methodology (R1) always prints: alone, when the appendices are hidden.
+    # The methodology always prints: alone, when the appendices are hidden.
     if RS.APPENDICES.value not in keep:
         methodology = _methodology(p)
         methodology["id"] = methodology["key"] = METHODOLOGY
@@ -411,33 +411,33 @@ def assemble_report(
 
 
 def _cover(p: _Page) -> dict:
-    """S0: total complaints · digital share · formal rejection rate · on-time closure ·
+    """The cover: total complaints · digital share · formal rejection rate · on-time closure ·
     top category — the reference cover (BO v1.1 §6)."""
     b, n, lang, kpi, entity, period, settings, m = p.b, p.n, p.lang, p.kpi, p.entity, p.period, p.settings, p.m
-    tiles = [(b.t("kpi_total"), fmt_int(kpi["total_cases"]), "O1")]
+    tiles = [(b.t("kpi_total"), fmt_int(kpi["total_cases"]))]
     if kpi.get("digital_share_pct") is not None:
-        tiles.append((b.t("kpi_digital"), fmt_pct(kpi["digital_share_pct"]), "O5"))
+        tiles.append((b.t("kpi_digital"), fmt_pct(kpi["digital_share_pct"])))
     if kpi.get("formal_rejection_rate") is not None:
-        tiles.append((b.t("kpi_rejection"), fmt_pct(kpi["formal_rejection_rate"]), "O28"))
+        tiles.append((b.t("kpi_rejection"), fmt_pct(kpi["formal_rejection_rate"])))
     if kpi.get("on_time_pct") is not None:
-        tiles.append((b.t("kpi_on_time"), fmt_pct(kpi["on_time_pct"]), "O4"))
+        tiles.append((b.t("kpi_on_time"), fmt_pct(kpi["on_time_pct"])))
     if kpi.get("top_category"):
         short = n.top_category_short or b.L(kpi["top_category"]["name"])
         if short:
-            tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_category']['pct'])})", "O6"))
+            tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_category']['pct'])})"))
         else:   # a name with no English: the tile is left out of the English cover
             b.withheld[id(b)] = b.unnamed({"categories": [kpi["top_category"]["name"]]})
     extras = []
     if kpi.get("closed_cases") is not None:
-        extras.append((b.t("kpi_closed"), f"{fmt_int(kpi['closed_cases'])} ({fmt_pct(kpi['closure_rate'])})", "O2"))
+        extras.append((b.t("kpi_closed"), f"{fmt_int(kpi['closed_cases'])} ({fmt_pct(kpi['closure_rate'])})"))
     prev = m.get("PREVENTABLE")
     if prev and prev.get("count"):
-        extras.append((b.t("kpi_preventable"), f"{fmt_int(prev['count'])} ({fmt_pct(prev['pct'])})", "O31"))
+        extras.append((b.t("kpi_preventable"), f"{fmt_int(prev['count'])} ({fmt_pct(prev['pct'])})"))
     if kpi.get("crm_on_time_pct") is not None:
-        extras.append((b.t("kpi_on_time_crm"), fmt_pct(kpi["crm_on_time_pct"]), "U11"))
-    extras.append((b.t("kpi_misrouted"), fmt_int(kpi["misrouted"]), "O3"))
+        extras.append((b.t("kpi_on_time_crm"), fmt_pct(kpi["crm_on_time_pct"])))
+    extras.append((b.t("kpi_misrouted"), fmt_int(kpi["misrouted"])))
     if kpi.get("bundles"):
-        extras.append((b.t("kpi_bundles"), fmt_int(kpi["bundles"]), None))
+        extras.append((b.t("kpi_bundles"), fmt_int(kpi["bundles"])))
     return {
         "id": "cover",
         "key": RS.COVER.value,
@@ -448,8 +448,8 @@ def _cover(p: _Page) -> dict:
         "period": period.label(lang),
         "date_range": kpi["period_date_range"],
         "source_system": _template(settings.source_system, lang) or "",
-        "tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in tiles],
-        "extra_tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in extras],
+        "tiles": [{"label": a, "value": v} for a, v in tiles],
+        "extra_tiles": [{"label": a, "value": v} for a, v in extras],
     }
 
 
@@ -488,7 +488,7 @@ def _statistics(p: _Page) -> dict | None:
                             mon["labels"], mon["labels_en"], [("الشكاوى", "Complaints", mon["values"])], [primary])],
         ))
 
-    # 3.1 — the categories, with their description and transformation potential (O13).
+    # 3.1 — the categories, with their description and transformation potential.
     cat = m["CATEGORY"]
     rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), cat[f"description_{lang}"][i] or "—", cat[f"transformability_{lang}"][i] or "—"]
             for i, (lab, v, pc) in enumerate(zip(cat["labels"], cat["values"], cat["pct"]))]
@@ -511,7 +511,7 @@ def _statistics(p: _Page) -> dict | None:
                                         names=cat_names)],
                         charts=charts))
 
-    # 3.2 — channels and the digital share (O12, O5).
+    # 3.2 — channels and the digital share.
     ch = m.get("CHANNEL", {})
     if ch.get("labels"):
         ch_rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), b.t("yes") if d else b.t("no")]
@@ -530,12 +530,12 @@ def _statistics(p: _Page) -> dict | None:
         st.append(b.section(None, "", b.t("st_channels"), content=n.channel_narrative,
                             tables=[b.table("channels", ["channel", "count", "share", "digital"], ch_rows, names=ch_names)], charts=ch_charts))
 
-    # 3.3 — the handling outcome (O27), the formal rejection rate (O28), the reasons (O29),
-    # the duplicate indicator (O30) and SLA compliance by class (O32, O10).
+    # 3.3 — the handling outcome, the formal rejection rate, the rejection reasons,
+    # the duplicate indicator and SLA compliance by class (with the SLA bands).
     st.append(_handling(p))
     st.append(_timeliness(p))
 
-    # 3.4 — departments (O14).
+    # 3.4 — departments.
     if m.get("DEPARTMENT"):
         dp = m["DEPARTMENT"]
         st.append(b.section(None, "", b.t("st_departments"), content=n.departments_narrative,
@@ -548,7 +548,7 @@ def _statistics(p: _Page) -> dict | None:
                                             dp["labels"][:12], E(dp["labels"][:12]), [("الشكاوى", "Complaints", dp["values"][:12])], [primary],
                                             names={"departments": dp["labels"][:15]})]))
 
-    # 3.5 — mis-routed contacts (O3): counted and listed by redacted id, never analysed.
+    # 3.5 — mis-routed contacts: counted and listed by redacted id, never analysed.
     st.append(_misrouted(p))
     if m.get("AGENT"):
         st.append(b.section(None, "", b.t("st_agents"),
@@ -574,7 +574,7 @@ def _handling(p: _Page) -> dict:
         [("فئة الشكاوى المكررة" if ar else "Duplicate-complaint category"), f"{fmt_int(dup['category_count'])} ({fmt_pct(dup['category_pct'])})"],
         [(f"ورود لفظ «{'، '.join(dup['keywords'])}» في الرد" if ar else
           (f"'{', '.join(dup['keywords'])}' in the resolution" if all(_template(k, lang) for k in dup["keywords"])
-           else "The duplicate keyword (X14) in the resolution")),
+           else "The duplicate keyword in the resolution")),
          f"{fmt_int(dup['keyword_count'])} ({fmt_pct(dup['keyword_pct'])})"],
     ]
     notes = []
@@ -608,7 +608,8 @@ def _handling(p: _Page) -> dict:
 
 
 def _timeliness(p: _Page) -> dict:
-    """O32 per class, O4 overall, and the CRM's own figure beside it (C-2)."""
+    """SLA compliance per class, on-time closure overall, and the CRM's own figure beside it
+    (the BO's CRM-flag ruling)."""
     b, m, n, lang, ar = p.b, p.m, p.n, p.lang, p.ar
     tl = m["TIMELINESS"]
     if not tl["available"]:
@@ -683,7 +684,7 @@ def _misrouted(p: _Page) -> dict:
 
 
 def _category_focus(p: _Page) -> dict | None:
-    """Section 02 (X8)."""
+    """Section 02 (root-cause extraction)."""
     b, m, n, ar, E, title, primary, secondary = p.b, p.m, p.n, p.ar, p.E, p.title, p.primary, p.secondary
     if not m.get("BUNDLE"):
         return None
@@ -709,7 +710,7 @@ def _category_focus(p: _Page) -> dict | None:
 
 
 def _root_causes(p: _Page) -> dict | None:
-    """Section 03 (X8)."""
+    """Section 03 (root-cause extraction)."""
     b, m, n, lang, E, title, primary, umbrella_meta = p.b, p.m, p.n, p.lang, p.E, p.title, p.primary, p.umbrella_meta
     if not m.get("BUNDLE"):
         return None
@@ -772,7 +773,7 @@ def _frictions_table(p: _Page, jm: list[dict]) -> dict:
 
 
 def _customer_journey(p: _Page) -> dict | None:
-    """Optional — the journey frictions (O15)."""
+    """Optional — the journey frictions."""
     b, m, s, ar, E = p.b, p.m, p.s, p.ar, p.E
     jm = m.get("JOURNEY_MAP", [])
     if not jm:
@@ -789,7 +790,7 @@ def _customer_journey(p: _Page) -> dict | None:
 
 
 def _digital_gaps(p: _Page) -> dict | None:
-    """Optional — the merged gap table against the guidebook (O16) and the root causes behind it."""
+    """Optional — the merged gap table against the guidebook and the root causes behind it."""
     b, m, s, lang = p.b, p.m, p.s, p.lang
     subs: list[dict] = []
     gaps = m.get("GAP_TABLE", [])
@@ -811,8 +812,8 @@ def _digital_gaps(p: _Page) -> dict | None:
 
 
 def _digital_transformation(p: _Page) -> dict | None:
-    """Section 04 — 6.1 the priority FAQs (O17, questions only), 6.2 the proactive
-    notifications, titled by the preventable count (O18, O31)."""
+    """Section 04 — 6.1 the priority FAQs (questions only), 6.2 the proactive
+    notifications, titled by the preventable count."""
     b, m, n, lang, ar = p.b, p.m, p.n, p.lang, p.ar
     subs: list[dict] = []
     faqs = m.get("VALIDATED_FAQS", [])
@@ -845,7 +846,7 @@ def _digital_transformation(p: _Page) -> dict | None:
 
 
 def _ai_use_cases(p: _Page) -> dict | None:
-    """Optional — AI use cases, each tied to a source the engine counted, and the period comparison (O20)."""
+    """Optional — AI use cases, each tied to a source the engine counted, and the period comparison."""
     b, s, lang, comp, ar = p.b, p.s, p.lang, p.comp, p.ar
     rows = [[u.title, u.function,
              f"{p.source_names.get(u.source_ref, u.source_ref)} ({fmt_int(u.impact_cases)})", EFFORT[u.effort.value][lang]]
@@ -910,7 +911,7 @@ def _conclusion(p: _Page) -> dict | None:
 
 
 def _methodology(p: _Page) -> dict:
-    """The first appendix — generated from run data (R1): the sources, the classification
+    """The first appendix — generated from run data: the sources, the classification
     method, the SLA registry used, the fields and the classification quality."""
     b, m, n, lang, ar, E, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.E, p.kpi, p.settings, p.method, p.sources_meta
     log = m["PARSE_LOG"]
@@ -996,12 +997,12 @@ def _methodology(p: _Page) -> dict:
         spec = COLUMN_BY_NAME[name]
         empty = name in log.get("columns_present_but_empty", [])
         field_rows.append([
-            f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+            spec.label_ar if ar else spec.label_en,
             (("لم يُزوَّد — " if ar else "Not provided — ") if empty else "") + (_role(spec.name, lang)),
         ])
     for name in log.get("label_columns_supplied", []):
         spec = COLUMN_BY_NAME[name]
-        field_rows.append([f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+        field_rows.append([spec.label_ar if ar else spec.label_en,
                            "تصنيف معتمد سابقاً (مجمَّد)" if ar else "Previously confirmed label (frozen)"])
     excluded_note = []
     if log.get("sensitive_columns_excluded"):
@@ -1191,28 +1192,28 @@ def _role(column: str, lang: str) -> str:
 
 
 def _method_text(lang: str, method: dict[str, Any], settings: Any) -> str:
-    x5, x6 = settings.llm_threshold, settings.review_threshold
+    model_gate, review_gate = settings.llm_threshold, settings.review_threshold
     if lang == "ar":
         lines = [
             "يعتمد التحليل شجرة قرار من أربعة مستويات، طبيعة الطلب لا صياغته هي المعيار الحاسم: (1) هل يعبّر النص عن استياء أو إبلاغ عن إخفاق أو رغبة في تقديم شكوى أو اعتراض رسمي؟ نعم ← شكوى، ولو تضمّن طلب إجراء؛ (2) وإلا هل يطلب تنفيذ إجراء محدد؟ نعم ← طلب خدمة؛ (3) سؤال عن معلومة ← استفسار؛ (4) رضا وثناء ← ثناء. ويُعامَل ما ورد ضمن الشكاوى وهو استفسار أو اقتراح أو ثناء تواصلاً وارداً في غير مساره: يُحصى ويُدرج ولا يُحلَّل.",
-            f"يقرأ التصنيف حقلين فقط: تفاصيل الشكوى ورد المعالجة؛ وعند التعارض يحسم الرد. تُصنَّف الشكوى المكرَّرة النص مرة واحدة وتُنسخ تسمياتها إلى نظيراتها. المستوى الأول سلسلة قواعد على الكلمات الدالّة في فئات الجهة؛ وما تقل ثقته عن {x5} يُحال إلى نموذج الذكاء الاصطناعي، وما تقل ثقته بعد ذلك عن {x6} يُعاد تحليله في مراجعة معمّقة بنموذج أعلى قدرة.",
+            f"يقرأ التصنيف حقلين فقط: تفاصيل الشكوى ورد المعالجة؛ وعند التعارض يحسم الرد. تُصنَّف الشكوى المكرَّرة النص مرة واحدة وتُنسخ تسمياتها إلى نظيراتها. المستوى الأول سلسلة قواعد على الكلمات الدالّة في فئات الجهة؛ وما تقل ثقته عن {model_gate} يُحال إلى نموذج الذكاء الاصطناعي، وما تقل ثقته بعد ذلك عن {review_gate} يُعاد تحليله في مراجعة معمّقة بنموذج أعلى قدرة.",
             f"في هذا التشغيل: {method['frozen']} شكوى بتصنيف معتمد سابقاً، و{method['duplicates']} شكوى مكرَّرة النص نُسخت تسمياتها، و{method['routed']} شكوى أُحيلت إلى النموذج، و{method['deep_reviewed']} خضعت للمراجعة المعمّقة، بقيت منها {method['low_confidence']} بثقة منخفضة وحُسبت بأفضل تسمياتها.",
             "نتائج المعالجة وفئة مستوى الخدمة وسبب الرفض ومؤشر التكرار قواعد محددة على حقول التصدير، لا تقديرات نموذج.",
         ]
         if method.get("root_causes"):
             lines.append(
-                f"كُتب سبب جذري لكل شكوى وفق قواعد الأسباب الجذرية (R1–R7)، ثم جُمعت الأسباب في حزم موضوعية: {method['umbrellas']} حزمة، منها {method['new_umbrellas']} مقترحة جديدة بانتظار اعتماد مسؤول المجال."
+                f"كُتب سبب جذري لكل شكوى وفق قواعد الأسباب الجذرية السبع، ثم جُمعت الأسباب في حزم موضوعية: {method['umbrellas']} حزمة، منها {method['new_umbrellas']} مقترحة جديدة بانتظار اعتماد مسؤول المجال."
             )
         return "\n".join(lines)
     lines = [
         "The analysis uses a four-level decision tree in which the nature of the request, not its wording, decides: (1) does the text express dissatisfaction, report a failure, or show a wish to lodge a formal complaint or objection? Yes → complaint, even if it also asks for an action; (2) otherwise, does it ask for a specific action? Yes → service request; (3) a question about information → inquiry; (4) satisfaction and praise → compliment. An inquiry, suggestion or compliment received as a complaint is a mis-routed contact: counted and listed, never analysed.",
-        f"Classification reads two fields only — the complaint details and the resolution — and the resolution decides when they disagree. A complaint whose text repeats another's is classified once and its labels copied. Tier one is a rule chain on the categories' keyword signals; a case below {x5} confidence goes to the artificial-intelligence model, and one still below {x6} is re-analysed in a deep review by a more capable model.",
+        f"Classification reads two fields only — the complaint details and the resolution — and the resolution decides when they disagree. A complaint whose text repeats another's is classified once and its labels copied. Tier one is a rule chain on the categories' keyword signals; a case below {model_gate} confidence goes to the artificial-intelligence model, and one still below {review_gate} is re-analysed in a deep review by a more capable model.",
         f"In this run: {method['frozen']} complaints carried previously confirmed labels, {method['duplicates']} text duplicates had their labels copied, {method['routed']} went to the model and {method['deep_reviewed']} were deep-reviewed, of which {method['low_confidence']} remain low-confidence and are counted with their best labels.",
         "The handling outcome, the SLA class, the rejection reason and the duplicate indicator are fixed rules over the export's fields, never model estimates.",
     ]
     if method.get("root_causes"):
         lines.append(
-            f"A root cause was written for every complaint to the root-cause rules (R1–R7) and grouped into thematic bundles: {method['umbrellas']} bundles, {method['new_umbrellas']} of them newly proposed and awaiting the Domain Admin's confirmation."
+            f"A root cause was written for every complaint to the seven root-cause rules and grouped into thematic bundles: {method['umbrellas']} bundles, {method['new_umbrellas']} of them newly proposed and awaiting the Domain Admin's confirmation."
         )
     return "\n".join(lines)
 

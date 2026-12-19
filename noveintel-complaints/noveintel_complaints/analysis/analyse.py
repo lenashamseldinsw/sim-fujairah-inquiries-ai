@@ -5,7 +5,7 @@ the guidebook gap table. FAQs are detected separately (``analysis.faqs``), besid
 The model names and describes; the engine counts. Frictions and notification
 opportunities are tied to whole topic groups (a group to at most one item, enforced
 here), and each case of a group carries the item's id (``friction_id``,
-``notification_id``), so their counts — the preventable cases (O31) among them — are
+``notification_id``), so their counts — the preventable cases among them — are
 sums of labels.
 
 The gap table is conditional on the tenant's guidebook (a Module 03 reference list).
@@ -292,7 +292,7 @@ def analyse(
 ) -> AnalysisResult:
     """The qualitative items. ``journey``/``gaps`` switch off the model work that no
     shown section needs (gaps need the journey's frictions). Mis-routed contacts are
-    never analysed (C-5)."""
+    never analysed (the BO's mis-routing ruling)."""
     result = AnalysisResult()
     client = client or Core42Client()
     for case in cases:

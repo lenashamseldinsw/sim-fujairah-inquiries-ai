@@ -119,10 +119,10 @@ class TestParser:
 
 @pytest.fixture(scope="module")
 def adpf_metrics(adpf_labelled):
-    """compute() over the labelled master, D1 taken from the recorded type.
+    """compute() over the labelled master, the actual contact type taken from the recorded type.
 
     The master carries O, N, P, confidence, provenance and bundle but no actual contact
-    type, so D1 is set from the recorded type here — which makes the reclassification
+    type, so the actual contact type is set from the recorded type here — which makes the reclassification
     rate zero by construction and leaves every other figure untouched.
     """
     settings = _settings(root_cause_extraction=True, frameworks=[{"id": "entity_process_kpi"}, {"id": "tamm_contact_centre"}])
@@ -241,7 +241,7 @@ class TestWorkedExample:
 
 
 class TestSingleDenominator:
-    """R2 — one case set for every section."""
+    """One denominator — one case set for every section."""
 
     def test_every_distribution_over_s_sums_to_s(self, adpf_metrics):
         m, cases = adpf_metrics

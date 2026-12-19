@@ -6,12 +6,12 @@ accepted, and what will the run see?" before a caller commits to minutes of work
 
 ``generate_report`` runs the three layers (Prerequisites §0):
 
-    parse ─► classify (rules → model → review; X8: root causes → umbrellas)
-          ─► the rules D9–D12 (SLA class and timeliness, handling outcome, rejection
+    parse ─► classify (rules → model → review; root-cause extraction: root causes → umbrellas)
+          ─► the handling rules (SLA class and timeliness, handling outcome, rejection
              reason, duplicate indicator — on the tenant's registry and status values)
           ─► analyse (frictions, notifications, guidebook gaps) + detect FAQs, beside
              each other (as labels on the cases)
-          ─► compute (every number, on frozen labels); the preventable cases (O31) are
+          ─► compute (every number, on frozen labels); the preventable cases are
              summed from the notification labels once the analysis is in
           ─► narrate (AR, prose only, checked against the numbers; EN translated)
           ─► assemble the shown sections ─► Word ×2, report JSON ×2, workbook, per-case labels
@@ -568,11 +568,11 @@ class _Run:
                 raise StageFailure("classification", "The model returned no usable classification for any routed case.")
         self.classified = classified
 
-    # ── Layer 1: the rules over the columns (D9–D12) ──────────────────────────
+    # ── Layer 1: the rules over the columns ──────────────────────────
 
     def apply_rules(self) -> None:
         """SLA class, deadline, on time and overdue (as of the period end), the handling
-        outcome, the rejection reason and the duplicate indicator. D11 reads the category,
+        outcome, the rejection reason and the duplicate indicator. The rejection reason reads the category,
         so this follows classification."""
         from .engine.handling import apply_handling, period_close
 
@@ -622,7 +622,7 @@ class _Run:
     # ── Stage 3b: FAQ detection, beside the analysis ──────────────────────────
 
     def start_faqs(self, pool) -> Any:
-        """The priority FAQs (O17), beside compute and the early narrative. Its labels are
+        """The priority FAQs, beside compute and the early narrative. Its labels are
         written on the cases; ``narrate`` reads them once the job is in."""
         from .analysis.faqs import detect_faqs
 
@@ -816,7 +816,7 @@ class _Run:
             self._render(Language.AR, outcome_ar.narratives, self.ar_loc)
             names = {u.id: u.name_ar for u in umbrellas}
             workbook_path = self.workdir / "cases.xlsx"
-            # Owner names are staff names: carried only when agent-level reporting (X9) is on.
+            # Owner names are staff names: carried only when agent-level reporting is on.
             workbook_columns = [
                 c for c in self.parsed.log.columns_mapped
                 if c != "owner" or self.settings.agent_level_reporting
@@ -912,9 +912,9 @@ class _Run:
         if not metrics["TIMELINESS"]["available"]:
             warnings.append(BundleWarning(
                 code="section_not_available",
-                message="Severity (U7), the closure date (U10) or the deadline registry is missing, so SLA classes "
+                message="Severity (severity), the closure date (closed_datetime) or the deadline registry is missing, so SLA classes "
                         "and timeliness read 'not available'. The run is otherwise complete.",
-                detail={"outputs": ["O4", "O10", "O32"], "inputs": [
+                detail={"outputs": ["TIMELINESS", "SLA_BANDS", "SLA_BY_CLASS"], "inputs": [
                     i for i, ok in (("severity", "severity" in self.parsed.log.columns_mapped),
                                     ("closed_datetime", "closed_datetime" in self.parsed.log.columns_mapped),
                                     ("reference_lists.deadline_registry", bool(refs.deadline_registry))) if not ok
@@ -923,9 +923,9 @@ class _Run:
         if not metrics["OUTCOME"]["available"]:
             warnings.append(BundleWarning(
                 code="section_not_available",
-                message="Status (U12) or the status values are missing, so the handling outcome and the formal "
+                message="Status (status) or the status values are missing, so the handling outcome and the formal "
                         "rejection rate read 'not available'. The run is otherwise complete.",
-                detail={"outputs": ["O27", "O28", "O29"], "inputs": [
+                detail={"outputs": ["OUTCOME", "REJECTION", "REJECTION_REASONS"], "inputs": [
                     i for i, ok in (("status", "status" in self.parsed.log.columns_mapped),
                                     ("reference_lists.status_values", bool(refs.status_values))) if not ok
                 ] or ["status"]},
@@ -1255,7 +1255,7 @@ def _labels_to_translate(metrics: dict[str, Any], umbrellas, tax, shown=None) ->
 
 def _labels_document(run_id, cases, tax, settings, umbrellas, refs) -> dict[str, Any]:
     """Per-case labels — what the platform stores, and sends back frozen next period
-    (D1–D8). D9–D12 and the analysis labels are recomputed every run; they are here for
+    (the classification labels). The handling labels and the analysis labels are recomputed every run; they are here for
     the platform's case views."""
     from .analysis.faqs import faq_entries
     from .engine.wording import PROVENANCE

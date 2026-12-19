@@ -56,25 +56,25 @@ class ChartKey(StrEnum):
     chart, which is not an error. Select by key, never by position.
     """
 
-    MONTHLY_BAR = "monthly_bar"                        # O19
-    CATEGORY_BAR = "category_bar"                      # O13
-    ACTUAL_TYPE_MIX = "actual_type_mix"                # O8
-    SERVICE_DISTRIBUTION = "service_distribution"      # O9 recorded service tag
+    MONTHLY_BAR = "monthly_bar"
+    CATEGORY_BAR = "category_bar"
+    ACTUAL_TYPE_MIX = "actual_type_mix"
+    SERVICE_DISTRIBUTION = "service_distribution"      # recorded service tag
     CRM_MAIN_SERVICE_BAR = "crm_main_service_bar"      # §3.1 the CRM's main service
-    CHANNEL_DONUT = "channel_donut"                    # O12
-    CHANNEL_COMPARISON_BAR = "channel_comparison_bar"  # O20
-    OUTCOME_DONUT = "outcome_donut"                    # O27
-    SLA_BY_CLASS_STACKED = "sla_by_class_stacked"      # O10 (locked status colours)
-    SEVERITY_MIX = "severity_mix"                      # O11
-    DEPARTMENT_DISTRIBUTION = "department_distribution"  # O14
-    FRICTIONS_BAR = "frictions_bar"                    # O15
-    PREVENTABLE_BAR = "preventable_bar"                # O18 / O31
-    CLASSIFICATION_QUALITY = "classification_quality"  # O21
-    PERIOD_COMPARISON = "period_comparison"            # O20
-    BUNDLE_BAR = "bundle_bar"                          # O22
-    BUNDLE_CATEGORY_HEATMAP = "bundle_category_heatmap"  # O23
-    TOP_ROOT_CAUSES_BAR = "top_root_causes_bar"        # O24
-    LATE_BY_BUNDLE_BAR = "late_by_bundle_bar"          # O25
+    CHANNEL_DONUT = "channel_donut"
+    CHANNEL_COMPARISON_BAR = "channel_comparison_bar"
+    OUTCOME_DONUT = "outcome_donut"
+    SLA_BY_CLASS_STACKED = "sla_by_class_stacked"      # locked status colours
+    SEVERITY_MIX = "severity_mix"
+    DEPARTMENT_DISTRIBUTION = "department_distribution"
+    FRICTIONS_BAR = "frictions_bar"
+    PREVENTABLE_BAR = "preventable_bar"                # notification opportunities / preventable cases
+    CLASSIFICATION_QUALITY = "classification_quality"
+    PERIOD_COMPARISON = "period_comparison"
+    BUNDLE_BAR = "bundle_bar"
+    BUNDLE_CATEGORY_HEATMAP = "bundle_category_heatmap"
+    TOP_ROOT_CAUSES_BAR = "top_root_causes_bar"
+    LATE_BY_BUNDLE_BAR = "late_by_bundle_bar"
     FOCUS_1_MONTHLY_BAR = "focus_1_monthly_bar"
     FOCUS_1_BUNDLE_BAR = "focus_1_bundle_bar"
     FOCUS_2_MONTHLY_BAR = "focus_2_monthly_bar"

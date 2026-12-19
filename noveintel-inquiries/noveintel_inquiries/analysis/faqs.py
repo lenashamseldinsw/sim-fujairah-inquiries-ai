@@ -7,7 +7,7 @@ FAQ coverage is the share of procedures-umbrella cases a catalogue entry answers
 the report recommends tagging each catalogue question with its volume. All three come
 from one pass over the cases, in four steps:
 
-1. **Group** (embeddings). Each case's question is its root cause (X8), else its
+1. **Group** (embeddings). Each case's question is its root cause (with root-cause extraction), else its
    redacted description. Identical texts are one unit; units are embedded and grouped
    greedily — largest first, each unit joining the group whose leader it is most
    similar to, if at least ``faq_group_similarity``, else leading a new one. Exact-string counting would not do: the
@@ -24,7 +24,7 @@ from one pass over the cases, in four steps:
    question in different words, which a single threshold cannot always tell apart.
 
 The model never states a count. Its verdicts become per-case labels — ``faq_status``,
-``faq_match``, and ``faq_id`` for the cases behind each priority FAQ (R5) — and the
+``faq_match``, and ``faq_id`` for the cases behind each priority FAQ (a FAQ's frequency is its evidence) — and the
 engine sums them (``engine.compute.faq_coverage`` / ``faq_catalogue_volume``), so a
 priority FAQ's frequency is the number of cases carrying its id.
 """

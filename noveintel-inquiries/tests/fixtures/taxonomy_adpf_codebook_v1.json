@@ -10,7 +10,7 @@
   "An English employer e-mail on the member channel answered with 'this channel is for insured members only' goes to أخرى.",
   "The January 2026 double pension payment is a distinct topical cluster with a near-standard resolution (إيداع متكرر … خطأ فني … استرجاع المبلغ); treat it as its own cause even when phrased as a complaint.",
   "Manual labels are pragmatic: match the dominant pattern rather than over-engineer a debatable case.",
-  "An out-of-remit question (another entity's benefit, a military record the fund cannot change) keeps the main service of the topic it concerns; the out-of-remit reason goes in the root cause (R6) — reviewers file it under that topic, not under أخرى."
+  "An out-of-remit question (another entity's benefit, a military record the fund cannot change) keeps the main service of the topic it concerns; the out-of-remit reason goes in the root cause (root-cause rule 6) — reviewers file it under that topic, not under أخرى."
  ],
  "recurring_situations": [
   {

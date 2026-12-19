@@ -6,7 +6,7 @@ accepted, and what will the run see?" before a caller commits to minutes of work
 
 ``generate_report`` runs the three layers (Prerequisites §0):
 
-    parse ─► classify (rules → model → review; X8: root causes → umbrellas)
+    parse ─► classify (rules → model → review; root-cause extraction: root causes → umbrellas)
           ─► analyse (frictions, notifications, guidebook gaps)
              + detect FAQs, after the umbrellas (questions and catalogue coverage, as labels)
           ─► compute (every number, on frozen labels)
@@ -799,7 +799,7 @@ class _Run:
             self._render(Language.AR, outcome_ar.narratives, self.ar_loc)
             names = {u.id: u.name_ar for u in umbrellas}
             workbook_path = self.workdir / "cases.xlsx"
-            # Owner names are staff names: carried only when agent-level reporting (X9) is on.
+            # Owner names are staff names: carried only when agent-level reporting is on.
             workbook_columns = [
                 c for c in self.parsed.log.columns_mapped
                 if c not in ("owner", "resolved_by") or self.settings.agent_level_reporting
@@ -882,15 +882,15 @@ class _Run:
         if "digital_gaps" in self.shown and not refs.guidebook:
             warnings.append(BundleWarning(
                 code="section_omitted",
-                message="No service guidebook was provided, so the S5 digital-gap table is omitted.",
-                detail={"section": "S5.1", "input": "reference_lists.guidebook"},
+                message="No service guidebook was provided, so the digital-gap table is omitted.",
+                detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
             ))
         elif "digital_gaps" in self.shown and not _has_text(refs.guidebook):
             warnings.append(BundleWarning(
                 code="section_omitted",
                 message="The service guidebook arrived without its text (only its document details), so the "
                         "digital-gap table is omitted.",
-                detail={"section": "S5.1", "input": "reference_lists.guidebook"},
+                detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
             ))
         not_computable = [i for i in self.frameworks if i["status"] == "not_computable"]
         if not_computable:

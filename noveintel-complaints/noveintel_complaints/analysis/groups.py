@@ -4,14 +4,14 @@ Topic groups — the unit the qualitative analysis reasons over and the engine c
 A complaint category is too coarse for the journey (one category holds several
 frictions: a report closed without notice, a platform error, a delay), and the
 recorded service tag is too often «أخرى» to split it. So inside each category the
-complaints are grouped by what they say: each case's text — its root cause with X8,
-else its redacted description — is embedded, and a case joins the most similar group
+complaints are grouped by what they say: each case's text — its root cause with root-cause
+extraction, else its redacted description — is embedded, and a case joins the most similar group
 leader of its category when at least ``topic_similarity`` alike, else leads a new
 group. The analysis model sees each group's size, its contact-type mix, a few redacted
-samples and, with X8, its most frequent root causes; it assigns whole groups to the
+samples and, with root-cause extraction, its most frequent root causes; it assigns whole groups to the
 items it names (a friction, a notification opportunity) and the engine sums the group
 sizes — so every count in the journey and the transformation plan is a sum of labels,
-and the model never emits a number (R6).
+and the model never emits a number (counts come from their source).
 
 Only recurring topics are sent: groups of two or more alike complaints, the largest
 first, at most ``MAX_GROUPS``. A complaint that resembles no other belongs to no group,
@@ -64,7 +64,7 @@ class CaseGroup:
 
 
 def unit_text(case: Case) -> str:
-    """What a complaint is grouped on: its root cause (X8), else the subject the classifier
+    """What a complaint is grouped on: its root cause (with root-cause extraction), else the subject the classifier
     wrote in general words, else its redacted description."""
     text = (case.root_cause or case.subject or (case.description or "")[:_UNIT_CHARS]
             or (case.resolution_text or "")[:_UNIT_CHARS])

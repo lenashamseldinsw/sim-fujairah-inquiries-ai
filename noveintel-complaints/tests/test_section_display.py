@@ -2,7 +2,7 @@
 ``options.sections``: what each section shows (CDA's ``SectionDisplay``), and the
 bundle's ``sections`` (CDA's ``ReportSectionItems``).
 
-Lena's ruling of 2026-12-18 supersedes C-12's mandatory core: any section may be hidden
+Lena's ruling of 2026-12-18 supersedes the BO's mandatory core: any section may be hidden
 but the cover and the methodology. The optional sections stay off unless an entry shows
 them. Numbered sections keep the number they have in the full report; a section's
 tables or charts can be turned off, and a sub-heading left with nothing under it goes.
@@ -94,7 +94,7 @@ class TestRequest:
 class TestReport:
     @pytest.mark.parametrize("key", BODY)
     def test_one_section_alone_prints_with_the_cover_and_the_methodology(self, reference_2025, gateway, tmp_path, key):
-        bundle, _ = _run(_request(reference_2025, english=False, x8=key in ROOT_CAUSES, sections=_only(key)), tmp_path)
+        bundle, _ = _run(_request(reference_2025, english=False, with_roots=key in ROOT_CAUSES, sections=_only(key)), tmp_path)
         assert _keys(bundle) == ([key] if key == "appendices" else [key, "methodology"])
         assert bundle.report[Language.AR]["cover"]["tiles"]
 
@@ -201,8 +201,8 @@ class TestBundleSections:
         assert list(bundle.sections) == list(ReportSection)
         off = bundle.sections[ReportSection.AI_USE_CASES]
         assert (off.status, off.absence_reason, off.display.show) == ("absent", "hidden", False)
-        x8 = bundle.sections[ReportSection.ROOT_CAUSES]
-        assert (x8.status, x8.absence_reason, x8.display.show) == ("absent", "root_cause_extraction_off", True)
+        root_causes = bundle.sections[ReportSection.ROOT_CAUSES]
+        assert (root_causes.status, root_causes.absence_reason, root_causes.display.show) == ("absent", "root_cause_extraction_off", True)
         gaps = bundle.sections[ReportSection.DIGITAL_GAPS]
         assert gaps.status == "available" and gaps.tables == []
         assert gaps.display.model_dump() == {"show": True, "show_table": False, "show_chart": True}

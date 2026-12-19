@@ -15,7 +15,7 @@ from ..narratives.rules import STYLE_RULES
 __all__ = ["analysis_system_prompt", "JOURNEY_TOOL", "FAQ_JUDGE_TOOL", "FAQ_MERGE_TOOL", "GAP_TOOL",
            "ROOT_CAUSE_CATEGORIES", "GAP_TYPES"]
 
-# A friction's root-cause category (BO v1.1 §2, X8): deterministic per friction.
+# A friction's root-cause category (BO v1.1 §2, the root-cause extraction row): deterministic per friction.
 ROOT_CAUSE_CATEGORIES = [
     "no_proactive_notification", "platform_fault", "policy_complexity", "processing_delay", "wrong_channel",
 ]

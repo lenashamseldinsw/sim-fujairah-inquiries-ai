@@ -5,10 +5,10 @@ The Domain Definition Sheet §7 routes these to Module 03's reference-list amend
 (OCL). Until that store exists the platform sends them on the request, like the
 identity pack.
 
-* **taxonomy** — the complaint categories (D2), the tenant's own. There are no client
+* **taxonomy** — the complaint categories, the tenant's own. There are no client
   presets (BO, 2026-12-18): a request that sends none is classified into the platform's
   neutral set (``engine.taxonomy.NEUTRAL_CATEGORIES``). Each category can carry the
-  rejection reason it implies (D11) and its digital-transformation potential (O13).
+  rejection reason it implies and its digital-transformation potential.
 * **deadline_registry** — the SLA classes: severity values, target, unit, KPI target.
   Without it no deadline is computed and timeliness reads "not available".
 * **status_values** — recorded status → approved / rejected / completed. Without it the
@@ -18,12 +18,12 @@ identity pack.
   category implies a reason.
 * **faq_catalogue** — optional. The tenant's published FAQs: with it each priority
   FAQ is marked published / not published; without it that column is omitted
-  (BO ruling C-18).
+  (the BO's FAQ ruling).
 * **guidebook** — optional. The service guidebook the digital-gap analysis is checked
   against. Without it the gap table is omitted with a data note.
-* **umbrellas** — optional. The tenant's confirmed umbrella set (X8), carried forward.
+* **umbrellas** — optional. The tenant's confirmed umbrella set (root-cause extraction), carried forward.
 
-``history`` is the comparison basis (R9): the platform serves the stored snapshot of
+``history`` is the comparison basis: the platform serves the stored snapshot of
 an earlier run instead of a JSON upload. Every bundle returns a ``snapshot`` shaped
 the same way, for the platform to store and send back next period.
 """
@@ -56,7 +56,7 @@ RejectionReason = Literal["duplicate", "out_of_jurisdiction"]
 
 
 class ComplaintCategory(BaseModel):
-    """D2 — one complaint category of the tenant's reference list."""
+    """One complaint category of the tenant's reference list."""
 
     name_ar: str
     name_en: str | None = None
@@ -71,33 +71,33 @@ class ComplaintCategory(BaseModel):
     )
     rejection_reason: RejectionReason | None = Field(
         default=None,
-        description="D11: a rejected complaint in this category was rejected for this "
+        description="The rejection reason: a rejected complaint in this category was rejected for this "
         "reason — 'duplicate' or 'out_of_jurisdiction'. The rule reads the category "
-        "first, then the resolution keywords (X13).",
+        "first, then the resolution keywords.",
     )
     description_ar: str | None = Field(
-        default=None, description="What the category holds, printed in the category table (O13)."
+        default=None, description="What the category holds, printed in the category table."
     )
     description_en: str | None = None
     transformability_ar: str | None = Field(
         default=None,
-        description="The category's digital-transformation potential, printed beside it (O13).",
+        description="The category's digital-transformation potential, printed beside it.",
     )
     transformability_en: str | None = None
     crm_service_aliases: list[str] = Field(
         default_factory=list,
-        description="Recorded services (U5) that settle this category in the rule chain — the "
+        description="Recorded services (``crm_service``) that settle this category in the rule chain — the "
         "category map keys on the service (BO v1.1 §3). A service listed nowhere goes to the "
         "signals and the model.",
     )
     status_values: list[str] = Field(
         default_factory=list,
-        description="Recorded statuses (U12) that settle this category before anything else, "
+        description="Recorded statuses (``status``) that settle this category before anything else, "
         "e.g. a formal rejection for the duplicate category.",
     )
     markers: list[str] = Field(
         default_factory=list,
-        description="Words in the resolution (U3) that settle this category on their own.",
+        description="Words in the resolution (``resolution_text``) that settle this category on their own.",
     )
 
 
@@ -133,7 +133,7 @@ class ComplaintTaxonomy(BaseModel):
 
 
 class FaqEntry(BaseModel):
-    """One question the tenant has published (the optional FAQ catalogue, C-18)."""
+    """One question the tenant has published (the optional FAQ catalogue)."""
 
     question_ar: str
     answer_ar: str | None = None
@@ -154,7 +154,7 @@ class GuidebookEntry(BaseModel):
 
 
 class Guidebook(BaseModel):
-    """The tenant's service guidebook (the digital-gap reference, O16).
+    """The tenant's service guidebook (the digital-gap reference).
 
     Accepts the generic shape (``entries``) or the extracted-guidebook shape
     (``document`` / ``sections`` / ``services`` / ``faq``) unchanged.
@@ -268,7 +268,7 @@ class PeriodSnapshot(BaseModel):
 
 
 class History(BaseModel):
-    """Stored runs to compare against (R9). The platform serves these."""
+    """Stored runs to compare against. The platform serves these."""
 
     previous_period: PeriodSnapshot | None = None
     same_period_last_year: PeriodSnapshot | None = None

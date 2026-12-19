@@ -1,16 +1,17 @@
 """
-The companion workbook — the run's cases, declared and identity-free (R3, R10).
+The companion workbook — the run's cases, declared and identity-free.
 
-The layout the client accepted (BO ruling C-9): a summary; every case; one sheet per
+The layout the client accepted (the BO's workbook ruling): a summary; every case; one sheet per
 complaint category; and, after them, the mis-routed contacts, the cases without a
 category and the deep-reviewed cases. Column order is declared: the universal columns
-the tenant sent, in U-id order, then the derived columns D1–D12 and the audit fields.
+the tenant sent, in the universal columns' order, then the derived columns (the labels
+and the handling rules) and the audit fields.
 No sensitive column exists here to write — identity was excluded at ingest — and the
 free text is the redacted text the classifier saw.
 
 Every in-scope case appears in exactly one category sheet (or the unclassified one),
 and every mis-routed contact in the mis-routed sheet, so those sheets sum to the cover
-total (R2).
+total.
 """
 from __future__ import annotations
 
@@ -39,29 +40,30 @@ _UNIVERSAL_ATTR = {
     "updated_datetime": "updated",
 }
 
-WORKBOOK_DERIVED_COLUMNS: list[tuple[str, str]] = [
-    ("D1", "نوع التواصل الفعلي"),
-    ("D2", "نوع الشكوى"),
-    ("D3", "سبب التصنيف"),
-    ("D4", "وارد في غير مساره"),
-    ("D5", "ثقة التصنيف"),
-    ("D6", "مصدر التصنيف"),
-    ("D7", "السبب الجذري"),
-    ("D8", "الحزمة الموضوعية"),
-    ("D9", "فئة مستوى الخدمة"),
-    ("D10", "نتيجة المعالجة"),
-    ("D11", "سبب الرفض"),
-    ("D12", "ورد لفظ التكرار في الرد"),
-    ("SLA", "أُغلقت ضمن المهلة (محتسبة)"),
-    ("OVR", "متأخرة في نهاية الفترة"),
-    ("FRC", "نقطة الاحتكاك"),
-    ("NTF", "فرصة الإشعار الاستباقي"),
-    ("FAQ", "السؤال الشائع ذو الأولوية"),
-    ("FAQP", "منشور في الأسئلة المعتمدة"),
-    ("REV", "خضعت للمراجعة المعمّقة"),
-    ("LOW", "ثقة منخفضة بعد المراجعة"),
-    ("DUP", "منسوخة من حالة مطابقة"),
-    ("FIX", "التصحيحات الآلية"),
+# The derived columns, after the universal ones.
+WORKBOOK_DERIVED_COLUMNS: list[str] = [
+    "نوع التواصل الفعلي",
+    "نوع الشكوى",
+    "سبب التصنيف",
+    "وارد في غير مساره",
+    "ثقة التصنيف",
+    "مصدر التصنيف",
+    "السبب الجذري",
+    "الحزمة الموضوعية",
+    "فئة مستوى الخدمة",
+    "نتيجة المعالجة",
+    "سبب الرفض",
+    "ورد لفظ التكرار في الرد",
+    "أُغلقت ضمن المهلة (محتسبة)",
+    "متأخرة في نهاية الفترة",
+    "نقطة الاحتكاك",
+    "فرصة الإشعار الاستباقي",
+    "السؤال الشائع ذو الأولوية",
+    "منشور في الأسئلة المعتمدة",
+    "خضعت للمراجعة المعمّقة",
+    "ثقة منخفضة بعد المراجعة",
+    "منسوخة من حالة مطابقة",
+    "التصحيحات الآلية",
 ]
 
 _YES, _NO = "نعم", "لا"
@@ -129,9 +131,7 @@ def write_workbook(path: Path, cases: list[Case], columns: list[str], metrics: d
     header_fill = PatternFill("solid", fgColor=primary.lstrip("#").upper())
     header_font = Font(bold=True, color="FFFFFF")
     universal = [c for c in columns if c in _UNIVERSAL_ATTR]
-    headers = [f"{COLUMN_BY_NAME[c].uid} {COLUMN_BY_NAME[c].label_ar}" for c in universal] + [
-        f"{uid} {label}" for uid, label in WORKBOOK_DERIVED_COLUMNS
-    ]
+    headers = [COLUMN_BY_NAME[c].label_ar for c in universal] + WORKBOOK_DERIVED_COLUMNS
     class_names = {c["key"]: c["name_ar"] for c in metrics["SLA_REGISTRY"]["classes"]}
 
     wb = Workbook()

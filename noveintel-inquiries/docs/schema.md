@@ -362,7 +362,8 @@ classification map — are retired: disabled in the service's section registry, 
 run produces them, and absent from `ReportSection`, so no request can ask for them.
 
 `{ document_name, language, rtl, entity, period, cover, metadata, sections[] }`. `cover`
-has `id` `cover` (`tiles` O1–O6, both totals labelled — R7). Each section has `id`, `key`
+has `id` `cover` (`tiles` O1–O6 and `extra_tiles`, each `{ label, value }`, both totals
+labelled — R7; a tile carries no requirement code — it had an `output_id` until 2026-12-20). Each section has `id`, `key`
 (`ReportSection`), `title`, and any of `content`, `bullets`, `tables` (`columns`, `rows`),
 `charts`, `notes`, `subsections`. In the English report, a table printing a name with no
 English is `{ "withheld": true, "note" }` and its chart `{ "key", "withheld": true,
@@ -449,7 +450,7 @@ Keys: `classification_mix` (O7), `actual_type_mix` (O8), `service_distribution` 
 |---|---|
 | `report` | `{ ar, en? }` Word documents. |
 | `report_data` | `{ ar, en? }` the report JSON they were drawn from. |
-| `workbook` | The companion workbook (R10): summary · all cases · one sheet per actual contact type · reclassification · deep review · out of scope (Domain 02) · with a catalogue, «حجم الأسئلة المعتمدة» — every approved FAQ with its case volume. Columns: the universal columns sent (by U-id), then D1, D1b, D2a, D2, D3, D4, D5, D6, D7, D8, deep-reviewed, low-confidence, copied-from-duplicate, priority FAQ (`FAQ`), catalogue coverage (`FAQS`), the catalogue question that answers it (`FAQM`), corrections. No identity column; redacted text. |
+| `workbook` | The companion workbook (R10): summary · all cases · one sheet per actual contact type · reclassification · deep review · out of scope (Domain 02) · with a catalogue, «حجم الأسئلة المعتمدة» — every approved FAQ with its case volume. Columns: the universal columns sent (in U-id order), then D1, D1b, D2a, D2, D3, D4, D5, D6, D7, D8, deep-reviewed, low-confidence, copied-from-duplicate, priority FAQ, catalogue coverage, the catalogue question that answers it, corrections. Each header is the column's Arabic label alone, without its code; D2a and D2 read «الخدمة الرئيسية المصنفة» and «التصنيف الفرعي المصنف», so they differ from U6 and U16. No identity column; redacted text. |
 | `labels` | Per-case labels JSON: `label_*` fields, `misclassified`, `deep_reviewed`, `low_confidence`, `duplicate_of`, `faq_id`, `faq_status`, `faq_catalogue_question`, `corrections` — what the platform stores and sends back next period as frozen labels. |
 
 `DocumentRef`: `container`, `key`, `filename`, `content_type`, `size_bytes`, `url`,

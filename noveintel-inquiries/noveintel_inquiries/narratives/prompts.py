@@ -10,13 +10,13 @@ The ADPF prompt is used as written, with three changes, each because following t
 original literally would make the report contradict itself:
 
 1. ``intro_statement`` summarised "the report's five sections" — the ADPF report has
-   five. This report is the Definition Sheet's nine sections (plus S10–S11 with X8),
+   five. This report is the Definition Sheet's nine sections (plus the two root-cause sections with root-cause extraction),
    so it summarises the sections listed in ``REPORT_SECTIONS``.
-2. When root-cause extraction (X8) is off, the root-cause and bundle instructions are
+2. When root-cause extraction is off, the root-cause and bundle instructions are
    left out and those fields are named as empty — the ADPF prompt's own rule
-   ("When X8 is off, the prompts' root-cause and bundle instructions are omitted").
+   ("When root-cause extraction is off, the prompts' root-cause and bundle instructions are omitted").
 3. The nine-section report has prose the ADPF schema has no field for (the
-   recorded-vs-actual reading, S4–S7). Those fields are added at the end under the
+   recorded-vs-actual reading, the journey, gap, transformation and AI-use-case sections). Those fields are added at the end under the
    same rules, in ``SectionNarratives``.
 
 The KPI rule, the banned words and the hard rules are unchanged; the tenant vocabulary is gone (BO, 2026-12-18).

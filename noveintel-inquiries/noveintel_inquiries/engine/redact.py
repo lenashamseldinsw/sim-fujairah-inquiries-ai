@@ -11,7 +11,7 @@ Pattern-based redaction of free text cannot be perfect — a name typed with no 
 around it looks like any other word — so it is backed by the one source that is
 exact: the row's own sensitive columns. The customer name, ID number and mobile the
 export carried for this case are replaced wherever they occur in this case's text,
-before the columns themselves are dropped (BR-34/35, R3).
+before the columns themselves are dropped (BR-34/35; identity never leaves ingest).
 
 URLs are kept: a link in the resolution is evidence the case was answered with
 information, which is what the codebook's contact-type test reads.

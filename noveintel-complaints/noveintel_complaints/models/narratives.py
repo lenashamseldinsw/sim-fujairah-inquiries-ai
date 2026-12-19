@@ -75,7 +75,7 @@ class Initiative(BaseModel):
     horizon: Horizon
     bundle_ref: str = Field(
         description="The reference this initiative addresses — a friction, notification, "
-        "FAQ or gap id from the context's INITIATIVE_SOURCES, or an umbrella id with X8."
+        "FAQ or gap id from the context's INITIATIVE_SOURCES, or an umbrella id with root-cause extraction."
     )
     addresses_cases: int = Field(
         ge=0, description="Filled from the referenced item's count by the engine."
@@ -100,10 +100,10 @@ class ComplaintsReportNarratives(BaseModel):
     monthly_narrative: str
     category_narrative: str
     channel_narrative: str
-    handling_outcome_narrative: str = Field(description="Empty without a status column (U12).")
+    handling_outcome_narrative: str = Field(description="Empty without a status column.")
     rejection_reasons_narrative: str = Field(description="Empty when no complaint was formally rejected.")
-    timeliness_narrative: str = Field(description="Empty without severity (U7) or closure dates (U10).")
-    departments_narrative: str = Field(description="Empty without a department column (U13).")
+    timeliness_narrative: str = Field(description="Empty without severity or closure dates.")
+    departments_narrative: str = Field(description="Empty without a department column.")
     misrouted_narrative: str
     category_focus_narratives: list[CategoryFocusNarrative]
     root_causes_intro: str

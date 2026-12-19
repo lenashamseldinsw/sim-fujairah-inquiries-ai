@@ -1,27 +1,27 @@
 """
 Layer 1, second half — ``compute()``: every number the report prints.
 
-Pure: the run's case set ``S`` (frozen labels and D9–D12 on every case) in, a dict of
+Pure: the run's case set ``S`` (frozen labels and the handling labels on every case) in, a dict of
 keys out. No model call. The narrative writer receives this and nothing else, and
 every figure in its prose must equal a value here (numeric fidelity — hard gate).
 
-**One denominator (R2).** ``S`` is the recorded complaints after artefact rows and
+**One denominator.** ``S`` is the recorded complaints after artefact rows and
 duplicates — the parse log accounts for everything outside it. The handling outcome,
-the SLA, the channels and the departments read all of ``S``. The category map (O13)
+the SLA, the channels and the departments read all of ``S``. The category map
 reads the in-scope cases — complaints, incidents and service requests — and the
-mis-routed contacts (O3: inquiries, suggestions, praise) are counted beside it, so the
+mis-routed contacts (inquiries, suggestions, praise) are counted beside it, so the
 cover total = Σ category table + mis-routed = Σ the workbook's category sheets and its
 mis-routed sheet.
 
 The outputs are the BO's (*Differences from the Inquiries Implementation* v1.1 §6):
-O1 total · O2 closed/open · O3 mis-routed · O4 on-time closure, from the timestamps
-over closed cases, with the CRM's own flag beside it · O5 digital share · O6 top
-category · O8 actual contact types · O9 services · O10 SLA bands per class · O11
-severity · O12 channels · O13 categories · O14 departments · O19 monthly · O20
-comparison · O21 classification quality · O22–O26 root causes (X8) · O27 handling
-outcome · O28 formal rejection rate · O29 rejection reasons · O30 duplicate indicator ·
-O32 SLA compliance by class · O33 satisfaction. O31 (preventable cases) and the FAQ
-and journey tables are summed from the analysis labels afterwards (``preventable``).
+total · closed/open · mis-routed · on-time closure, from the timestamps over closed
+cases, with the CRM's own flag beside it · digital share · top category · actual
+contact types · services · SLA bands per class · severity · channels · categories ·
+departments · monthly · comparison · classification quality · root causes (with
+root-cause extraction) · handling outcome · formal rejection rate · rejection reasons ·
+duplicate indicator · SLA compliance by class · satisfaction. The preventable cases and
+the FAQ and journey tables are summed from the analysis labels afterwards
+(``preventable``).
 
 Labels are canonical Arabic names; ``engine.localize`` renders them in English.
 """
@@ -61,7 +61,7 @@ __all__ = [
     "sla_target_label",
 ]
 
-UNSPECIFIED = "unspecified"  # D9 / D10 key for a value the registry or vocabulary does not name
+UNSPECIFIED = "unspecified"  # SLA-class / outcome key for a value the registry or vocabulary does not name
 
 _SEVERITY_RELABEL = {
     "طلب عادي": "طلب روتيني",
@@ -173,9 +173,9 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     statuses = inputs.reference.status_vocabulary()
     out: dict[str, Any] = {}
     umbrella_by_id = {u.id: u for u in inputs.umbrellas}
-    x8 = settings.root_cause_extraction or any(c.bundle for c in cases)
+    with_roots = settings.root_cause_extraction or any(c.bundle for c in cases)
 
-    # ── O3 · Mis-routed contacts and O8 · actual contact types ─────────────────
+    # ── Mis-routed contacts and actual contact types ───────────────────────────
     misrouted = [c for c in cases if c.misrouted]
     by_type = Counter(c.contact_type for c in misrouted)
     out["MISROUTED"] = {
@@ -200,7 +200,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         actual["pct"].append(pct(untyped, S))
     out["ACTUAL_TYPE"] = actual
 
-    # ── O13 · Complaint categories over the in-scope cases ─────────────────────
+    # ── Complaint categories over the in-scope cases ───────────────────────────
     scope_total = len(scope_cases)
     category_counter = Counter(c.category for c in L_cases)
     category = _dist(category_counter, scope_total)
@@ -216,7 +216,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     category["base"] = scope_total
     out["CATEGORY"] = category
 
-    # ── O9 · Recorded services, and the CRM's main service ─────────────────────
+    # ── Recorded services, and the CRM's main service ──────────────────────────
     if has("crm_service"):
         out["SERVICE"] = _dist(Counter((c.crm_service_ar or c.crm_service or "—") for c in cases), S)
         # The English recorded beside the value, else the value itself when it is not
@@ -230,7 +230,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     if has("crm_service_group"):
         out["CRM_MAIN_SERVICE"] = _dist(Counter(c.crm_service_group or "—" for c in cases), S)
 
-    # ── O12 / O5 · Channels ────────────────────────────────────────────────────
+    # ── Channels and the digital share ─────────────────────────────────────────
     has_channel = has("channel")
     channel_counter = Counter(c.channel or "—" for c in cases) if has_channel else Counter()
     channel = _dist(channel_counter, S)
@@ -240,7 +240,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     channel["digital_cases"] = digital
     out["CHANNEL"] = channel
 
-    # ── O19 · Monthly ──────────────────────────────────────────────────────────
+    # ── Monthly ────────────────────────────────────────────────────────────────
     month_counter = Counter((c.opened.year, c.opened.month) for c in cases if c.opened)
     months = sorted(month_counter)
     monthly_values = [month_counter[m] for m in months]
@@ -257,12 +257,12 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "undated": S - sum(monthly_values),
     }
 
-    # ── O11 · Severity ─────────────────────────────────────────────────────────
+    # ── Severity ───────────────────────────────────────────────────────────────
     has_severity = has("severity")
     if has_severity:
         out["SEVERITY"] = _dist(Counter(_SEVERITY_RELABEL.get(c.severity, c.severity) or "—" for c in cases), S)
 
-    # ── O2 · Closed and open ───────────────────────────────────────────────────
+    # ── Closed and open ────────────────────────────────────────────────────────
     has_closed = has("closed_datetime")
     closed_cases = [c for c in cases if c.is_closed]
     closed = len(closed_cases)
@@ -274,7 +274,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "open_pct": pct(S - closed, S) if has_closed else None,
     }
 
-    # ── O27 · Handling outcome — exclusive, summing to S ───────────────────────
+    # ── Handling outcome — exclusive, summing to S ─────────────────────────────
     has_status = has("status") and bool(statuses.approved or statuses.rejected or statuses.completed)
     outcome_counter = Counter(c.outcome or UNSPECIFIED for c in cases)
     outcome_keys = [k for k in OUTCOMES if k != UNSPECIFIED or outcome_counter.get(k)]
@@ -286,7 +286,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "pct": [pct(outcome_counter.get(k, 0), S) for k in outcome_keys],
     }
 
-    # ── O28 · Formal rejection rate — the status, open or not (C-1) ────────────
+    # ── Formal rejection rate — the status, open or not ────────────────────────
     rejected = [c for c in cases if c.status_rejected]
     duplicate_category = [c for c in cases if tax.rejection_reason(c.category) == "duplicate"]
     out["REJECTION"] = {
@@ -300,7 +300,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "duplicate_category_pct": pct(len(duplicate_category), S),
     }
 
-    # ── O29 · Rejection reasons (D11) ──────────────────────────────────────────
+    # ── Rejection reasons ──────────────────────────────────────────────────────
     reason_counter = Counter(c.rejection_reason for c in rejected if c.rejection_reason)
     reason_keys = [k for k in REJECTION_REASON_LABELS if reason_counter.get(k)] + [
         k for k in reason_counter if k not in REJECTION_REASON_LABELS
@@ -313,7 +313,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "total": len(rejected),
     }
 
-    # ── O30 · Duplicate indicator ──────────────────────────────────────────────
+    # ── Duplicate indicator ────────────────────────────────────────────────────
     keyword = [c for c in cases if c.duplicate_flag]
     out["DUPLICATES"] = {
         "category_count": len(duplicate_category),
@@ -324,10 +324,10 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "keywords": list(settings.duplicate_keywords),
     }
 
-    # ── O4 / O10 / O32 · Timeliness against the SLA registry ───────────────────
+    # ── Timeliness against the SLA registry ────────────────────────────────────
     out.update(_timeliness(cases, sla_classes, has_severity, has_closed, has("sla_status")))
 
-    # ── X16 · Acknowledgement ──────────────────────────────────────────────────
+    # ── Acknowledgement ────────────────────────────────────────────────────────
     if has("accepted_datetime") and settings.acknowledgement_target_hours:
         acknowledged = [c for c in cases if c.opened and c.accepted]
         within = sum(
@@ -344,7 +344,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
     else:
         out["ACKNOWLEDGEMENT"] = {"available": False, "target_hours": settings.acknowledgement_target_hours}
 
-    # ── O33 · Satisfaction ─────────────────────────────────────────────────────
+    # ── Satisfaction ───────────────────────────────────────────────────────────
     result, target = settings.satisfaction_result_pct, settings.satisfaction_target_pct
     out["SATISFACTION"] = {
         "measured": result is not None,
@@ -353,7 +353,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "met": (result >= target) if result is not None and target is not None else None,
     }
 
-    # ── O14 · Departments ──────────────────────────────────────────────────────
+    # ── Departments ────────────────────────────────────────────────────────────
     if has("department"):
         dept = _dist(Counter(c.department or "—" for c in cases), S)
         dept["dominant_category"] = {}
@@ -362,8 +362,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
             dept["dominant_category"][name] = _top(members)
         out["DEPARTMENT"] = dept
 
-    # ── O22–O26 · Root causes and umbrellas (X8) ───────────────────────────────
-    if x8:
+    # ── Root causes and umbrellas (root-cause extraction) ──────────────────────
+    if with_roots:
         out.update(_root_causes(L_cases, inputs.umbrellas, inputs.umbrella_set_version, category, settings, L))
 
     # ── Late share per category (where the SLA misses concentrate) ─────────────
@@ -380,9 +380,9 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         }
 
     # ── Events ─────────────────────────────────────────────────────────────────
-    out["EVENTS"] = _events(L_cases, umbrella_by_id, settings, x8)
+    out["EVENTS"] = _events(L_cases, umbrella_by_id, settings, with_roots)
 
-    # ── O21 · Classification quality ───────────────────────────────────────────
+    # ── Classification quality ─────────────────────────────────────────────────
     prov = Counter(c.provenance for c in cases if c.provenance)
     prov_items = prov.most_common()
     confidences = [c.confidence for c in cases if c.confidence is not None]
@@ -403,7 +403,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "unclassified": unclassified,
     }
 
-    # ── X9 · Agents ────────────────────────────────────────────────────────────
+    # ── Agents (agent-level reporting) ─────────────────────────────────────────
     if settings.agent_level_reporting and has("owner"):
         import re
 
@@ -444,7 +444,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "digital_cases": digital if has_channel else None,
         "top_category": {"name": top[0], "count": top[1], "pct": pct(top[1], scope_total)} if top else None,
         "categories": len([k for k in category_counter if k]),
-        "bundles": len(inputs.umbrellas) if x8 else None,
+        "bundles": len(inputs.umbrellas) if with_roots else None,
         "report_period": inputs.period.label_ar,
         "report_period_en": inputs.period.label_en,
         "period_date_range": f"{inputs.period.start:%d/%m/%Y} – {inputs.period.end:%d/%m/%Y}",
@@ -476,7 +476,7 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "status_vocabulary": statuses.model_dump(),
     }
 
-    # ── O20 · Comparison (R9) ──────────────────────────────────────────────────
+    # ── Comparison (against history) ───────────────────────────────────────────
     snap = snapshot_of(out, inputs.period)
     previous = _previous(inputs.history, settings)
     if previous:
@@ -493,8 +493,9 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
 
 def _timeliness(cases: list[Case], sla_classes: list, has_severity: bool, has_closed: bool,
                 has_flag: bool) -> dict[str, Any]:
-    """O4 (overall and per class), O10 (bands per class), O32 (compliance by class), and
-    the CRM flag as a separate figure over the same closed cases (C-2)."""
+    """On-time closure (overall and per class), the SLA bands per class, SLA compliance by
+    class, and the CRM flag as a separate figure over the same closed cases (the BO's
+    CRM-flag ruling)."""
     available = has_severity and has_closed and bool(sla_classes)
     closed = [c for c in cases if c.is_closed]
     measured = [c for c in closed if c.on_time is not None]
@@ -555,7 +556,7 @@ def _timeliness(cases: list[Case], sla_classes: list, has_severity: bool, has_cl
                 "available": has_flag and bool(flagged),
                 "flagged": len(flagged),
                 "on_time": flag_on_time,
-                # Over the closed cases, like O4: a closed case the CRM left unflagged
+                # Over the closed cases, like on-time closure: a closed case the CRM left unflagged
                 # is not counted on time (Lena's ruling, 2026-11-16).
                 "on_time_pct": pct(flag_on_time, len(closed)) if has_flag and flagged else None,
                 "closed": len(closed),
@@ -573,7 +574,7 @@ def _timeliness(cases: list[Case], sla_classes: list, has_severity: bool, has_cl
     }
 
 
-# ── Root causes (X8) ─────────────────────────────────────────────────────────
+# ── Root causes (root-cause extraction) ────────────────────────────────────────
 
 
 def _root_causes(L_cases, umbrellas, set_version, category, settings, L) -> dict[str, Any]:
@@ -661,12 +662,12 @@ def _top(counter: Counter) -> str:
     return counter.most_common(1)[0][0] if counter else ""
 
 
-# ── O31 · Preventable cases — summed from the analysis labels ────────────────
+# ── Preventable cases — summed from the analysis labels ────────────────────────
 
 
 def preventable(cases: list[Case], notifications: list[dict[str, Any]]) -> dict[str, Any]:
-    """O31 — the distinct cases a proactive notification would have prevented: the cases
-    carrying a notification label, counted once (C-10, closed 2026-11-11). The model
+    """The preventable cases — the distinct cases a proactive notification would have prevented: the cases
+    carrying a notification label, counted once (the BO's preventable-count ruling, closed 2026-11-11). The model
     assigned case groups to opportunities; this counts."""
     S = len(cases)
     labelled = [c for c in cases if c.notification_id]
@@ -679,12 +680,12 @@ def preventable(cases: list[Case], notifications: list[dict[str, Any]]) -> dict[
     }
 
 
-def _events(L_cases, umbrellas, settings: TenantSettings, x8: bool) -> list[dict[str, Any]]:
+def _events(L_cases, umbrellas, settings: TenantSettings, with_roots: bool) -> list[dict[str, Any]]:
     clusters: dict[str, Counter] = defaultdict(Counter)
     for c in L_cases:
         if not c.opened:
             continue
-        key = (umbrellas[c.bundle].name_ar if c.bundle in umbrellas else c.bundle) if x8 and c.bundle else c.category
+        key = (umbrellas[c.bundle].name_ar if c.bundle in umbrellas else c.bundle) if with_roots and c.bundle else c.category
         if key:
             clusters[key][(c.opened.year, c.opened.month)] += 1
     theta = settings.event_threshold_pct / 100
@@ -706,7 +707,7 @@ def _events(L_cases, umbrellas, settings: TenantSettings, x8: bool) -> list[dict
     return events[:8]
 
 
-# ── Snapshot and comparison (R9) ─────────────────────────────────────────────
+# ── Snapshot and comparison ────────────────────────────────────────────────────
 
 
 def snapshot_of(out: dict[str, Any], period: Period) -> PeriodSnapshot:

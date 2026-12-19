@@ -5,7 +5,7 @@ The Full Report Prompt's narrative system prompts (§1 Arabic, §2 English) and 
 hard rules (§5) are the source, with the complaints delta (BO v1.1 §8): the fixed
 terms are the complaints ones, and two hard rules are added — no rejection or SLA
 figure except from the engine's handling outcome, rejection rate and SLA-by-class
-outputs (O27/O28/O32), and mis-routed contacts named by redacted id only. Every prompt
+outputs, and mis-routed contacts named by redacted id only. Every prompt
 in this service that writes text the report prints — the narrative writer, and the
 analysis prompts that name frictions, FAQs, gaps and notification opportunities —
 includes this block, so no two prompts can disagree on wording, numbers or tone.

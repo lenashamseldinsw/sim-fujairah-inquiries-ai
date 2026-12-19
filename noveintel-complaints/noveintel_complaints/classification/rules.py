@@ -5,7 +5,7 @@ The codebook's golden rule: read **two fields only**, the description (H) and th
 resolution (I). The resolution outranks the description when they disagree — classify
 by what was actually handled. The CRM's service tag and recorded type are never truth.
 
-Contact type (D1), by the four-level decision tree the complaints methodology uses:
+Contact type, by the four-level decision tree the complaints methodology uses:
 
 1. dissatisfaction, a reported failure, a formal report or an objection → a
    **complaint** — even when the text also asks for an action; a reported technical
@@ -17,16 +17,16 @@ Contact type (D1), by the four-level decision tree the complaints methodology us
    behind it → a **suggestion**.
 
 Everything here arrived as a recorded complaint, so a text the rules cannot read
-stays a complaint at low confidence and goes to the model. The category (D2), in the
+stays a complaint at low confidence and goes to the model. The category, in the
 order the reference list allows: a recorded status the list names (a formal rejection
 → the duplicate category); a marker word in the resolution («مكرر»); the recorded
 service, when the list maps it — the category map keys on the service (BO v1.1 §3);
-a sub-classification hint (U16) naming a category; then the categories' signals,
+a sub-classification hint (``sub_classification_hint``) naming a category; then the categories' signals,
 counted in H and I with the resolution weighted higher. A tenant whose list maps no
 status, marker or service gets the signals and the model alone.
 
-Each tier returns a confidence. The run sends anything below X5 to the model; the
-thresholds live in the settings, never here (R11).
+Each tier returns a confidence. The run sends anything below the model threshold to the model; the
+thresholds live in the settings, never here (thresholds are settings).
 """
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ class RuleResult:
 
 
 def _contact_type(desc: str, res: str) -> tuple[str, float, str]:
-    """(D1 key, confidence, reason) from H and I, by the decision tree."""
+    """(contact-type key, confidence, reason) from H and I, by the decision tree."""
     complaint = count_hits(desc, _COMPLAINT)
     report = count_hits(desc, _FORMAL_REPORT)
     fault = count_hits(desc, _FAULT)
@@ -90,7 +90,7 @@ def _contact_type(desc: str, res: str) -> tuple[str, float, str]:
     if fault:
         return "incident", 0.7, "الوصف يُبلّغ عن عطل أو خطأ في النظام دون استياء."
     # Thanks closing a complaint is courtesy, not praise: the rules only suggest a
-    # compliment or a suggestion, below X5, and the model confirms it.
+    # compliment or a suggestion, below the model threshold, and the model confirms it.
     if thanks and not (question or action) and len(desc) < 200:
         return "compliment", 0.6, "الوصف يعبّر عن الشكر والتقدير دون شكوى."
     if suggest:

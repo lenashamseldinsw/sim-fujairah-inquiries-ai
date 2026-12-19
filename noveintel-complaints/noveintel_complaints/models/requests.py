@@ -2,18 +2,19 @@
 The input payload for a complaints analysis run.
 
 The request carries the data itself — mapping and file parsing happen upstream in the
-platform's data home — plus the tenant's settings (X1–X16), its reference lists, the
+platform's data home — plus the tenant's settings, its reference lists, the
 stored history the comparison reads, and the identity pack.
 
 ``missing_required_fields`` is the one place "required" is decided. For complaints the
-required set is the columns U1 · U2 · U3 · U5 · U9 (BO v1.1 §3); every setting and
+required set is the columns case id, description, resolution, recorded service and
+opened date-time (BO v1.1 §3); every setting and
 reference list has a default. A missing column comes back as one
 ``missing_required_columns`` answer:
 
-    The following input field(s) were missing or unmapped: case_id (U1 · رقم الطلب),
-    crm_service (U5 · الخدمة / Recorded service).
+    The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID),
+    crm_service (الخدمة / Recorded service).
 
-Severity (U7) and status (U12) are required in substance for timeliness and the
+Severity and status are required in substance for timeliness and the
 handling outcome; without them those subsections say "not available" and the run
 goes on.
 """
@@ -77,7 +78,7 @@ class AnalysisOptions(BaseModel):
         "refused), and at least one other section must stay shown. With the appendices "
         "hidden the methodology prints alone. Numbered sections keep their numbers when one "
         "is hidden or has no data, so the gap shows. ``category_focus`` and ``root_causes`` "
-        "also need root-cause extraction (X8); shown without it they are left out with a "
+        "also need root-cause extraction; shown without it they are left out with a "
         "``section_omitted`` warning. An unknown section or flag is refused.",
     )
 
@@ -202,7 +203,7 @@ class GenerateComplaintsReportRequest(BaseModel):
     )
     settings: TenantSettings = Field(
         default_factory=TenantSettings,
-        description="The tenant's context fields X1–X16. Each has its documented default.",
+        description="The tenant's context fields. Each has its documented default.",
     )
     reference_lists: ReferenceLists = Field(
         default_factory=ReferenceLists,
@@ -229,11 +230,10 @@ class MissingField:
     """One required input that did not arrive."""
 
     field: str
-    uid: str
     label: str
 
     def describe(self) -> str:
-        return f"{self.field} ({self.uid} · {self.label})"
+        return f"{self.field} ({self.label})"
 
 
 def missing_required_fields(request: GenerateComplaintsReportRequest) -> list[MissingField]:
@@ -247,13 +247,13 @@ def missing_required_fields(request: GenerateComplaintsReportRequest) -> list[Mi
         supplied |= record.supplied_columns()
 
     missing = [
-        MissingField(spec.name, spec.uid, f"{spec.label_ar} / {spec.label_en}")
+        MissingField(spec.name, f"{spec.label_ar} / {spec.label_en}")
         for spec in REQUIRED_COLUMNS
         if spec.name not in supplied
     ]
-    for name, (uid, label) in REQUIRED_SETTINGS.items():
+    for name, label in REQUIRED_SETTINGS.items():
         if getattr(request.settings, name) is None:
-            missing.append(MissingField(f"settings.{name}", uid, label))
+            missing.append(MissingField(f"settings.{name}", label))
     return missing
 
 

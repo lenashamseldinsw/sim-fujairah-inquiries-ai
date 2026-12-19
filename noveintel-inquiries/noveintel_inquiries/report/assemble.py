@@ -370,7 +370,7 @@ def assemble_report(
             section["id"] = key
         _number_subsections(section)
         sections.append(section)
-    # The methodology (R1) always prints: alone, when the appendices are hidden.
+    # The methodology always prints: alone, when the appendices are hidden.
     if RS.APPENDICES.value not in keep:
         methodology = _methodology(p)
         methodology["id"] = methodology["key"] = METHODOLOGY
@@ -408,31 +408,31 @@ def assemble_report(
 def _cover(p: _Page) -> dict:
     b, n, lang, kpi, entity, period, settings = p.b, p.n, p.lang, p.kpi, p.entity, p.period, p.settings
     tiles = [
-        (b.t("kpi_total"), fmt_int(kpi["total_cases"]), "O1"),
+        (b.t("kpi_total"), fmt_int(kpi["total_cases"])),
     ]
     if kpi.get("closed_cases") is not None:
-        tiles.append((b.t("kpi_closed"), fmt_int(kpi["closed_cases"]), "O2"))
+        tiles.append((b.t("kpi_closed"), fmt_int(kpi["closed_cases"])))
     if kpi.get("reclassification_rate") is not None:
-        tiles.append((b.t("kpi_reclass"), fmt_pct(kpi["reclassification_rate"]), "O3"))
+        tiles.append((b.t("kpi_reclass"), fmt_pct(kpi["reclassification_rate"])))
     if kpi.get("within_deadline_pct") is not None:
-        tiles.append((b.t("kpi_within"), fmt_pct(kpi["within_deadline_pct"]), "O4"))
+        tiles.append((b.t("kpi_within"), fmt_pct(kpi["within_deadline_pct"])))
     if kpi.get("digital_share_pct") is not None:
-        tiles.append((b.t("kpi_digital"), fmt_pct(kpi["digital_share_pct"]), "O5"))
+        tiles.append((b.t("kpi_digital"), fmt_pct(kpi["digital_share_pct"])))
     if kpi.get("top_service"):
         short = n.top_service_short or b.L(kpi["top_service"]["name"])
         if short:
-            tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_service']['pct'])})", "O6"))
+            tiles.append((b.t("kpi_top"), f"{short} ({fmt_pct(kpi['top_service']['pct'])})"))
         else:   # a name with no English: the tile is left out of the English cover
             b.withheld[id(b)] = b.unnamed({"main_services": [kpi["top_service"]["name"]]})
     extras = [
-        (b.t("kpi_classified"), f"{fmt_int(kpi['classified'])} ({fmt_pct(kpi['classified_pct'])})", None),
-        (b.t("kpi_main"), fmt_int(kpi["main_services"]), None),
-        (b.t("kpi_sub"), fmt_int(kpi["sub_classes"]), None),
+        (b.t("kpi_classified"), f"{fmt_int(kpi['classified'])} ({fmt_pct(kpi['classified_pct'])})"),
+        (b.t("kpi_main"), fmt_int(kpi["main_services"])),
+        (b.t("kpi_sub"), fmt_int(kpi["sub_classes"])),
     ]
     if kpi.get("inq_per_100_tx") is not None:
-        extras.append((b.t("kpi_tx"), fmt_int(kpi["inq_per_100_tx"]), "O26"))
+        extras.append((b.t("kpi_tx"), fmt_int(kpi["inq_per_100_tx"])))
     if kpi.get("bundles"):
-        extras.append((b.t("kpi_bundles"), fmt_int(kpi["bundles"]), None))
+        extras.append((b.t("kpi_bundles"), fmt_int(kpi["bundles"])))
     cover = {
         "id": "cover",
         "key": RS.COVER.value,
@@ -443,8 +443,8 @@ def _cover(p: _Page) -> dict:
         "period": period.label(lang),
         "date_range": kpi["period_date_range"],
         "source_system": _template(settings.source_system, lang) or "",
-        "tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in tiles],
-        "extra_tiles": [{"label": a, "value": v, "output_id": o} for a, v, o in extras],
+        "tiles": [{"label": a, "value": v} for a, v in tiles],
+        "extra_tiles": [{"label": a, "value": v} for a, v in extras],
     }
     return cover
 
@@ -469,7 +469,7 @@ def _executive_summary(p: _Page) -> dict | None:
 
 
 def _methodology(p: _Page) -> dict:
-    """The first appendix — generated from run data (R1)."""
+    """The first appendix — generated from run data."""
     b, m, n, lang, ar, E, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.E, p.kpi, p.settings, p.method, p.sources_meta
     log = m["PARSE_LOG"]
     source_rows: list[list[str]] = []
@@ -538,11 +538,11 @@ def _methodology(p: _Page) -> dict:
         parse_rows.append([(f"خارج نطاق أنواع الحالات: {kind}" if ar else f"Outside the case-type scope: {kind}"), fmt_int(count)])
     parse_rows.append(["الحالات ضمن النطاق" if ar else "Cases in scope", fmt_int(log["in_scope_total"])])
     parse_rows.append(["أسئلة شائعة مقترحة من هذا التحليل" if ar else "FAQs proposed by this analysis", fmt_int(validated)])
-    s21 = b.section(None, "", b.t("ap_sources"), tables=[
+    sources_part = b.section(None, "", b.t("ap_sources"), tables=[
         b.table("sources", ["source", "nature", "size", "period"], source_rows),
         b.table("parse_log", ["item", "count"], parse_rows),
     ])
-    s22 = b.section(None, "", b.t("ap_method"), content=_method_text(lang, method, settings))
+    method_part = b.section(None, "", b.t("ap_method"), content=_method_text(lang, method, settings))
     field_rows = []
     from ..models.columns import COLUMN_BY_NAME
 
@@ -550,12 +550,12 @@ def _methodology(p: _Page) -> dict:
         spec = COLUMN_BY_NAME[name]
         empty = name in log.get("columns_present_but_empty", [])
         field_rows.append([
-            f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+            spec.label_ar if ar else spec.label_en,
             (("لم يُزوَّد — " if ar else "Not provided — ") if empty else "") + (_role(spec.name, lang)),
         ])
     for name in log.get("label_columns_supplied", []):
         spec = COLUMN_BY_NAME[name]
-        field_rows.append([f"{spec.uid} · {spec.label_ar if ar else spec.label_en}",
+        field_rows.append([spec.label_ar if ar else spec.label_en,
                            "تصنيف معتمد سابقاً (مجمَّد)" if ar else "Previously confirmed label (frozen)"])
     excluded_note = []
     if log.get("sensitive_columns_excluded"):
@@ -574,12 +574,12 @@ def _methodology(p: _Page) -> dict:
             f"حُذفت {len(log['system_columns_dropped'])} حقول نظام." if ar else
             f"{len(log['system_columns_dropped'])} system column(s) were dropped."
         )
-    s23 = b.section(None, "", b.t("ap_fields"), tables=[b.table("fields", ["field", "role"], field_rows)],
+    fields_part = b.section(None, "", b.t("ap_fields"), tables=[b.table("fields", ["field", "role"], field_rows)],
                     notes=excluded_note + [x[lang] for x in m.get("DATA_NOTES", [])])
     cq = m["CLASSIFICATION_QUALITY"]
     prov_labels = list(cq["provenance"].keys())
     prov_en = E(prov_labels)
-    s24 = b.section(
+    quality_part = b.section(
         None, "", b.t("ap_quality"),
         content=_quality_line(lang, cq),
         tables=[b.table("classification_quality", ["provenance", "cases", "share"], [
@@ -590,7 +590,7 @@ def _methodology(p: _Page) -> dict:
                         [("الحالات", "Cases", list(cq["provenance"].values()))], b.palette[: len(prov_labels)])],
     )
     methodology = b.section(None, "", b.t("ap_methodology"), content=n.methodology_note,
-                            subsections=[s21, s22, s23, s24])
+                            subsections=[sources_part, method_part, fields_part, quality_part])
     b.whole.add(id(methodology))
     return methodology
 
@@ -714,12 +714,12 @@ def _statistics(p: _Page) -> dict | None:
 
 
 def _service_focus(p: _Page) -> dict | None:
-    """Section 02 (X8)."""
+    """Section 02 (root-cause extraction)."""
     b, m, n, ar, E, title, primary, secondary = p.b, p.m, p.n, p.ar, p.E, p.title, p.primary, p.secondary
     if not m.get("BUNDLE"):
         return None
     focus_narr = {f.service: f for f in n.service_focus_narratives}
-    s11 = []
+    focus_parts = []
     for i, f in enumerate(m.get("SERVICE_FOCUS", []), 1):
         fn = focus_narr.get(b.L(f["service"])) or focus_narr.get(f["service"])
         months_ar, months_en = list(f["months"]), list(f["months_en"])
@@ -738,13 +738,13 @@ def _service_focus(p: _Page) -> dict | None:
                  [b.t("kpi_within"), fmt_pct(f["within_deadline_pct"])],
                  ["الهاتف" if ar else "Phone", fmt_pct(f["phone_pct"])], ["الدردشة الحية" if ar else "Live chat", fmt_pct(f["livechat_pct"])]]
         body = [fn.overview, fn.why_this_service, fn.sub_class_narrative, fn.bundle_narrative] if fn else []
-        s11.append(b.section(None, "", b.heading(f["service"], "main_services", i), content="\n".join(x for x in body if x),
+        focus_parts.append(b.section(None, "", b.heading(f["service"], "main_services", i), content="\n".join(x for x in body if x),
                              tables=[b.table(f"focus_{i}_facts", ["indicator", "value"], facts)], charts=charts))
-    return b.section(RS.SERVICE_FOCUS.value, "", title(RS.SERVICE_FOCUS), subsections=s11) if s11 else None
+    return b.section(RS.SERVICE_FOCUS.value, "", title(RS.SERVICE_FOCUS), subsections=focus_parts) if focus_parts else None
 
 
 def _root_causes(p: _Page) -> dict | None:
-    """Section 03 (X8)."""
+    """Section 03 (root-cause extraction)."""
     b, m, n, lang, E, title, primary, umbrella_meta = p.b, p.m, p.n, p.lang, p.E, p.title, p.primary, p.umbrella_meta
     if not m.get("BUNDLE"):
         return None
@@ -752,7 +752,7 @@ def _root_causes(p: _Page) -> dict | None:
     meta = {u["id"]: u for u in umbrella_meta}
     colours = {uid: b.palette[i % len(b.palette)] for i, uid in enumerate(sorted(bd["ids"], key=lambda x: (meta.get(x, {}).get("order", 99), x)))}
     bd_names = {"umbrellas": bd["labels"]}
-    s10 = [b.section(None, "", "", content=n.bundle_distribution_narrative,
+    root_cause_parts = [b.section(None, "", "", content=n.bundle_distribution_narrative,
                      tables=[b.table("bundles", ["bundle", "cases", "share"], b.dist_rows(bd), names=bd_names)],
                      charts=[b.chart("bundle_bar", ("توزيع دوافع التواصل (الحزم الموضوعية)", "Contact motives (thematic bundles)"),
                                      bd["labels"], E(bd["labels"]), [("الحالات", "Cases", bd["values"])],
@@ -764,7 +764,7 @@ def _root_causes(p: _Page) -> dict | None:
                    services, E(services), [(lab, E([lab])[0], [matrix[sv].get(lab, 0) for sv in services]) for lab in bd["labels"]],
                    names=matrix_names)
     heat["render_in_document"] = False
-    s10.append(b.section(None, "", b.t("rc_matrix"), content=n.bundle_by_service_narrative,
+    root_cause_parts.append(b.section(None, "", b.t("rc_matrix"), content=n.bundle_by_service_narrative,
                          tables=[b.table("bundle_by_service", ["main_service", *[b.L(x) or "" for x in bd["labels"]]],
                                          [[b.L(sv), *[fmt_int(matrix[sv].get(lab, 0)) for lab in bd["labels"]]] for sv in services],
                                          names=matrix_names)],
@@ -780,9 +780,9 @@ def _root_causes(p: _Page) -> dict | None:
                                      content="\n".join(x for x in (meaning, narr.get(b.L(lab)) or narr.get(lab, "")) if x),
                                      tables=[b.table(f"bundle_{i + 1}_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(inner["labels"], inner["values"])],
                                                      names={"root_causes": inner["labels"]})] if inner["labels"] else []))
-    s10.append(b.section(None, "", b.t("rc_per_bundle"), subsections=bundle_subs))
+    root_cause_parts.append(b.section(None, "", b.t("rc_per_bundle"), subsections=bundle_subs))
     top = m["ROOT_CAUSE_TOP"]
-    s10.append(b.section(None, "", b.t("rc_top"), content=n.top_root_causes_narrative,
+    root_cause_parts.append(b.section(None, "", b.t("rc_top"), content=n.top_root_causes_narrative,
                          tables=[b.table("top_root_causes", ["root_cause", "cases"], [[b.L(r), fmt_int(v)] for r, v in zip(top["labels"], top["values"])],
                                          names={"root_causes": top["labels"]})],
                          charts=[b.chart("top_root_causes_bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
@@ -790,13 +790,13 @@ def _root_causes(p: _Page) -> dict | None:
                                          names={"root_causes": top["labels"]})]))
     if m.get("NEAR_OVER_BY_BUNDLE"):
         no = m["NEAR_OVER_BY_BUNDLE"]
-        s10.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
+        root_cause_parts.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
                              tables=[b.table("near_over_by_bundle", ["bundle", "near_over", "cases"], [[b.L(x), fmt_pct(p), fmt_int(c)] for x, p, c in zip(no["labels"], no["pct"], no["counts"])],
                                              names={"umbrellas": no["labels"]})],
                              charts=[b.chart("near_over_by_bundle_bar", ("قرب انتهاء المهلة أو تجاوزها حسب الحزمة", "Near or over deadline by bundle"),
                                              no["labels"], E(no["labels"]), [("النسبة", "Share", no["pct"])], [TIMELINESS_COLORS["near"]],
                                              names={"umbrellas": no["labels"]})]))
-    return b.section(RS.ROOT_CAUSES.value, "", title(RS.ROOT_CAUSES), content=n.root_causes_intro, subsections=s10)
+    return b.section(RS.ROOT_CAUSES.value, "", title(RS.ROOT_CAUSES), content=n.root_causes_intro, subsections=root_cause_parts)
 
 
 def _digital_content_opportunities(p: _Page) -> dict | None:
@@ -866,7 +866,7 @@ def _conclusion(p: _Page) -> dict | None:
         # The closing paragraph follows the recommendations, untitled, as in the sample.
         b.section(None, "", "", content="\n".join(closing)),
         # Retired: a key-indicator table repeating the cover's.
-        # b.section(None, "S9.3", b.t("s9_kpis"), tables=[b.table("key_indicators", ["indicator", "value"], kpi_rows)]),
+        # b.section(None, "", b.t("s9_kpis"), tables=[b.table("key_indicators", ["indicator", "value"], kpi_rows)]),
     ])
 
 
@@ -895,7 +895,7 @@ def _appendices(p: _Page) -> dict | None:
 
 
 def _classification_map(p: _Page) -> dict | None:
-    """S3's Fujairah subsections that Section 01 does not have."""
+    """The classification map's Fujairah subsections that Section 01 does not have."""
     b, m, s, E, primary = p.b, p.m, p.s, p.E, p.primary
     subs: list[dict] = []
     at, rva, rec = m["ACTUAL_TYPE"], m["RECORDED_VS_ACTUAL"], m["RECLASSIFICATION"]
@@ -984,8 +984,8 @@ def _customer_journey(p: _Page) -> dict | None:
 
 
 def _digital_gaps(p: _Page) -> dict | None:
-    """S5.1 the guidebook gap table and S5.2 the root causes behind it. S5.3, the
-    digital-content opportunities, is Section 04."""
+    """The guidebook gap table and the root causes behind it. The digital-content
+    opportunities are Section 04."""
     b, m, s, lang = p.b, p.m, p.s, p.lang
     subs: list[dict] = []
     gaps = m.get("GAP_TABLE", [])
@@ -1007,7 +1007,7 @@ def _digital_gaps(p: _Page) -> dict | None:
 
 
 def _digital_transformation(p: _Page) -> dict | None:
-    """S6: the proposed FAQs and the notification opportunities, deterministic tables (R6)."""
+    """Digital transformation: the proposed FAQs and the notification opportunities, deterministic tables."""
     b, m, s, lang, ar = p.b, p.m, p.s, p.lang, p.ar
     subs: list[dict] = []
     faqs = m.get("VALIDATED_FAQS", [])
@@ -1031,7 +1031,7 @@ def _digital_transformation(p: _Page) -> dict | None:
 
 
 def _ai_use_cases(p: _Page) -> dict | None:
-    """S7: AI use cases, each tied to a source the engine counted, and the period comparison (R9)."""
+    """AI use cases, each tied to a source the engine counted, and the period comparison."""
     b, s, lang, comp = p.b, p.s, p.lang, p.comp
     rows = [[u.title, u.function, p.source_names.get(u.source_ref, u.source_ref), fmt_int(u.impact_cases), EFFORT[u.effort.value][lang]]
             for u in s.ai_use_cases]
@@ -1186,26 +1186,26 @@ def _role(column: str, lang: str) -> str:
 
 
 def _method_text(lang: str, method: dict[str, Any], settings: Any) -> str:
-    x5, x6 = settings.llm_threshold, settings.review_threshold
+    model_gate, review_gate = settings.llm_threshold, settings.review_threshold
     if lang == "ar":
         lines = [
             "يعتمد التصنيف على قراءة حقلين فقط: وصف الحالة وردّ المعالجة؛ وعند التعارض يحسم الرد. لا يُعتمد عنوان الحالة أو وسم الخدمة المسجَّل إلا سياقاً.",
-            f"تُصنَّف الحالة المكرَّرة (الوصف نفسه) مرة واحدة وتُنسخ تسمياتها إلى نظيراتها. المستوى الأول سلسلة قواعد مبنية على الكلمات الدالّة في التصنيف المعتمد؛ وما تقل ثقته عن {x5} يُحال إلى نموذج الذكاء الاصطناعي، وما تقل ثقته بعد ذلك عن {x6} أو يخالف قاعدة من قواعد الدليل يُعاد تحليله في مراجعة معمّقة: تمريرة ثانية بنموذج أعلى قدرة وأمثلة أكثر، تُقرأ فيها الحالة من جديد.",
+            f"تُصنَّف الحالة المكرَّرة (الوصف نفسه) مرة واحدة وتُنسخ تسمياتها إلى نظيراتها. المستوى الأول سلسلة قواعد مبنية على الكلمات الدالّة في التصنيف المعتمد؛ وما تقل ثقته عن {model_gate} يُحال إلى نموذج الذكاء الاصطناعي، وما تقل ثقته بعد ذلك عن {review_gate} أو يخالف قاعدة من قواعد الدليل يُعاد تحليله في مراجعة معمّقة: تمريرة ثانية بنموذج أعلى قدرة وأمثلة أكثر، تُقرأ فيها الحالة من جديد.",
             f"في هذا التشغيل: {method['frozen']} حالة بتصنيف معتمد سابقاً، و{method['duplicates']} حالة مكرَّرة نُسخت تسمياتها، و{method['routed']} حالة أُحيلت إلى النموذج، و{method['corrected']} تصحيحاً آلياً وفق القواعد، و{method['deep_reviewed']} حالة خضعت للمراجعة المعمّقة، بقيت منها {method['low_confidence']} حالة بثقة منخفضة وحُسبت بأفضل تسمياتها المتاحة.",
         ]
         if method.get("root_causes"):
             lines.append(
-                f"كُتب سبب جذري لكل حالة وفق دليل الأسباب الجذرية (القواعد R1–R7)، ثم جُمعت الأسباب في حزم موضوعية: {method['umbrellas']} حزمة، منها {method['new_umbrellas']} مقترحة جديدة بانتظار اعتماد مسؤول المجال."
+                f"كُتب سبب جذري لكل حالة وفق دليل الأسباب الجذرية (قواعده السبع)، ثم جُمعت الأسباب في حزم موضوعية: {method['umbrellas']} حزمة، منها {method['new_umbrellas']} مقترحة جديدة بانتظار اعتماد مسؤول المجال."
             )
         return "\n".join(lines)
     lines = [
         "Classification reads two fields only — the case description and the resolution response — and the resolution decides when they disagree. The CRM case title and recorded service tag are context, never truth.",
-        f"A case whose description repeats another's is classified once and its labels are copied to the duplicates. Tier one is a rule chain built on the approved taxonomy's keyword signals; a case below {x5} confidence goes to the artificial-intelligence model, and one still below {x6}, or still breaking a codebook rule, is re-analysed in a deep review: a second pass by a more capable model with more worked examples, reading the case afresh.",
+        f"A case whose description repeats another's is classified once and its labels are copied to the duplicates. Tier one is a rule chain built on the approved taxonomy's keyword signals; a case below {model_gate} confidence goes to the artificial-intelligence model, and one still below {review_gate}, or still breaking a codebook rule, is re-analysed in a deep review: a second pass by a more capable model with more worked examples, reading the case afresh.",
         f"In this run: {method['frozen']} cases carried previously confirmed labels, {method['duplicates']} duplicates had their labels copied, {method['routed']} went to the model, {method['corrected']} rule-based corrections were applied, and {method['deep_reviewed']} cases were deep-reviewed, of which {method['low_confidence']} remain low-confidence and are counted with their best available labels.",
     ]
     if method.get("root_causes"):
         lines.append(
-            f"A root cause was written for every case to the root-cause codebook (rules R1–R7), and the causes were grouped into thematic bundles: {method['umbrellas']} bundles, {method['new_umbrellas']} of them newly proposed and awaiting the Domain Admin's confirmation."
+            f"A root cause was written for every case to the root-cause codebook (its seven rules), and the causes were grouped into thematic bundles: {method['umbrellas']} bundles, {method['new_umbrellas']} of them newly proposed and awaiting the Domain Admin's confirmation."
         )
     return "\n".join(lines)
 

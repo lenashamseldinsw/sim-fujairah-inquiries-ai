@@ -6,8 +6,8 @@ Both are the Full Report Prompt's (§0 and §0b), merged with the two codebooks:
 * the **classification codebook** — the golden rule (read H and I only, the
   resolution decides, the CRM title and tag are context), the O → N taxonomy with its
   assignment signals, and the edge cases;
-* the **root-cause codebook** — rules R1–R7 and the recurring-situation wording,
-  given only when root-cause extraction (X8) is on.
+* the **root-cause codebook** — its seven rules and the recurring-situation wording,
+  given only when root-cause extraction is on.
 
 Two reconciliations, both recorded here so the prompt does not contradict itself:
 
@@ -50,19 +50,19 @@ __all__ = [
     "root_cause_fix_prompt",
 ]
 
-# ROOT_CAUSE_CODEBOOK (locked) — rules R1–R7.
+# ROOT_CAUSE_CODEBOOK (locked) — its seven rules, numbered 1–7.
 ROOT_CAUSE_RULES = """\
 Root-cause codebook (locked) — how to write the root cause (the cause field):
 The bar: a root cause states WHY the customer contacted the entity — the underlying issue, not the story of the case and not the name of the service.
-R1 — A cause is not a case summary. Never copy or truncate the description. No case or reference numbers, no names, no employer names, no dates, no amounts specific to one case. Target 6–14 Arabic words; longer only for the " + " form in R5.
+1 — A cause is not a case summary. Never copy or truncate the description. No case or reference numbers, no names, no employer names, no dates, no amounts specific to one case. Target 6–14 Arabic words; longer only for the " + " form in rule 5.
   ✗ «متابعة للحالة السابقة [رقم التتبع] راجعت بنك أبوظبي الأول مرتين، وأبلغني…»  ✓ «متابعة حالة سابقة بخصوص تعذر إيداع مبلغ ضم مدة الخدمة السابقة لدى البنك»
-R2 — Follow-ups name the underlying subject: «متابعة حالة سابقة بخصوص <the actual issue>» — never restate the prior case. Abstract the particulars, keep the issue specific.
-R3 — The cause must agree with the sub-classification: it must not name a service other than the chosen sub_classification.
-R4 — Purpose beats channel. When the customer asks how to reach the entity in order to do something, the cause is the something. Add «(جهة عمل)» when the caller is an employer.
+2 — Follow-ups name the underlying subject: «متابعة حالة سابقة بخصوص <the actual issue>» — never restate the prior case. Abstract the particulars, keep the issue specific.
+3 — The cause must agree with the sub-classification: it must not name a service other than the chosen sub_classification.
+4 — Purpose beats channel. When the customer asks how to reach the entity in order to do something, the cause is the something. Add «(جهة عمل)» when the caller is an employer.
   ✗ «الاستفسار عن كيفية التواصل مع الصندوق»  ✓ «الاستفسار عن كيفية إنهاء خدمة موظف في الصندوق (جهة عمل)»
-R5 — Multiple asks are joined with " + ": «الاستفسار عن قيمة مكافأة نهاية الخدمة عند الاستقالة + أثر صرفها على مدد الخدمة السابقة»
-R6 — Out of scope is stated with its reason: the cause says why the matter is outside the entity's remit. (The main service follows the taxonomy's own rule for out-of-remit cases — see its edge cases.)
-R7 — Follow the question, not the service. The CRM service name is context, not the answer: a case filed under a payment service that asks where the branch is has a locations cause.
+5 — Multiple asks are joined with " + ": «الاستفسار عن قيمة مكافأة نهاية الخدمة عند الاستقالة + أثر صرفها على مدد الخدمة السابقة»
+6 — Out of scope is stated with its reason: the cause says why the matter is outside the entity's remit. (The main service follows the taxonomy's own rule for out-of-remit cases — see its edge cases.)
+7 — Follow the question, not the service. The CRM service name is context, not the answer: a case filed under a payment service that asks where the branch is has a locations cause.
 """
 
 def label_codes(tax: TaxonomyIndex) -> dict[str, tuple[str, str]]:

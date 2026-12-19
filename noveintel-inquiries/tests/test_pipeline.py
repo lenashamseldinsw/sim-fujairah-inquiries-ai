@@ -1,6 +1,6 @@
 """
 A whole run, end to end, with the fake gateway — and the Platformisation
-Requirements' closing conditions (R1–R12) checked on what it produced.
+Requirements' closing conditions checked on what it produced.
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class TestRun:
         assert bundle.documents.workbook and bundle.documents.labels
         assert {"report_ar.docx", "report_en.docx", "cases.xlsx", "labels.json", "report_ar_data.json", "report_en_data.json"} <= set(files)
 
-    def test_all_sections_with_x8(self, run):
+    def test_all_sections_with_root_cause_extraction(self, run):
         bundle = run[0]
         keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
         # The sample output's structure, in its order (BO, 2026-10-14).
@@ -130,8 +130,8 @@ class TestRun:
 
 
 class TestPlatformisation:
-    def test_r1_methodology_describes_this_run(self, adpf_labelled, gateway, tmp_path):
-        """S2 differs between two uploads with different column sets."""
+    def test_methodology_describes_this_run(self, adpf_labelled, gateway, tmp_path):
+        """The methodology differs between two uploads with different column sets."""
         def fields(bundle):
             appendices = next(s for s in bundle.report[Language.AR]["sections"] if s["key"] == "appendices")
             methodology = appendices["subsections"][0]
@@ -144,9 +144,9 @@ class TestPlatformisation:
             r.pop("channel")
         without, _ = _run(_request(adpf_labelled, records=rows), tmp_path / "b")
         assert fields(with_channel) != fields(without)
-        assert any("U8" in f for f in fields(with_channel)) and not any("U8" in f for f in fields(without))
+        assert "قناة تقديم الخدمة" in fields(with_channel) and "قناة تقديم الخدمة" not in fields(without)
 
-    def test_r2_one_denominator(self, run):
+    def test_one_denominator(self, run):
         bundle, files, _ = run
         import openpyxl
 
@@ -159,13 +159,13 @@ class TestPlatformisation:
         assert per_type == total == wb["كل الحالات"].max_row - 1
         assert bundle.report[Language.AR]["cover"]["tiles"][0]["value"] == f"{total:,}"
 
-    def test_r3_no_identity_in_any_artefact(self, run):
+    def test_no_identity_in_any_artefact(self, run):
         bundle, files, _ = run
         texts = [_all_text(p) for p in files.values()] + [bundle.model_dump_json()]
         for value in IDENTITY:
             assert not any(value in t for t in texts), value
 
-    def test_r5_faq_frequency_is_its_evidence(self, run):
+    def test_faq_frequency_is_its_evidence(self, run):
         bundle, files, _ = run
         labels = json.loads(files["labels.json"].read_text(encoding="utf-8"))["cases"]
         for faq in bundle.metrics["VALIDATED_FAQS"]:
@@ -201,28 +201,29 @@ class TestPlatformisation:
         assert rows[0][:3] == ("السؤال المعتمد", "المصدر", "الحالات التي يجيب عنها")
         assert rows[1][0] == "كيف يمكنني ضم مدة خدمة سابقة"
 
-    def test_r6_roadmap_counts_come_from_their_source(self, run):
+    def test_roadmap_counts_come_from_their_source(self, run):
         bundle = run[0]
         roadmap = next(s for s in bundle.report[Language.AR]["sections"] if s["key"] == "improvement_roadmap")
         rows = [r for sub in roadmap["subsections"] for r in sub["tables"][0]["rows"]]
         assert rows and all(int(r[list(r)[2]].replace(",", "")) != 999999 for r in rows)
 
-    def test_r7_both_totals_labelled(self, run):
-        tiles = {t["output_id"]: t["label"] for t in run[0].report[Language.AR]["cover"]["tiles"]}
-        assert tiles["O1"] == "إجمالي الحالات" and tiles["O2"] == "الحالات المغلقة"
+    def test_both_totals_labelled(self, run):
+        tiles = run[0].report[Language.AR]["cover"]["tiles"]
+        assert [t["label"] for t in tiles][:2] == ["إجمالي الحالات", "الحالات المغلقة"]
+        assert all(set(t) == {"label", "value"} for t in tiles)
 
-    def test_r9_comparison_from_history(self, run):
+    def test_comparison_from_history(self, run):
         bundle = run[0]
         assert bundle.metrics["COMPARISON"]["total_cases"]["previous"] == 50
         assert bundle.snapshot.total_cases == bundle.total_cases
 
-    def test_r11_thresholds_and_provenance(self, run):
+    def test_thresholds_and_provenance(self, run):
         bundle, files, _ = run
         assert (bundle.classification.llm_threshold, bundle.classification.review_threshold) == (0.75, 0.65)
         labels = json.loads(files["labels.json"].read_text(encoding="utf-8"))["cases"]
         assert all(c["label_provenance"] for c in labels)
 
-    def test_r12_recorded_vs_true(self, run):
+    def test_recorded_vs_true(self, run):
         assert any(c.key.value == "recorded_vs_true_stacked" for c in run[0].charts)
         # The Fujairah contact-type chart went with the retired subsection.
         assert not any(c.key.value == "classification_mix" for c in run[0].charts)
@@ -280,7 +281,7 @@ class TestWarningsAndRules:
         assert "assess_guidebook" not in gateway.calls and bundle.metrics["GAP_TABLE"] == []
         assert not any(w.code == "section_omitted" for w in bundle.warnings)
 
-    def test_x8_off_has_no_root_cause_sections(self, adpf_labelled, gateway, tmp_path):
+    def test_root_cause_extraction_off_has_no_root_cause_sections(self, adpf_labelled, gateway, tmp_path):
         request = _request(adpf_labelled)
         request.settings.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
@@ -415,7 +416,7 @@ class TestSectionSelection:
         assert options.section_display("root_causes").show_chart is False
         assert options.section_display("statistics").show is True   # left out: shown in full
 
-    @pytest.mark.parametrize("name", ["S1", "S12", "customer_journey", "ai_use_cases", "digital_gaps"])
+    @pytest.mark.parametrize("name", ["01", "12", "customer_journey", "ai_use_cases", "digital_gaps"])
     def test_ids_and_retired_sections_are_refused(self, name):
         from pydantic import ValidationError
 
@@ -457,7 +458,7 @@ class TestSectionSelection:
         _run(request, tmp_path)
         assert {"map_journey", "judge_faq_groups", "assess_guidebook"} & set(gateway.calls) == calls
 
-    def test_root_cause_sections_without_x8_are_omitted_with_a_warning(self, adpf_labelled, gateway, tmp_path):
+    def test_root_cause_sections_without_root_cause_extraction_are_omitted_with_a_warning(self, adpf_labelled, gateway, tmp_path):
         request = _request(adpf_labelled, options={"sections": _only("executive_summary", "root_causes", "service_focus")})
         request.settings.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
@@ -466,8 +467,8 @@ class TestSectionSelection:
         assert warning.detail["sections"] == ["service_focus", "root_causes"]
         assert bundle.sections["root_causes"].absence_reason == "root_cause_extraction_off"
 
-    def test_without_x8_the_numbers_close_up(self, adpf_labelled, gateway, tmp_path):
-        """X8 off is the report's configuration, not a hidden section: no gap for 02–03."""
+    def test_without_root_cause_extraction_the_numbers_close_up(self, adpf_labelled, gateway, tmp_path):
+        """Root-cause extraction off is the report's configuration, not a hidden section: no gap for 02–03."""
         request = _request(adpf_labelled, options={"include_english": False})
         request.settings.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)

@@ -55,33 +55,33 @@ class ChartKey(StrEnum):
 
     The ADPF identities are Data Mapping §6's, verbatim; the Fujairah-native ones keep
     the names this API already published, except ``sla_compliance``, which is now
-    Data Mapping's ``timeliness_donut`` (O10). A key absent from ``charts`` means the
+    Data Mapping's ``timeliness_donut``. A key absent from ``charts`` means the
     data did not support that chart, which is not an error. Select by key, never by
     position.
     """
 
-    # Fujairah-native (S3)
-    CLASSIFICATION_MIX = "classification_mix"          # O7 recorded vs actual type
-    ACTUAL_TYPE_MIX = "actual_type_mix"                # O8
-    SERVICE_DISTRIBUTION = "service_distribution"      # O9 recorded service tag
-    SEVERITY_MIX = "severity_mix"                      # O11
-    SUB_CLASS_BY_TYPE = "sub_class_by_type"            # O13
-    DEPARTMENT_DISTRIBUTION = "department_distribution"  # O14
-    CLASSIFICATION_QUALITY = "classification_quality"  # O21
-    PERIOD_COMPARISON = "period_comparison"            # O20
+    # Fujairah-native (the classification map)
+    CLASSIFICATION_MIX = "classification_mix"          # recorded vs actual type
+    ACTUAL_TYPE_MIX = "actual_type_mix"
+    SERVICE_DISTRIBUTION = "service_distribution"      # recorded service tag
+    SEVERITY_MIX = "severity_mix"
+    SUB_CLASS_BY_TYPE = "sub_class_by_type"
+    DEPARTMENT_DISTRIBUTION = "department_distribution"
+    CLASSIFICATION_QUALITY = "classification_quality"
+    PERIOD_COMPARISON = "period_comparison"
     # Data Mapping §6
-    MONTHLY_BAR = "monthly_bar"                        # O19
+    MONTHLY_BAR = "monthly_bar"
     MAIN_SERVICE_BAR = "main_service_bar"
     SUB_SERVICE_BAR = "sub_service_bar"
-    CHANNEL_DONUT = "channel_donut"                    # O12
+    CHANNEL_DONUT = "channel_donut"
     CHANNEL_COMPARISON_BAR = "channel_comparison_bar"
-    TIMELINESS_DONUT = "timeliness_donut"              # O10 (locked status colours)
+    TIMELINESS_DONUT = "timeliness_donut"              # locked status colours
     RECORDED_VS_TRUE_STACKED = "recorded_vs_true_stacked"
-    INQ_PER_100_BAR = "inq_per_100_bar"                # O26
-    BUNDLE_BAR = "bundle_bar"                          # O22
-    BUNDLE_SERVICE_HEATMAP = "bundle_service_heatmap"  # O23
-    NEAR_OVER_BY_BUNDLE_BAR = "near_over_by_bundle_bar"  # O25
-    TOP_ROOT_CAUSES_BAR = "top_root_causes_bar"        # O24
+    INQ_PER_100_BAR = "inq_per_100_bar"
+    BUNDLE_BAR = "bundle_bar"
+    BUNDLE_SERVICE_HEATMAP = "bundle_service_heatmap"
+    NEAR_OVER_BY_BUNDLE_BAR = "near_over_by_bundle_bar"
+    TOP_ROOT_CAUSES_BAR = "top_root_causes_bar"
     HOWTO_BY_SERVICE_BAR = "howto_by_service_bar"
     FAQ_COVERAGE_BAR = "faq_coverage_bar"
     FOCUS_1_MONTHLY_BAR = "focus_1_monthly_bar"

@@ -179,7 +179,7 @@ A blank cell in a present column is not a refusal: a blank `case_id` marks an ex
 artefact row (dropped and counted in the parse log); a blank description or resolution
 degrades that case to «لم يُزوَّد».
 
-**Optional inputs are graceful.** Without the guidebook the S5 gap table is omitted
+**Optional inputs are graceful.** Without the guidebook the digital-gap table (S5) is omitted
 with a data note; without transactions the inquiries-per-100 ratio is omitted; without
 an SLA field timeliness is reported as not computable; each becomes a fixed-wording
 recommendation in the report, never a zero.
@@ -445,11 +445,11 @@ taxonomy:
 {
   "error": {
     "code": "missing_required_columns",
-    "message": "The following input field(s) were missing or unmapped: resolution_text (U3 · الحل / Resolution), settings.case_type_scope (X4 · Case-type scope / نطاق أنواع الحالات).",
+    "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), settings.case_type_scope (Case-type scope / نطاق أنواع الحالات).",
     "detail": {
       "fields": [
-        { "field": "resolution_text", "id": "U3", "label": "الحل / Resolution" },
-        { "field": "settings.case_type_scope", "id": "X4", "label": "Case-type scope / نطاق أنواع الحالات" }
+        { "field": "resolution_text", "label": "الحل / Resolution" },
+        { "field": "settings.case_type_scope", "label": "Case-type scope / نطاق أنواع الحالات" }
       ]
     }
   }
@@ -458,6 +458,10 @@ taxonomy:
 
 "Unmapped" covers a column the platform did not map onto its universal name and that
 no recognised header spelling matched.
+
+Each `detail.fields[]` entry is `{ field, label }`: the contract name and the bilingual
+label. It carries no requirement code (it had an `id` — `U3`, `X4`, `OCL` — until
+2026-12-20); [`schema.md`](schema.md) maps names to the Definition Sheet's codes.
 
 ### Records are never echoed
 
@@ -484,7 +488,7 @@ something that went wrong without costing the run.
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
-| `section_omitted` | An optional input was absent, so a section or table was left out with a data note |
+| `section_omitted` | An optional input was absent, so a section or table was left out with a data note. `detail` names the section by its key (`{ section: "digital_gaps", input }`), or lists the root-cause sections asked for while `settings.root_cause_extraction` is off (`{ sections, input }`) |
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
 | `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |

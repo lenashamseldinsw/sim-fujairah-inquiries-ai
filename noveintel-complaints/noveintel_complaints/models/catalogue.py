@@ -55,8 +55,8 @@ class TenantCatalogue(BaseModel):
 
     services: dict[str, str] = Field(
         default_factory=dict,
-        description="Recorded CRM service values (the service tag, U5, and the CRM's main "
-        "service, U6), mapped to English.",
+        description="Recorded CRM service values (the service tag, ``crm_service``, and the CRM's main "
+        "service, ``crm_service_group``), mapped to English.",
     )
     departments: dict[str, str] = Field(
         default_factory=dict, description="Department values as recorded, mapped to English."
@@ -77,7 +77,7 @@ class TenantCatalogue(BaseModel):
     staff: dict[str, str] = Field(
         default_factory=dict,
         description="Owner names as recorded, mapped to their English spelling — only "
-        "printed with agent-level reporting (X9). Transliteration is the tenant's to give.",
+        "printed with agent-level reporting. Transliteration is the tenant's to give.",
     )
 
     def lookup(self) -> dict[str, str]:

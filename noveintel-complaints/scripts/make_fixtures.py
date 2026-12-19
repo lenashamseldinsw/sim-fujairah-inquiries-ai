@@ -9,7 +9,7 @@ service's own column registry — the same folded matching the API applies — a
 ``--map`` override any header the registry does not know or should read differently:
 
     uv run python scripts/make_fixtures.py export.xlsx --out fixtures/ \\
-        --guidebook fixtures/fujairah_guidebook.json --optional --x8
+        --guidebook fixtures/fujairah_guidebook.json --optional --root-causes
 
 It writes:
 
@@ -107,7 +107,7 @@ def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any
     sections = {k: {"show": True} for k in ("customer_journey", "digital_gaps", "ai_use_cases")} if args.optional else None
     return {
         "records": records,
-        "settings": {"root_cause_extraction": args.x8},
+        "settings": {"root_cause_extraction": args.root_causes},
         "reference_lists": references,
         "entity": {"name_ar": args.entity_ar, "name_en": args.entity_en},
         "options": {"language": "ar", "include_english": False, **({"sections": sections} if sections else {}), **options},
@@ -135,7 +135,7 @@ def main() -> int:
                              "rejection_keywords (tests/fixtures/reference_lists_fujairah.json).")
     parser.add_argument("--guidebook", type=Path, default=None, help="A guidebook JSON for the gap analysis.")
     parser.add_argument("--optional", action="store_true", help="Switch on the optional sections.")
-    parser.add_argument("--x8", action="store_true", help="Turn root-cause extraction on.")
+    parser.add_argument("--root-causes", action="store_true", help="Turn root-cause extraction on.")
     parser.add_argument("--entity-ar", default="الجهة")
     parser.add_argument("--entity-en", default="Entity")
     args = parser.parse_args()

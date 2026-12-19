@@ -27,7 +27,7 @@ from noveintel_complaints.models.columns import HeaderMatch
 
 
 def _variants(spelling: str) -> list[str]:
-    """The spellings real exports produce for one header (R4)."""
+    """The spellings real exports produce for one header (header normalisation)."""
     out = {spelling, spelling + " ", " " + spelling, spelling.replace(" ", "_"), spelling.upper(), spelling.lower()}
     for a, b in (("ة", "ه"), ("أ", "ا"), ("إ", "ا"), ("ي", "ى"), ("ه", "ة")):
         if a in spelling:
@@ -37,7 +37,7 @@ def _variants(spelling: str) -> list[str]:
 
 
 class TestHeaderNormalisation:
-    """Platformisation R4: headers are matched by normalisation, not a spelling list."""
+    """Platformisation requirement: headers are matched by normalisation, not a spelling list."""
 
     @pytest.mark.parametrize("spec", COLUMNS + LABEL_COLUMNS + SENSITIVE_COLUMNS, ids=lambda s: s.name)
     def test_every_spelling_variant_of_every_column_maps(self, spec):
@@ -114,8 +114,9 @@ class TestRequiredInputs:
         assert missing_required_fields(analysis_request) == []
 
     def test_the_required_set_is_the_bos(self):
-        """BO v1.1 §3: U1 · U2 · U3 · U5 · U9 for complaints (U4 is optional, U5 required)."""
-        assert [c.uid for c in REQUIRED_COLUMNS] == ["U1", "U2", "U3", "U5", "U9"]
+        """BO v1.1 §3 for complaints: the recorded type is optional, the recorded service required."""
+        assert [c.name for c in REQUIRED_COLUMNS] == [
+            "case_id", "description", "resolution_text", "crm_service", "opened_datetime"]
 
     @pytest.mark.parametrize("spec", REQUIRED_COLUMNS, ids=lambda s: s.name)
     def test_a_required_column_absent_everywhere_is_named(self, request_body, spec):
@@ -125,7 +126,7 @@ class TestRequiredInputs:
         assert [m.field for m in missing] == [spec.name]
         message = missing_fields_message(missing)
         assert message.startswith("The following input field(s) were missing or unmapped:")
-        assert spec.uid in message
+        assert spec.label_ar in message and spec.label_en in message
 
     def test_a_column_present_in_one_record_is_present(self, request_body):
         for record in request_body["records"][1:]:
@@ -152,7 +153,7 @@ class TestSettings:
         assert s.umbrella_range() == (6, 10)
         assert s.focus_categories_count == 2
         assert s.calendar().weekdays == [0, 1, 2, 3, 4]   # the UAE federal working week
-        assert not s.root_cause_extraction and not s.agent_level_reporting   # X8 off for complaints (C-8)
+        assert not s.root_cause_extraction and not s.agent_level_reporting   # root-cause extraction off for complaints (the BO's root-cause ruling)
         assert not hasattr(s, "sla_classes") and not hasattr(s, "status_vocabulary")   # reference lists now
         assert (s.frictions_count, s.priority_faqs, s.initiatives_count) == (6, 6, 6)
         assert s.duplicate_keywords == ["مكرر"] and s.acknowledgement_target_hours == 24

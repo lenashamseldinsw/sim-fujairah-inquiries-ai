@@ -1,9 +1,9 @@
 """
-The complaint categories (D2), indexed for the rule chain, the model and the engine.
+The complaint categories, indexed for the rule chain, the model and the engine.
 
-The tenant's categories are a Module 03 reference list (BO ruling C-4): one flat list,
-each category with its assignment signals, the rejection reason it implies (D11), and
-the description and digital-transformation potential the category table prints (O13).
+The tenant's categories are a Module 03 reference list (the BO's categories ruling): one flat list,
+each category with its assignment signals, the rejection reason it implies, and
+the description and digital-transformation potential the category table prints.
 Every tenant sends its own list; a request that sends none is classified into the
 platform's neutral set (BO, 2026-12-18). Either way the run works from one
 ``CategoryIndex``.
@@ -105,7 +105,7 @@ class CategoryIndex:
         return all(self.english.get(n) for n in names if n)
 
     def rejection_reason(self, name: str | None) -> str | None:
-        """D11's first step: the reason a category implies, if any."""
+        """The rejection reason's first step: the reason a category implies, if any."""
         category = self.by_name.get(name or "")
         return category.rejection_reason if category else None
 

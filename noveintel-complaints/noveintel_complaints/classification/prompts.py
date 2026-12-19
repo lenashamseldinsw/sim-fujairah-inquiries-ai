@@ -4,16 +4,16 @@ The Layer 2 prompts — the classifier and the umbrella-discovery step.
 Both follow the Inquiries Full Report Prompt (§0 and §0b) with the complaints delta
 (BO, *Differences from the Inquiries Implementation* v1.1 §8):
 
-* **D1** over the complaints vocabulary — complaint · incident · service request ·
+* **the actual contact type** over the complaints vocabulary — complaint · incident · service request ·
   suggestion · compliment · inquiry — decided by the four-level decision tree, with the
   contact-type indicator lexicon (the reference criteria's words, no client named);
-* **D2** the tenant's complaint categories, one flat list, each with a code (``C3``);
-* **D4** is not asked: a case is mis-routed when its D1 is an inquiry, a suggestion or
-  praise — the engine reads it from D1;
-* **D11** is not asked either: the rejection reason is a rule over the category and the
-  resolution (BO ruling C-15), never a model's.
+* **the complaint category** from the tenant's categories, one flat list, each with a code (``C3``);
+* **mis-routing** is not asked: a case is mis-routed when its contact type is an inquiry,
+  a suggestion or praise — the engine reads it from the contact type;
+* **the rejection reason** is not asked either: it is a rule over the category and the
+  resolution (the BO's rejection-reason ruling), never a model's.
 
-**Tenant-neutral (BO v1.1 §0, C-19).** No client is named in a prompt: the entity's
+**Tenant-neutral (BO v1.1 §0).** No client is named in a prompt: the entity's
 name comes from the request's identity pack, the categories and their guidance from
 its reference list.
 
@@ -43,20 +43,20 @@ __all__ = [
     "root_cause_fix_prompt",
 ]
 
-# The root-cause rules R1–R7, worded for complaints and for no tenant in particular.
+# The root-cause rules, numbered 1–7, worded for complaints and for no tenant in particular.
 ROOT_CAUSE_RULES = """\
 Root-cause rules — how to write the root cause (the cause field):
 The bar: a root cause states WHY the customer complained — the underlying failure or grievance, not the story of the case and not the name of the service.
-R1 — A cause is not a case summary. Never copy or truncate the description. No case or reference numbers, no names, no places of a single case, no dates, no amounts. Target 6–14 Arabic words; longer only for the " + " form in R5.
-R2 — Follow-ups name the underlying subject: «متابعة شكوى سابقة بخصوص <the actual issue>» — never restate the prior case.
-R3 — The cause must agree with the category: it must not describe a matter that belongs to another category.
-R4 — Purpose beats channel. When the customer complains that they could not reach the entity in order to do something, the cause is the something.
-R5 — Multiple grievances are joined with " + ".
-R6 — Out of jurisdiction is stated with its reason: the cause says why the matter is outside the entity's remit.
-R7 — Follow the complaint, not the service tag: the CRM service name is context, not the answer.
+1 — A cause is not a case summary. Never copy or truncate the description. No case or reference numbers, no names, no places of a single case, no dates, no amounts. Target 6–14 Arabic words; longer only for the " + " form in rule 5.
+2 — Follow-ups name the underlying subject: «متابعة شكوى سابقة بخصوص <the actual issue>» — never restate the prior case.
+3 — The cause must agree with the category: it must not describe a matter that belongs to another category.
+4 — Purpose beats channel. When the customer complains that they could not reach the entity in order to do something, the cause is the something.
+5 — Multiple grievances are joined with " + ".
+6 — Out of jurisdiction is stated with its reason: the cause says why the matter is outside the entity's remit.
+7 — Follow the complaint, not the service tag: the CRM service name is context, not the answer.
 """
 
-# The four-level decision tree (D1), and the reference criteria's indicator words.
+# The four-level decision tree (the actual contact type), and the reference criteria's indicator words.
 _DECISION_TREE = """\
 Contact type (type) — the four-level decision tree; the nature of the request decides, not its wording:
 1. Does the text express dissatisfaction, report a failure, or show the wish to lodge a formal complaint, report or objection? Yes → complaint, even if it also asks for an action. A reported technical fault or data error with no dissatisfaction in it → incident.

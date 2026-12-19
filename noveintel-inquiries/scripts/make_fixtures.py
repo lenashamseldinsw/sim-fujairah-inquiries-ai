@@ -9,7 +9,7 @@ service's own column registry — the same folded matching the API applies — a
 ``--map`` override any header the registry does not know or should read differently:
 
     uv run python scripts/make_fixtures.py export.xlsx --out fixtures/ \\
-        --map "الخدمة الرئيسية=label_main_service" --taxonomy tests/fixtures/taxonomy_adpf_codebook_v1.json --x8
+        --map "الخدمة الرئيسية=label_main_service" --taxonomy tests/fixtures/taxonomy_adpf_codebook_v1.json --root-causes
 
 It writes:
 
@@ -18,8 +18,8 @@ It writes:
     missing_column.json  a required column removed, to see the 422
     empty.json           no records, to see the contract reject it
 
-Settings default to the documented defaults with X2 = 2 working days, X3 = the entity
-process KPI and X4 = inquiries and service requests; change them in the files.
+Settings default to the documented defaults with a timeliness target of 2 working days, the entity
+process KPI framework and the inquiries-and-service-requests scope; change them in the files.
 Nothing here is imported by the service, and ``.funcignore`` keeps it out of a
 deployment.
 """
@@ -103,7 +103,7 @@ def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any
             "timeliness_target_working_days": 2,
             "timeliness_framework": "entity_process_kpi",
             "case_type_scope": args.scope,
-            "root_cause_extraction": args.x8,
+            "root_cause_extraction": args.root_causes,
         },
         "reference_lists": {"taxonomy": args.taxonomy},
         "entity": {"name_ar": args.entity_ar, "name_en": args.entity_en},
@@ -128,7 +128,7 @@ def main() -> int:
     parser.add_argument("--taxonomy", type=Path, required=True,
                         help="The tenant's taxonomy, a catalogue JSON (there are no built-in presets).")
     parser.add_argument("--scope", default="inquiries_and_service_requests")
-    parser.add_argument("--x8", action="store_true", help="Turn root-cause extraction on.")
+    parser.add_argument("--root-causes", action="store_true", help="Turn root-cause extraction on.")
     parser.add_argument("--entity-ar", default="الجهة")
     parser.add_argument("--entity-en", default="Entity")
     args = parser.parse_args()
