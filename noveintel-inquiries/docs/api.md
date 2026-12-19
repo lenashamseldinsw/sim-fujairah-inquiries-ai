@@ -512,6 +512,59 @@ Arabic. The prompts' word list is built from the same constants as the check
 
 ---
 
+## Changes for the platform
+
+December 2026: the service now reads the way Customer Data Analytics does — the same
+chart shape, section display flags, publish gates and Word document rules — and takes
+the BO's reference-list answer of 2026-12-18. A request using none of the new options
+gives the same prompts and documents as before, except where a row below says otherwise.
+
+### Request
+
+| Input | Before | After |
+|---|---|---|
+| `reference_lists.taxonomy` | the catalogue, or the preset `adpf_codebook_v1` | the tenant's own catalogue only (no client presets); a preset name → 422. ADPF sends its codebook as its taxonomy |
+| `reference_lists.taxonomy.recurring_situations` | — (taken from code for ADPF) | the codebook's recurring-situation wording |
+| `reference_lists.transaction_crosswalk` | — | volume service name → taxonomy main service |
+| `reference_lists.vocabulary` | wording overrides; a default list when omitted | gone (ignored). Banned words are the platform's; names are the tenant's own value names |
+| `reference_lists.guidebook` | its text | also `file`, `document_type`, `edition`, `document_date`, `language`; details without text → the gap table is omitted with a note |
+| `options.sections` | a list of section names | `{section: {show, show_table, show_chart}}` (CDA's `SectionDisplay`). The cover and the methodology cannot be hidden; at least one other section stays shown; unknown section or flag → 422. The list shape is refused |
+| `options.chart_kinds` | — | `{chart key: kind}`; unknown key or kind → 422; a kind the chart cannot take → its default + `chart_kind_not_supported` |
+| `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
+
+### Response
+
+| Output | Before | After |
+|---|---|---|
+| `charts[]` | own kind names, `output_id`, spec-level `colors` | CDA's `ChartSpec`: kinds `bar` (columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap`, echoing what is drawn; colours per series; `values` may hold null; `categories_en` may hold null (a name with no English); only charts the documents draw |
+| `sections` | — | every section: `status`, `absence_reason`, `display` echo, `narrative_fields`, `tables`, `charts`, `data_notes`, `title_ar` / `title_en` (`outputs` is always `[]`) |
+| English report | withheld whole when a taxonomy name lacked English (`english_export_unavailable`) | always produced; a table or chart printing a name with no English is replaced by a note (`english_tables_withheld`, `detail: {family: [names]}`); `english_export_unavailable` now means only that the translation did not complete |
+| new warnings | — | `narrative_banned_term` (blocking), `chart_kind_not_supported`, `english_tables_withheld`; `narrative_unverified_figures` gains `detail.combined` (blocking) and `narrative_incomplete` `detail.language_check` |
+| warning details | requirement codes (`outputs: ["O4", …]`, `section: "S5.1"`) | metric keys, section keys and field names |
+| `umbrellas_pending_confirmation` | asked a Domain Admin to confirm | asks the platform to store the set and send it back; same code |
+| 422 `missing_required_columns` | `detail.fields[]: {field, id, label}` | `{field, label}` |
+| errors | the unknown-section and job-not-found messages echoed the value sent | no error echoes a request value |
+| report data | cover tiles' `output_id`; charts' `output_id` | gone |
+| Arabic Word document | — | signed numbers and ranges isolated (they printed reversed in Word); a slash-date range printed with «إلى»; bold Arabic (table headers) prints bold; sizes as before. Section numbers stay fixed when a section is hidden |
+| narratives | banned words silently replaced; tenant vocabulary applied | nothing replaced: a banned word goes to the one corrective retry, a survivor is `narrative_banned_term`; no vocabulary |
+| workbook | headers prefixed with requirement codes | labels only |
+
+### Open with the business owner
+
+Rulings this migration superseded (Lena, 2026-12-18):
+1. English names: the platform's 24 Nov 2026 per-table rule replaces the Domain 01 whole-report rule.
+2. Banned words: the 24 Nov 2026 list now applies here; «سيطرة» is allowed (the old list banned it), and a survivor blocks publication instead of being replaced.
+3. Arabic documents: bold Arabic text (table headers) now prints bold; sizes are pinned to what Word drew before.
+
+Open questions:
+1. ADPF's measured accuracy (main service 76.6%) comes from its full codebook — signals, 111 examples, the crosswalk. The BO's sample taxonomy is names only, which has not been measured.
+2. ADPF transactions: the rows sum to 55,492 and the file's total says 141,506, so inquiries per 100 transactions is 19.2 from the rows (the BO is checking with ADPF).
+3. The guidebook's text: the sample carries only the document's details; how does the text reach the service?
+4. The classifier's root-cause rules still give ADPF-flavoured examples («الصندوق», «(جهة عمل)»). Keep them, or make them tenant data?
+5. The entity's closing statement is Arabic only and prints in the English conclusion.
+
+---
+
 ## Authentication
 
 When `NOVEINQ_API_KEY` is set, every `/v1` route requires it in `X-API-Key`. Unset

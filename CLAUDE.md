@@ -222,7 +222,7 @@ reviewed labels — re-measure before changing them, and keep any new example re
 
 ### Testing
 
-`cd noveintel-inquiries && uv run pytest` — 451 tests, no network. `tests/fakes.py`
+`cd noveintel-inquiries && uv run pytest` — 595 tests, no network. `tests/fakes.py`
 answers every model call by tool name; `tests/fixtures/adpf_q2_2026_labels.json.gz` is
 the labelled ADPF master (labels and structured columns only), against which
 `tests/test_engine.py` reproduces the Full Report Prompt's worked example exactly.
@@ -289,7 +289,7 @@ on the open points are in the code where they apply.
 
 ### Testing
 
-`cd noveintel-complaints && uv run pytest` — 414 tests, no network.
+`cd noveintel-complaints && uv run pytest` — 561 tests, no network.
 `tests/fixtures/reference_{2025,q1_2026}_labels.json.gz` are the BO's redacted exports
 joined to the delivered workbooks' categories — structured columns only, resolution
 reduced to its keywords (`scripts/make_reference_fixtures.py <3-References>` rebuilds
@@ -430,4 +430,9 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
   `models/charts.py`'s `DEFAULT_KINDS` / `ALLOWED_KINDS`; `report/assemble._Builder.chart`
   picks the kind, `word.py` draws it, and `charts` echoes the report, so the two agree. A
   new chart key needs an entry in both tables (`tests/test_chart_kinds.py`).
+- **Platform patterns** (December 2026, from the platform's *Migrating a Domain to the
+  Platform Patterns* handoff; CDA is the reference): each `docs/api.md` ends with
+  "Changes for the platform" — every input and output that changed, and the points open
+  with the BO. Prove a change keeps a default request's prompts and documents
+  byte-identical before committing it (a stub run, compared part by part).
 - Never commit a `.env`, a key, a tenant export or run output.
