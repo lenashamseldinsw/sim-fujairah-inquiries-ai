@@ -160,7 +160,9 @@ class FakeGateway:
 
     # ── narratives ──
     def _translate_labels(self, user: str, tool: dict, system: str) -> dict:
-        return {"labels": [{"id": x["id"], "en": f"EN {x['id']}"} for x in json.loads(user)]}
+        # No digit the Arabic lacks: the service rejects such a translation, as it should.
+        return {"labels": [{"id": x["id"], "en": "EN " + "".join(chr(97 + int(d)) if d.isdigit() else d for d in x["id"])}
+                           for x in json.loads(user)]}
 
     def _write_report_narratives(self, user: str, tool: dict, system: str) -> dict:
         ctx = _payload(user)

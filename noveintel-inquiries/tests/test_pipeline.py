@@ -347,11 +347,9 @@ class TestEnglishByTranslation:
         assert not any(s[2] for s in writes if s[1] == "narratives") and all(s[2] for s in writes if s[1] == "translation")
         # The groups split the fields: no field written twice, none lost.
         assert sum(len(f) for f in arabic) == len(set().union(*arabic))
-        # Each translated as written, less the blocks that describe a name with no
-        # English: the fake's label translation is refused, so the root causes have none.
-        unnamed = {"bundle_narratives", "top_root_causes_narrative"}
-        assert sorted(map(sorted, english)) == sorted(sorted(set(f) - unnamed) for f in arabic)
-        assert "root_causes" in next(w for w in bundle.warnings if w.code == "english_tables_withheld").detail
+        # Each translated as written: every name the report prints has English here.
+        assert sorted(map(sorted, english)) == sorted(map(sorted, arabic))
+        assert not any(w.code == "english_tables_withheld" for w in bundle.warnings)
         assert Language.EN in bundle.documents.report
         assert bundle.narratives[Language.EN].report.executive_summary.startswith("English text")
 
