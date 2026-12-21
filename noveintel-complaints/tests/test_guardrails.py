@@ -181,3 +181,23 @@ class TestCombinedFigures:
             for line in prompt.splitlines():
                 plain = _NOT.sub(" ", _MARKS.sub("", line))
                 assert not any(p.search(plain) for p in _JOIN + _TOTAL), line
+
+
+def test_a_combining_word_far_from_any_figure_adds_nothing_up():
+    """The live Q2 run (2026-12-21) held this sentence: "combined" describes an approach,
+    and the only figure is a count elsewhere in the sentence."""
+    from noveintel_complaints.narratives.grounding import combined_sentences
+
+    text = ("Cases were routed to the model, with no cases recorded under “model_unavailable”, while only 17 "
+            "cases were “Unclassified”, which reinforces the reliability of the results based on this combined "
+            "approach of automated processing and AI review.")
+    assert combined_sentences([text], {"X": [17]}, {"17"}) == []
+    assert combined_sentences(["Phone and chat combined reached 75%."], {}, set()) != []
+
+
+def test_the_translator_knows_the_deep_review_is_not_a_person():
+    from noveintel_complaints.narratives.prompts import FIXED_TERMS_EN, translation_system_prompt
+
+    assert FIXED_TERMS_EN["يدوي - مُراجع"] == "Reviewed — deep AI review"
+    assert "نموذج" not in FIXED_TERMS_EN
+    assert "never a human" in translation_system_prompt()

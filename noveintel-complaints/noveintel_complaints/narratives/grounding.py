@@ -10,7 +10,9 @@ Two kinds of word, as the platform's Forecasting migration settled them:
 * **Totalling words** — in total, altogether, «إجمالاً», «بمجموع». These also pass on a
   single registered count beside figures that cannot be added to it (percentages).
 
-"combined with" and "taken together" join clauses, not figures, and are not read. Dates,
+"combined with" and "taken together" join clauses, not figures, and are not read. Only
+figures within a few words of the combining word are read ("this combined approach" in a
+sentence that mentions 17 cases elsewhere adds nothing up). Dates,
 years and numbers that are part of a name in the context («الربع الثاني 2026») are not
 figures here. A held sentence goes to the narrative's corrective retry; one that
 survives is reported in ``narrative_unverified_figures.detail.combined``.
@@ -33,6 +35,7 @@ _MARKS = re.compile("[ً-ٰٟـ]")
 _SENTENCE_END = re.compile(r"(?<=[.!?؟؛;])\s+|\n+")
 _NUMBER = re.compile(r"\d[\d,٬]*(?:[.٫]\d+)?\s*[%٪]?")
 _YEAR = re.compile(r"^(?:19|20)\d\d$")
+_WINDOW = 8   # words either side of a combining word where a figure counts as combined
 
 
 def _words(words: tuple[str, ...], ar: bool) -> re.Pattern:
@@ -89,13 +92,21 @@ def combined_sentences(texts: list[str], context: dict, allowed: set[str]) -> li
     held: list[str] = []
     for text in texts:
         for sentence in _SENTENCE_END.split(text or ""):
-            plain = _NOT.sub(" ", _MARKS.sub("", sentence))
+            plain = to_western_digits(_NOT.sub(" ", _MARKS.sub("", sentence)))
             joining = any(p.search(plain) for p in _JOIN)
             totalling = any(p.search(plain) for p in _TOTAL)
             if not (joining or totalling):
                 continue
+
+            def word_at(pos: int) -> int:
+                return len(plain[:pos].split())
+
+            anchors = [word_at(m.start()) for p in _JOIN + _TOTAL for m in p.finditer(plain)]
             figures = []
-            for token in _NUMBER.findall(to_western_digits(sentence)):
+            for match in _NUMBER.finditer(plain):
+                if not any(abs(word_at(match.start()) - a) <= _WINDOW for a in anchors):
+                    continue
+                token = match.group(0)
                 bare = token.strip(" %٪")
                 if bare in labels or _YEAR.match(bare):
                     continue

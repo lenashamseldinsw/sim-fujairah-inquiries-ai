@@ -16,6 +16,7 @@ conclusion. No client is named (BO v1.1 §0).
 """
 from __future__ import annotations
 
+from ..engine.wording import PROVENANCE, PROVENANCE_EN
 from .rules import HARD_RULES, STYLE_RULES
 
 __all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
@@ -129,6 +130,9 @@ FIXED_TERMS_EN: dict[str, str] = {
     "غير مصنَّف": "Unclassified",
     "لم يُزوَّد": "Not provided",
 }
+# How each case was labelled, as the report prints it. «يدوي - مُراجع» is the deep AI review
+# — a second AI pass — never a person; «نموذج» is left out (it is also an everyday word).
+FIXED_TERMS_EN.update({PROVENANCE[k]: PROVENANCE_EN[k] for k in PROVENANCE if k != "llm"})
 
 
 def translation_system_prompt() -> str:
@@ -144,6 +148,8 @@ def translation_system_prompt() -> str:
         "and the % sign; never round, convert or add a figure. A count the Arabic writes in words stays in "
         "words.\n"
         "- Render «مع» as \"with\" or \"and\", never as a phrase that adds the figures up.\n"
+        "- «يدوي - مُراجع» and «المراجعة المعمّقة» are the deep AI review, a second AI pass — never a human or "
+        "manual review; no person reviews the cases.\n"
         "- Use the glossary's English for every name it lists — categories, services, umbrellas, root causes, "
         "channels, SLA classes, the entity and the period — exactly as given.\n"
         "- Keep bundle_ref, source_ref, horizon, effort, axis, addresses_cases and impact_cases unchanged.\n"
