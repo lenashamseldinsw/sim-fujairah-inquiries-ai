@@ -157,7 +157,6 @@ T: dict[str, dict[str, str]] = {
     "ap_method": {"ar": "منهجية التصنيف", "en": "Classification methodology"},
     "ap_registry": {"ar": "سجل مستويات الخدمة المعتمد", "en": "The SLA registry used"},
     "ap_fields": {"ar": "الحقول المُحلَّلة", "en": "Analysed fields"},
-    "ap_quality": {"ar": "جودة التصنيف", "en": "Classification quality"},
     "data_note": {"ar": "ملاحظة البيانات", "en": "Data note"},
     # A table withheld from the English report: a name it prints has no English (platform ruling, 2026-11-24).
     "note_names_withheld": {"ar": "يظهر هذا الجدول في التقرير العربي فقط، لعدم توفر أسماء باللغة الإنجليزية لبنوده.",

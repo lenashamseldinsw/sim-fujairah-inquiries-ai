@@ -69,7 +69,6 @@ class ChartKey(StrEnum):
     DEPARTMENT_DISTRIBUTION = "department_distribution"
     FRICTIONS_BAR = "frictions_bar"
     PREVENTABLE_BAR = "preventable_bar"                # notification opportunities / preventable cases
-    CLASSIFICATION_QUALITY = "classification_quality"
     PERIOD_COMPARISON = "period_comparison"
     BUNDLE_BAR = "bundle_bar"
     BUNDLE_CATEGORY_HEATMAP = "bundle_category_heatmap"
@@ -117,7 +116,6 @@ DEFAULT_KINDS: dict[ChartKey, ChartKind] = {
     ChartKey.DEPARTMENT_DISTRIBUTION: ChartKind.HORIZONTAL_BAR,
     ChartKey.FRICTIONS_BAR: ChartKind.HORIZONTAL_BAR,
     ChartKey.PREVENTABLE_BAR: ChartKind.HORIZONTAL_BAR,
-    ChartKey.CLASSIFICATION_QUALITY: ChartKind.PIE,
     ChartKey.PERIOD_COMPARISON: ChartKind.BAR,
     ChartKey.BUNDLE_BAR: ChartKind.HORIZONTAL_BAR,
     ChartKey.BUNDLE_CATEGORY_HEATMAP: ChartKind.HEATMAP,
@@ -141,7 +139,6 @@ ALLOWED_KINDS: dict[ChartKey, tuple[ChartKind, ...]] = {
     ChartKey.DEPARTMENT_DISTRIBUTION: _RANKED,        # top 12
     ChartKey.FRICTIONS_BAR: _RANKED,                  # at most six frictions
     ChartKey.PREVENTABLE_BAR: _RANKED,                # cases per notification
-    ChartKey.CLASSIFICATION_QUALITY: _SPLIT,
     ChartKey.PERIOD_COMPARISON: _PERIODS,
     ChartKey.BUNDLE_BAR: _SPLIT,
     ChartKey.BUNDLE_CATEGORY_HEATMAP: _MATRIX,

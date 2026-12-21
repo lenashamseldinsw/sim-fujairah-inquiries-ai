@@ -416,7 +416,7 @@ Table ids: `cover_indicators` (cover); `comparison` (executive summary); `monthl
 `near_over_by_service` (01); `focus_{1–5}_facts` (02); `bundles`, `bundle_by_service`,
 `bundle_{n}_root_causes`, `top_root_causes`, `near_over_by_bundle` (03); `faq_coverage`,
 `self_service_share` (04); `roadmap_immediate`, `roadmap_short`, `roadmap_medium` (05);
-`sources`, `parse_log`, `fields`, `classification_quality`, `friction_points`
+`sources`, `parse_log`, `fields`, `friction_points`
 (appendices).
 
 ### `charts` — `ChartSpec[]`
@@ -437,7 +437,7 @@ categories and series (`data` for `values`).
 Keys: `classification_mix` (O7), `actual_type_mix` (O8), `service_distribution` (O9),
 `timeliness_donut` (O10, locked colours), `severity_mix` (O11), `channel_donut` (O12),
 `sub_class_by_type` (O13), `department_distribution` (O14), `monthly_bar` (O19),
-`period_comparison` / `channel_comparison_bar` (O20), `classification_quality` (O21),
+`period_comparison` / `channel_comparison_bar` (O20),
 `bundle_bar` (O22), `bundle_service_heatmap` (O23, data only — not drawn in Word),
 `top_root_causes_bar` (O24), `near_over_by_bundle_bar` (O25), `inq_per_100_bar` (O26),
 `main_service_bar`, `sub_service_bar`, `recorded_vs_true_stacked`, `faq_coverage_bar`,

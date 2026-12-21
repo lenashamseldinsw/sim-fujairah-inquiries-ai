@@ -384,7 +384,7 @@ Table ids: `cover_indicators` (cover); `comparison` (executive summary); `monthl
 (customer journey, appendices); `digital_gaps`, `gap_root_causes`; `faqs`,
 `notifications` (digital transformation); `ai_use_cases`, `period_comparison`;
 `roadmap`; `transformation_axes`, `kpi_summary` (conclusion); `sources`, `parse_log`,
-`sla_registry`, `fields`, `classification_quality` (appendices).
+`sla_registry`, `fields` (appendices).
 
 ### `charts` — `ChartSpec[]`
 
@@ -406,7 +406,7 @@ Keys: `monthly_bar` (O19), `category_bar` (O13), `actual_type_mix` (O8),
 `channel_comparison_bar` / `period_comparison` (O20), `outcome_donut` (O27),
 `sla_by_class_stacked` (O10, locked colours), `severity_mix` (O11),
 `department_distribution` (O14), `frictions_bar` (O15), `preventable_bar` (O18),
-`classification_quality` (O21), `bundle_bar` (O22), `bundle_category_heatmap` (O23, data
+`bundle_bar` (O22), `bundle_category_heatmap` (O23, data
 only), `top_root_causes_bar` (O24), `late_by_bundle_bar` (O25),
 `focus_{1–5}_monthly_bar`, `focus_{1–5}_bundle_bar`.
 

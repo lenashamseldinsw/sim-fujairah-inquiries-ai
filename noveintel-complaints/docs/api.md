@@ -321,7 +321,7 @@ Omit a chart, or the whole map, for today's drawing.
 |---|---|---|
 | `monthly_bar`, `focus_{1–5}_monthly_bar` | `bar` | `bar`, `line` |
 | `category_bar`, `bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar`, `pie`, `donut` |
-| `channel_donut`, `outcome_donut`, `severity_mix`, `actual_type_mix`, `classification_quality` | `pie` | `bar`, `horizontal_bar`, `pie`, `donut` |
+| `channel_donut`, `outcome_donut`, `severity_mix`, `actual_type_mix` | `pie` | `bar`, `horizontal_bar`, `pie`, `donut` |
 | ranked or truncated lists and rates: `service_distribution`, `crm_main_service_bar`, `department_distribution`, `frictions_bar`, `preventable_bar`, `top_root_causes_bar`, `late_by_bundle_bar`, `focus_{1–5}_bundle_bar` | `horizontal_bar` | `bar`, `horizontal_bar` |
 | several series: `sla_by_class_stacked` | `bar` | `bar`, `horizontal_bar`, `stacked_bar` |
 | two periods side by side: `channel_comparison_bar`, `period_comparison` | `bar` | `bar`, `horizontal_bar` |
@@ -554,6 +554,7 @@ gives the same prompts and documents as before, except where a row below says ot
 | Arabic Word document | — | signed numbers and ranges isolated (they printed reversed in Word); a slash-date range printed with «إلى»; bold Arabic (table headers) prints bold; sizes as before. Section numbers stay fixed when a section is hidden |
 | narratives | banned words silently replaced; tenant vocabulary applied | nothing replaced: a banned word goes to the one corrective retry, a survivor is `narrative_banned_term`; no vocabulary |
 | workbook | headers prefixed with requirement codes | labels only |
+| methodology: classification quality | a «جودة التصنيف» sub-heading with a provenance table and donut (`classification_quality`) | one line after the methodology note, as in the inquiries sample output; the table and the chart are gone, so `options.chart_kinds` naming `classification_quality` → 422. The methodology note no longer restates it |
 
 ### Open with the business owner
 

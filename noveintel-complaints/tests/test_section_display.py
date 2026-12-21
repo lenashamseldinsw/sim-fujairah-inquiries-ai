@@ -154,6 +154,7 @@ class TestReport:
         alone = bundle.report[Language.AR]["sections"][-1]
         assert alone["key"] == "methodology" and alone["title"] == "منهجية التحليل وطبيعة المصادر"
         assert alone["content"] and any(n.get("tables") for n in _walk(alone))
+        assert alone["content"].splitlines()[-1].startswith("جودة التصنيف: ")
         report = bundle.narratives[Language.AR].report
         assert report.methodology_note and report.friction_points == [] and report.event_narratives == []
         items = bundle.sections[ReportSection.APPENDICES]

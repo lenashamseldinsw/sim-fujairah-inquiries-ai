@@ -912,8 +912,8 @@ def _conclusion(p: _Page) -> dict | None:
 
 def _methodology(p: _Page) -> dict:
     """The first appendix — generated from run data: the sources, the classification
-    method, the SLA registry used, the fields and the classification quality."""
-    b, m, n, lang, ar, E, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.E, p.kpi, p.settings, p.method, p.sources_meta
+    method, the SLA registry used and the fields, after the note and its classification-quality line."""
+    b, m, n, lang, ar, kpi, settings, method, sources_meta = p.b, p.m, p.n, p.lang, p.ar, p.kpi, p.settings, p.method, p.sources_meta
     log = m["PARSE_LOG"]
     crm = _template(settings.source_system, lang) or ("نظام إدارة علاقات المتعاملين" if ar else "CRM case export")
     source_rows: list[list[str]] = [[
@@ -1024,20 +1024,10 @@ def _methodology(p: _Page) -> dict:
     )
     s_fields = b.section(None, "", b.t("ap_fields"), tables=[b.table("fields", ["field", "role"], field_rows)],
                          notes=excluded_note + [x[lang] for x in m.get("DATA_NOTES", [])])
-    cq = m["CLASSIFICATION_QUALITY"]
-    prov_labels = list(cq["provenance"].keys())
-    s_quality = b.section(
-        None, "", b.t("ap_quality"),
-        content=_quality_line(lang, cq),
-        tables=[b.table("classification_quality", ["provenance", "cases", "share"], [
-            [b.L(k), fmt_int(v), fmt_pct(pc)] for (k, v), pc in zip(cq["provenance"].items(), cq["provenance_pct"])
-        ])],
-        charts=[b.chart("classification_quality",
-                        ("مصدر التصنيف", "Classification source"), prov_labels, E(prov_labels),
-                        [("الحالات", "Cases", list(cq["provenance"].values()))], b.palette[: len(prov_labels)])],
-    )
-    methodology = b.section(None, "", b.t("ap_methodology"), content=n.methodology_note,
-                            subsections=[s_sources, s_method, s_registry, s_fields, s_quality])
+    # The sample output's one classification-quality line, after the steps — no heading, table or chart.
+    content = "\n".join(x for x in (n.methodology_note, _quality_line(lang, m["CLASSIFICATION_QUALITY"])) if x)
+    methodology = b.section(None, "", b.t("ap_methodology"), content=content,
+                            subsections=[s_sources, s_method, s_registry, s_fields])
     b.whole.add(id(methodology))
     return methodology
 
@@ -1219,13 +1209,13 @@ def _method_text(lang: str, method: dict[str, Any], settings: Any) -> str:
 
 
 def _quality_line(lang: str, cq: dict[str, Any]) -> str:
-    parts = ", ".join(f"{k} {pc}%" for k, pc in zip(cq["provenance"], cq["provenance_pct"]))
+    parts = "، ".join(f"{k} {pc}%" for k, pc in zip(cq["provenance"], cq["provenance_pct"]))
     if lang == "ar":
-        return (f"مصدر التصنيف: {parts}. متوسط الثقة {cq['mean_confidence']}، و{cq['pct_ge_threshold']}% من الحالات بثقة "
+        return (f"جودة التصنيف: {parts}. متوسط الثقة {cq['mean_confidence']}، و{cq['pct_ge_threshold']}% من الحالات بثقة "
                 f"{cq['llm_threshold']} فأعلى، و{cq['low_confidence']} حالة بثقة منخفضة بعد المراجعة المعمّقة"
                 + (f"، و{cq['unclassified']} حالة غير مصنَّفة." if cq.get("unclassified") else "."))
     parts_en = ", ".join(f"{_prov_en(k)} {pc}%" for k, pc in zip(cq["provenance"], cq["provenance_pct"]))
-    return (f"Classification source: {parts_en}. Mean confidence {cq['mean_confidence']}; {cq['pct_ge_threshold']}% of cases at "
+    return (f"Classification quality: {parts_en}. Mean confidence {cq['mean_confidence']}; {cq['pct_ge_threshold']}% of cases at "
             f"{cq['llm_threshold']} or above; {cq['low_confidence']} cases low-confidence after the deep review"
             + (f"; {cq['unclassified']} unclassified." if cq.get("unclassified") else "."))
 

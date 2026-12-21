@@ -67,7 +67,6 @@ class ChartKey(StrEnum):
     SEVERITY_MIX = "severity_mix"
     SUB_CLASS_BY_TYPE = "sub_class_by_type"
     DEPARTMENT_DISTRIBUTION = "department_distribution"
-    CLASSIFICATION_QUALITY = "classification_quality"
     PERIOD_COMPARISON = "period_comparison"
     # Data Mapping §6
     MONTHLY_BAR = "monthly_bar"
@@ -124,7 +123,6 @@ DEFAULT_KINDS: dict[ChartKey, ChartKind] = {
     ChartKey.SEVERITY_MIX: ChartKind.PIE,
     ChartKey.SUB_CLASS_BY_TYPE: ChartKind.BAR,
     ChartKey.DEPARTMENT_DISTRIBUTION: ChartKind.HORIZONTAL_BAR,
-    ChartKey.CLASSIFICATION_QUALITY: ChartKind.PIE,
     ChartKey.PERIOD_COMPARISON: ChartKind.BAR,
     ChartKey.MONTHLY_BAR: ChartKind.BAR,
     ChartKey.MAIN_SERVICE_BAR: ChartKind.HORIZONTAL_BAR,
@@ -152,7 +150,6 @@ ALLOWED_KINDS: dict[ChartKey, tuple[ChartKind, ...]] = {
     ChartKey.SEVERITY_MIX: _SPLIT,
     ChartKey.SUB_CLASS_BY_TYPE: _MULTI_SERIES,
     ChartKey.DEPARTMENT_DISTRIBUTION: _RANKED,        # top 12
-    ChartKey.CLASSIFICATION_QUALITY: _SPLIT,
     ChartKey.PERIOD_COMPARISON: _PERIODS,
     ChartKey.MONTHLY_BAR: _SEQUENCE,
     ChartKey.MAIN_SERVICE_BAR: _SPLIT,

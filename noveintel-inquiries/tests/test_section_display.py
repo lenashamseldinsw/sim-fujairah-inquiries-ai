@@ -151,7 +151,8 @@ class TestReport:
         options = {"include_english": False, "sections": {"appendices": {"show_table": False, "show_chart": False}}}
         bundle, _ = _run(_request(adpf_labelled, options=options), tmp_path)
         methodology, *rest = _section(bundle, "appendices")["subsections"]
-        assert any(n.get("tables") for n in _walk(methodology)) and any(n.get("charts") for n in _walk(methodology))
+        assert any(n.get("tables") for n in _walk(methodology))
+        assert methodology["content"].splitlines()[-1].startswith("جودة التصنيف: ")
         assert not any(n.get("tables") for r in rest for n in _walk(r))
         bundle2, _ = _run(_request(adpf_labelled, options={"include_english": False,
                                                            "sections": {"appendices": {"show": False}}}), tmp_path / "b")
