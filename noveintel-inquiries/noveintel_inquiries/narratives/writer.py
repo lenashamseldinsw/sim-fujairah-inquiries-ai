@@ -181,11 +181,13 @@ def _allowed_numbers(context: dict) -> set[str]:
     def walk(node: Any) -> None:
         if isinstance(node, bool) or node is None:
             return
-        if isinstance(node, (int, float)):
-            allowed.add(_norm(str(node)))
-            if isinstance(node, float):
-                allowed.add(_norm(f"{node:.1f}"))
-                allowed.add(_norm(f"{node:.2f}"))
+        if isinstance(node, (int, float)) and not isinstance(node, bool):
+            # A change may be written without its sign («تراجع بنسبة 58.1%» for -58.1).
+            for value in {node, abs(node)}:
+                allowed.add(_norm(str(value)))
+                if isinstance(value, float):
+                    allowed.add(_norm(f"{value:.1f}"))
+                    allowed.add(_norm(f"{value:.2f}"))
             return
         if isinstance(node, str):
             for token in _NUMBER.findall(to_western_digits(node)):

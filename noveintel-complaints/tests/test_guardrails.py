@@ -201,3 +201,11 @@ def test_the_translator_knows_the_deep_review_is_not_a_person():
     assert FIXED_TERMS_EN["يدوي - مُراجع"] == "Reviewed — deep AI review"
     assert "نموذج" not in FIXED_TERMS_EN
     assert "never a human" in translation_system_prompt()
+
+
+def test_a_change_written_without_its_sign_is_grounded():
+    """The live 2025 complaints run (2026-12-21): August fell by -58.1%, and the checker
+    read the figure without its sign."""
+    context = {"MONTHLY": {"change_pct": [-58.1, 30.8]}}
+    assert writer.check_figures({"a": "وتراجع العدد في أغسطس بنسبة -58.1%، ثم ارتفع بنسبة 30.8%."}, context) == []
+    assert writer.check_figures({"a": "تراجع بنسبة 58.2%"}, context) == ["58.2"]
