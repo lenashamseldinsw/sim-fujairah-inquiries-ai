@@ -83,7 +83,7 @@ provenance names; labels supplied without one are treated as reviewed (`deep_rev
 
 Provenance values (D6), as printed: «آلي - موثوق» (`auto` — keyword rules, or labels
 copied from an identical case) · «نموذج» (`llm` — the model's first pass) · «آلي - مُصحّح»
-(`auto_corrected` — corrected by a codebook rule) · «يدوي - مُراجع» (`deep_review` — the
+(`auto_corrected` — corrected by a codebook rule) · «آلي - مراجعة معمّقة» (`deep_review` — the
 deep AI review, a second higher-effort pass; not a person).
 
 | Id | Field | Recognised as |

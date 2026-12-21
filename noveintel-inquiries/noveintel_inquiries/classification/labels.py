@@ -21,7 +21,7 @@ from ..engine.wording import CONTACT_TO_TYPE, CONTACT_TYPES, TRUE_TYPES
 __all__ = ["FrozenReport", "UmbrellaRegistry", "apply_frozen", "provenance_key"]
 
 _PROVENANCE_WORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("deep_review", ("يدوي", "مراجع", "human", "review", "manual", "deep")),
+    ("deep_review", ("معمقه", "يدوي", "مراجع", "human", "review", "manual", "deep")),
     ("auto_corrected", ("مصحح", "corrected")),
     ("auto", ("موثوق", "trusted", "قاعده", "rule", "auto", "duplicate", "مكرر")),
     ("draft", ("مسوده", "draft")),

@@ -6,7 +6,7 @@ Layer 2 — the classifier, end to end (Prerequisites §1.B, Data Mapping §3).
             └─ confidence < model threshold ─► model, first pass («نموذج»)
                   └─ codebook corrections ─► «آلي - مُصحّح»
                         └─ confidence < review threshold, or a rule still broken
-                              ─► deep review, a second AI pass («يدوي - مُراجع»)
+                              ─► deep review, a second AI pass («آلي - مراجعة معمّقة»)
     Root-cause extraction on: a root cause per case (root-cause codebook); umbrellas are grouped by
     ``group_umbrellas``, which the pipeline runs alongside the analysis.
 

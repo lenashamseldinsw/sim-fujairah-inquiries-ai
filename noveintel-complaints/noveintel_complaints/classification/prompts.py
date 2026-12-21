@@ -172,7 +172,7 @@ def classifier_tool(tax: CategoryIndex, *, root_causes: bool) -> dict:
 
 
 DEEP_REVIEW_INSTRUCTIONS = """\
-Deep review — you are the second reviewer («يدوي - مُراجع»).
+Deep review — you are the second reviewer («آلي - مراجعة معمّقة»).
 These cases were labelled by a first pass that was not confident, or whose labels broke a rule. For each case:
 - Re-read H and I in full. The resolution decides when the two disagree.
 - Walk the decision tree again for the contact type. Name to yourself the two most likely categories; compare them against the signals, the edge cases and the reviewed examples; then decide.

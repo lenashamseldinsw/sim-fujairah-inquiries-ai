@@ -108,7 +108,7 @@ class RunDocuments(BaseModel):
 
 
 class DeepReview(BaseModel):
-    """The deep review: a second, higher-effort AI pass («يدوي - مُراجع»).
+    """The deep review: a second, higher-effort AI pass («آلي - مراجعة معمّقة»).
 
     Not a human queue. Cases the first pass was unsure of (below the review threshold, or with a broken
     rule) are re-classified by the reasoning model with more evidence.

@@ -198,7 +198,7 @@ def test_a_combining_word_far_from_any_figure_adds_nothing_up():
 def test_the_translator_knows_the_deep_review_is_not_a_person():
     from noveintel_complaints.narratives.prompts import FIXED_TERMS_EN, translation_system_prompt
 
-    assert FIXED_TERMS_EN["يدوي - مُراجع"] == "Reviewed — deep AI review"
+    assert FIXED_TERMS_EN["آلي - مراجعة معمّقة"] == "Reviewed — deep AI review"
     assert "نموذج" not in FIXED_TERMS_EN
     assert "never a human" in translation_system_prompt()
 
@@ -209,3 +209,15 @@ def test_a_change_written_without_its_sign_is_grounded():
     context = {"MONTHLY": {"change_pct": [-58.1, 30.8]}}
     assert writer.check_figures({"a": "وتراجع العدد في أغسطس بنسبة -58.1%، ثم ارتفع بنسبة 30.8%."}, context) == []
     assert writer.check_figures({"a": "تراجع بنسبة 58.2%"}, context) == ["58.2"]
+
+
+def test_the_deep_review_is_never_called_manual():
+    """Lena (2026-12-21): no «يدوي» in any report or output. A labelled master's old label
+    is still read as the deep review."""
+    from noveintel_complaints.classification.labels import provenance_key
+    from noveintel_complaints.engine.wording import PROVENANCE
+
+    assert PROVENANCE["deep_review"] == "آلي - مراجعة معمّقة"
+    assert all("يدوي" not in v for v in PROVENANCE.values())
+    assert provenance_key("آلي - مراجعة معمّقة") == provenance_key("يدوي - مُراجع") == "deep_review"
+    assert provenance_key("آلي - موثوق") == "auto"

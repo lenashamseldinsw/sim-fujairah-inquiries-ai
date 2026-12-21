@@ -64,8 +64,9 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   (keyword rules, or copied from an identical or near-identical case —
   `near_duplicate_similarity`, 0.95, embeddings on description + resolution; reviewers had
   labelled such Q2 pairs alike 95% of the time), `llm` «نموذج», `auto_corrected`
-  «آلي - مُصحّح», `deep_review` «يدوي - مُراجع». **There is no human review queue** —
-  «يدوي - مُراجع» is the deep AI review (`DEEP_MODEL` tier with `reasoning_effort` —
+  «آلي - مُصحّح», `deep_review` «آلي - مراجعة معمّقة» (a labelled master's «يدوي - مُراجع» is still read as the
+  deep review, never printed). **There is no human review queue** —
+  «آلي - مراجعة معمّقة» is the deep AI review (`DEEP_MODEL` tier with `reasoning_effort` —
   gpt-5.1 does not reason unless asked; effort `low` by default — batches of 10, more examples)
   that cases below X6 or still breaking a codebook rule get. Whatever is still below
   X6 after it is flagged `low_confidence` and counted with its best labels.

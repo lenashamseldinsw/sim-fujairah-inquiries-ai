@@ -130,14 +130,14 @@ SLA_LABELS: dict[str, dict[str, str]] = {
 #                   identical case;
 #   «نموذج»         the model's first pass;
 #   «آلي - مُصحّح»   auto, then corrected by a rule;
-#   «يدوي - مُراجع» the deep review: a second, higher-effort AI pass over the cases the
+#   «آلي - مراجعة معمّقة» the deep review: a second, higher-effort AI pass over the cases the
 #                   first pass was unsure of. Not a person — the label is kept so a
 #                   labelled master round-trips with its own words.
 PROVENANCE: dict[str, str] = {
     "auto": "آلي - موثوق",
     "llm": "نموذج",
     "auto_corrected": "آلي - مُصحّح",
-    "deep_review": "يدوي - مُراجع",
+    "deep_review": "آلي - مراجعة معمّقة",
     "draft": "مسودة - مُصنّفة آلياً",
 }
 PROVENANCE_EN: dict[str, str] = {

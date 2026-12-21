@@ -179,7 +179,7 @@ class TenantSettings(BaseModel):
     review_threshold: float = Field(
         default=0.65, ge=0, le=1,
         description="Confidence below this goes to the deep review — a second, "
-        "higher-effort AI pass («يدوي - مُراجع»), not a person.",
+        "higher-effort AI pass («آلي - مراجعة معمّقة»), not a person.",
     )
     digital_channel_definition: DigitalChannelDefinition = Field(
         default=DigitalChannelDefinition.ALL_NON_PHONE,

@@ -2,7 +2,7 @@
 The model tiers of the classifier — batched, forced-tool calls.
 
 Two modes. The **first pass** runs on the fast tier in batches of 40 with up to 20
-similar reviewed examples per batch. The **deep review** («يدوي - مُراجع») is the second
+similar reviewed examples per batch. The **deep review** («آلي - مراجعة معمّقة») is the second
 pass over the cases the first pass was unsure of: the reasoning tier, batches of 10,
 more similar examples per case, the first pass's labels shown for scrutiny, and an
 explicit instruction to weigh the alternatives before deciding.

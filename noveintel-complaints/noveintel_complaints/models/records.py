@@ -143,7 +143,7 @@ class ComplaintRecord(BaseModel):
     label_confidence: OptionalNumber = Field(default=None, description="Confidence, 0–1.")
     label_provenance: OptionalStr = Field(
         default=None,
-        description="Provenance: قاعدة | نموذج | آلي - موثوق | آلي - مُصحّح | يدوي - مُراجع.",
+        description="Provenance: قاعدة | نموذج | آلي - موثوق | آلي - مُصحّح | آلي - مراجعة معمّقة.",
     )
     label_root_cause: OptionalStr = Field(default=None, description="Root cause, already settled.")
     label_bundle: OptionalStr = Field(

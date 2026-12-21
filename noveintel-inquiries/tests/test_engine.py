@@ -218,7 +218,7 @@ class TestWorkedExample:
 
     def test_classification_quality(self, adpf_metrics):
         cq = adpf_metrics[0]["CLASSIFICATION_QUALITY"]
-        assert cq["provenance"] == {"يدوي - مُراجع": 6630, "آلي - موثوق": 3412, "آلي - مُصحّح": 586}
+        assert cq["provenance"] == {"آلي - مراجعة معمّقة": 6630, "آلي - موثوق": 3412, "آلي - مُصحّح": 586}
         assert cq["provenance_pct"] == [62.4, 32.1, 5.5]
         assert cq["mean_confidence"] == 0.735
 

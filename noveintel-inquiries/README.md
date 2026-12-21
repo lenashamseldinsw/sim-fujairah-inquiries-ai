@@ -171,7 +171,7 @@ tests/                     447 tests; tests/fakes.py answers every model call lo
 **Classification.** The codebook's golden rule is the classifier's first rule: read the
 description and the resolution only, the resolution decides, the CRM title and tag are
 context. Provenance is set by the pipeline, never the model (R11), and the ADPF words
-are kept so a labelled master round-trips — but «يدوي - مُراجع» here means an AI deep
+are kept so a labelled master round-trips — but «آلي - مراجعة معمّقة» here means an AI deep
 review, not a person:
 
 | Provenance | Meaning |
@@ -179,7 +179,7 @@ review, not a person:
 | «آلي - موثوق» (`auto`) | Settled quickly: the keyword rules (the codebook's §4 signals and its service-request test) were confident, or the case repeats another case's description and its labels were copied |
 | «نموذج» (`llm`) | Below X5: the model's first pass — batches of 40, with the classifier prompt, the taxonomy and its signals, the edge cases and up to 20 reviewed examples most similar to the batch. The model answers in a short schema (batch-local ids, sub-classification codes, a short reason naming the decisive fact in the reply, no `evidence`), mapped back to full labels in code: on 500 reviewed Q2 cases this cut classification cost 45% with accuracy unchanged |
 | «آلي - مُصحّح» (`auto_corrected`) | A codebook rule corrected the label in code |
-| «يدوي - مُراجع» (`deep_review`) | Below X6, or still breaking a rule: re-analysed with reasoning switched on (`LLM_DEEP_REASONING_EFFORT`, default low — gpt-5.1 does not reason unless asked), in smaller batches (10) with more examples (6 per case), told to weigh the two likeliest services before deciding |
+| «آلي - مراجعة معمّقة» (`deep_review`) | Below X6, or still breaking a rule: re-analysed with reasoning switched on (`LLM_DEEP_REASONING_EFFORT`, default low — gpt-5.1 does not reason unless asked), in smaller batches (10) with more examples (6 per case), told to weigh the two likeliest services before deciding |
 
 A case still below X6 after the deep review is flagged `low_confidence`, counted with
 its best labels, and listed in `classification.deep_review` — nothing waits for a person.
