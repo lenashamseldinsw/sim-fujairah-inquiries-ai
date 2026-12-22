@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..exceptions import MissingInputs, StageFailure
+from ..models.revisions import SECTION_NOT_REVISABLE
 
 __all__ = [
     "ApiError",
@@ -152,6 +153,14 @@ def register_exception_handlers(app: FastAPI) -> None:
             {k: v for k, v in error.items() if k not in ("input", "ctx", "url")}
             for error in errors
         ]
+        # A revision naming a section it cannot revise has its own code, so a caller can
+        # branch on it without reading the message.
+        refused = next((e for e in errors if e.get("type") == SECTION_NOT_REVISABLE), None)
+        if refused is not None:
+            return ApiError(
+                422, SECTION_NOT_REVISABLE, str(refused.get("msg", "")),
+                detail={"section": (refused.get("ctx") or {}).get("section")},
+            ).response()
         return ApiError(
             # Spelled out: Starlette renamed the constant for this code and
             # deprecated the old name, so neither spelling is stable to import.

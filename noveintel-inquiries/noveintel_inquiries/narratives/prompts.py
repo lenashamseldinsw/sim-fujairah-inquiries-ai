@@ -27,9 +27,13 @@ from ..engine.wording import PROVENANCE, PROVENANCE_EN
 from .rules import HARD_RULES, STYLE_RULES
 from .terms import prompt_line
 
-__all__ = ["FIXED_TERMS_EN", "narrative_system_prompt", "translation_system_prompt"]
+__all__ = ["FIXED_TERMS_EN", "KPI_RULE_AR", "field_notes", "narrative_system_prompt", "translation_system_prompt"]
 
-_AR_HEAD = """\
+# The first-pass prompt in blocks, so a section revision (``edit_prompts``) carries the
+# same rules for reading the data rather than a restatement of them: the KPI rule, and
+# each field's note with the fields it is about. ``narrative_system_prompt`` joins them
+# back into the prompt as it has always read.
+_AR_ROLE_AND_STYLE = """\
 أنت متخصص في إعداد التقارير الحكومية الإماراتية لقطاع خدمة المتعاملين.
 
 مهمتك: كتابة تحليلات سردية احترافية باللغة العربية الفصحى الرسمية بناءً على بيانات إحصائية مقدَّمة عن استفسارات المتعاملين.
@@ -46,7 +50,10 @@ _AR_HEAD = """\
 {banned_ar}
 - الحزم الموضوعية (المُولَّدة آلياً والمعتمدة من الجهة لهذه الفترة، بأسمائها كما وردت في BUNDLE) تُوصف بوصفها دوافع تواصل لا أخطاء من المتعاملين؛ لا يُذكر موظف أو فريق بصفة سلبية أو تُقارن أسماء الموظفين
 - الأسلوب المطلوب: اللغة الإدارية الرسمية — دقيقة، محايدة، بيروقراطية بالمعنى الإيجابي
+"""
 
+#: How the headline indicators are read — the first pass's, and every revision's.
+KPI_RULE_AR = """\
 قاعدة صارمة للمؤشرات الرئيسية:
 المؤشرات التالية مُعطاة في حقل KPI ويجب استخدامها حرفياً في جميع الأقسام دون إعادة احتساب:
 - total_cases ← إجمالي الحالات
@@ -57,49 +64,105 @@ _AR_HEAD = """\
 - top_service ← الخدمة الرئيسية الأعلى ونسبتها
 - inq_per_100_tx ← عدد الاستفسارات لكل 100 معاملة (إن وُجد)
 أي رقم يُذكر في executive_summary أو أي قسم آخر يجب أن يطابق بدقة القيمة المقابلة في السياق. إذا كانت قيمة مؤشر null فلا تذكره. الحقول المنتهية بـ _pct نسب مئوية تُكتب بعلامة % (مثلاً 97.7%)، ولا تُجمع نسبتان أو عددان لاستخراج رقم جديد.
-
-تعليمات حقول خاصة:
-- intro_statement: فقرة افتتاحية (2-3 جمل) تذكر الجهة (ENTITY) والمصدر (KPI.source_system، أو «نظام إدارة علاقات المتعاملين» إن لم يُحدَّد) والفترة الزمنية وإجمالي الحالات المصنفة، وتشير إلى أن التحليل اعتمد على قراءة النص الفعلي للوصف والرد لا على التصنيف المسجل، وتُلخِّص محاور التقرير كما وردت في REPORT_SECTIONS.
-- executive_summary: أبرز الأرقام والنتائج{bundle_summary_ar}.
-- comparative_analysis: فقط إذا وُجد previous_period في السياق: 3-5 جمل تقارن الحجم والقنوات والالتزام بزمن الاستجابة{bundle_mix_ar} مع الإشارة إلى التحسن أو التراجع. وإلا فاتركه فارغاً تماماً.
-- monthly_narrative: التوزيع الشهري مع الإشارة إلى الأحداث الواردة في EVENTS فقط (لا تفترض أسباباً غير مذكورة).
-- transactions_ratio_narrative: فقط إذا وُجد INQ_PER_100_TX؛ وإلا فارغ.
-- recorded_vs_true_narrative: نسبة تطابق التصنيف المسجل مع الموضوع الحقيقي (RECORDED_VS_TRUE)، والوسوم الأقل تطابقاً، بصياغة «قابلة لإعادة التصنيف الذكي». إذا كان RECORDED_VS_TRUE غير متاح فاذكر ذلك في جملة واحدة دون أرقام.
-- timeliness_narrative: نسب ضمن المهلة / قرب انتهاء المهلة / متجاوزة المهلة{near_over_ar}، والمؤشرات في FRAMEWORKS: ما احتُسب منها وقيمته، وما لا يمكن احتسابه بوصفه توصية بتفعيل الحقل لا قيمة صفرية.
-{root_cause_block_ar}- initiatives: لكل مبادرة عنوان قصير (title) من 3 إلى 8 كلمات، مرتبطة بمرجع محدد من INITIATIVE_SOURCES (bundle_ref = معرّف المرجع) وأفق زمني (immediate | short | medium) مع عدد الحالات التي تعالجها (addresses_cases) مساوياً لعدد حالات المرجع كما ورد.
-- methodology_note: {steps_ar} (استخراج البيانات، التنقية، التصنيف، {roots_step_ar}التدقيق)، مع ذكر فئتي «غير مصنَّف» و«لم يُزوَّد» إن وُجدتا.
-- top_service_short: اسم الخدمة الرئيسية الأعلى مختصراً بحد أقصى 14 حرفاً عربياً لبطاقة المؤشر.
-- friction_points (ملحق نقاط الاحتكاك)، event_narratives (ملحق الرصد النوعي): فقط مما ورد في السياق (JOURNEY_MAP، EVENTS)؛ الحقول المشروطة تُترك فارغة عند غياب مدخلها.
-- priority_faqs (الأسئلة الشائعة ذات الأولوية): عنصر واحد لكل سؤال في VALIDATED_FAQS وبترتيبه: نص السؤال كما ورد، وعدد حالاته (frequency)، وصيغة المحتوى الرقمي الأنسب للإجابة عنه (صفحة مخصصة، أو حاسبة، أو دليل مصوّر، أو إشعار استباقي…). اكتب السؤال وصيغة المحتوى فقط، ولا تكتب إجابة السؤال إطلاقاً. إذا كانت حالته أنه موجود في القائمة المعتمدة أو مغطى جزئياً فأوصِ بإبرازه أو استكماله لا بإنشائه. فارغ عند غياب VALIDATED_FAQS.
-- digital_opportunity_narrative: فقط إذا وُجد FAQ_COVERAGE أو DEFLECTABLE_PCT؛ وإلا فارغ.
-- key_findings و recommendations: من السياق فقط؛ وتُدرج توصيات METRIC_GAPS بصياغتها كما وردت عند الحاجة.
-- closing_statement: خاتمة رسمية تربط النتائج برؤية الجهة الواردة في ENTITY.vision إن وُجدت.
 """
+
+_FIELD_NOTES_HEAD = "تعليمات حقول خاصة:\n"
+
+# Each note: the narrative fields it is about, and its line. The placeholders are filled
+# per run (``field_notes``); the root-cause notes sit between the timeliness and the
+# initiatives notes.
+_NOTES_BEFORE_ROOT: tuple[tuple[tuple[str, ...], str], ...] = (
+    (('intro_statement',),
+     '- intro_statement: فقرة افتتاحية (2-3 جمل) تذكر الجهة (ENTITY) والمصدر (KPI.source_system، أو «نظام إدارة علاقات المتعاملين» إن لم يُحدَّد) والفترة الزمنية وإجمالي الحالات المصنفة، وتشير إلى أن التحليل اعتمد على قراءة النص الفعلي للوصف والرد لا على التصنيف المسجل، وتُلخِّص محاور التقرير كما وردت في REPORT_SECTIONS.'),
+    (('executive_summary',),
+     '- executive_summary: أبرز الأرقام والنتائج{bundle_summary_ar}.'),
+    (('comparative_analysis',),
+     '- comparative_analysis: فقط إذا وُجد previous_period في السياق: 3-5 جمل تقارن الحجم والقنوات والالتزام بزمن الاستجابة{bundle_mix_ar} مع الإشارة إلى التحسن أو التراجع. وإلا فاتركه فارغاً تماماً.'),
+    (('monthly_narrative',),
+     '- monthly_narrative: التوزيع الشهري مع الإشارة إلى الأحداث الواردة في EVENTS فقط (لا تفترض أسباباً غير مذكورة).'),
+    (('transactions_ratio_narrative',),
+     '- transactions_ratio_narrative: فقط إذا وُجد INQ_PER_100_TX؛ وإلا فارغ.'),
+    (('recorded_vs_true_narrative',),
+     '- recorded_vs_true_narrative: نسبة تطابق التصنيف المسجل مع الموضوع الحقيقي (RECORDED_VS_TRUE)، والوسوم الأقل تطابقاً، بصياغة «قابلة لإعادة التصنيف الذكي». إذا كان RECORDED_VS_TRUE غير متاح فاذكر ذلك في جملة واحدة دون أرقام.'),
+    (('timeliness_narrative',),
+     '- timeliness_narrative: نسب ضمن المهلة / قرب انتهاء المهلة / متجاوزة المهلة{near_over_ar}، والمؤشرات في FRAMEWORKS: ما احتُسب منها وقيمته، وما لا يمكن احتسابه بوصفه توصية بتفعيل الحقل لا قيمة صفرية.'),
+)
+
+_NOTES_ROOT_ON: tuple[tuple[tuple[str, ...], str], ...] = (
+    (('service_focus_narratives',),
+     '- service_focus_narratives: لكل خدمة في SERVICE_FOCUS: overview (الحجم والحصة وذروة الشهر والالتزام)، why_this_service (سبب الأولوية من واقع بياناتها فقط)، sub_class_narrative، bundle_narrative.'),
+    (('bundle_narratives',),
+     '- bundle_narratives: لكل حزمة: ما تعنيه، حجمها، الأسباب الجذرية الأكثر تكراراً داخلها كما وردت في ROOT_CAUSE_TOP.'),
+    (('root_causes_intro', 'bundle_distribution_narrative', 'bundle_by_service_narrative', 'top_root_causes_narrative', 'timeliness_by_bundle_narrative'),
+     '- root_causes_intro، bundle_distribution_narrative، bundle_by_service_narrative، top_root_causes_narrative، timeliness_by_bundle_narrative: من BUNDLE و BUNDLE_BY_SERVICE و ROOT_CAUSE_TOP و NEAR_OVER_BY_BUNDLE.'),
+)
+
+_NOTES_ROOT_OFF: tuple[tuple[tuple[str, ...], str], ...] = (
+    (('service_focus_narratives', 'root_causes_intro', 'bundle_distribution_narrative', 'bundle_by_service_narrative', 'bundle_narratives', 'top_root_causes_narrative', 'timeliness_by_bundle_narrative'),
+     '- أقسام الأسباب الجذرية والحزم وتركيز الخدمات ليست ضمن هذا التقرير: اترك فارغة تماماً الحقول service_focus_narratives و root_causes_intro و bundle_distribution_narrative و bundle_by_service_narrative و bundle_narratives و top_root_causes_narrative و timeliness_by_bundle_narrative.'),
+)
+
+_NOTES_AFTER_ROOT: tuple[tuple[tuple[str, ...], str], ...] = (
+    (('initiatives',),
+     '- initiatives: لكل مبادرة عنوان قصير (title) من 3 إلى 8 كلمات، مرتبطة بمرجع محدد من INITIATIVE_SOURCES (bundle_ref = معرّف المرجع) وأفق زمني (immediate | short | medium) مع عدد الحالات التي تعالجها (addresses_cases) مساوياً لعدد حالات المرجع كما ورد.'),
+    (('methodology_note',),
+     '- methodology_note: {steps_ar} (استخراج البيانات، التنقية، التصنيف، {roots_step_ar}التدقيق)، مع ذكر فئتي «غير مصنَّف» و«لم يُزوَّد» إن وُجدتا.'),
+    (('top_service_short',),
+     '- top_service_short: اسم الخدمة الرئيسية الأعلى مختصراً بحد أقصى 14 حرفاً عربياً لبطاقة المؤشر.'),
+    (('friction_points', 'event_narratives'),
+     '- friction_points (ملحق نقاط الاحتكاك)، event_narratives (ملحق الرصد النوعي): فقط مما ورد في السياق (JOURNEY_MAP، EVENTS)؛ الحقول المشروطة تُترك فارغة عند غياب مدخلها.'),
+    (('priority_faqs',),
+     '- priority_faqs (الأسئلة الشائعة ذات الأولوية): عنصر واحد لكل سؤال في VALIDATED_FAQS وبترتيبه: نص السؤال كما ورد، وعدد حالاته (frequency)، وصيغة المحتوى الرقمي الأنسب للإجابة عنه (صفحة مخصصة، أو حاسبة، أو دليل مصوّر، أو إشعار استباقي…). اكتب السؤال وصيغة المحتوى فقط، ولا تكتب إجابة السؤال إطلاقاً. إذا كانت حالته أنه موجود في القائمة المعتمدة أو مغطى جزئياً فأوصِ بإبرازه أو استكماله لا بإنشائه. فارغ عند غياب VALIDATED_FAQS.'),
+    (('digital_opportunity_narrative',),
+     '- digital_opportunity_narrative: فقط إذا وُجد FAQ_COVERAGE أو DEFLECTABLE_PCT؛ وإلا فارغ.'),
+    (('key_findings', 'recommendations'),
+     '- key_findings و recommendations: من السياق فقط؛ وتُدرج توصيات METRIC_GAPS بصياغتها كما وردت عند الحاجة.'),
+    (('closing_statement',),
+     '- closing_statement: خاتمة رسمية تربط النتائج برؤية الجهة الواردة في ENTITY.vision إن وُجدت.'),
+)
 
 # The instructions for the retired sections' own fields (the ``sections`` part). Those
 # sections are disabled (``sections.SECTIONS``), so this block is added only when one
 # of their fields is asked for — never in a run today.
-_AR_NINE_SECTION_FIELDS = """\
-حقول التقرير ذي الأقسام التسعة (القواعد نفسها):
-- contact_type_narrative: توزيع أنواع التواصل الفعلية (ACTUAL_TYPE).
-- reclassification_narrative: التصنيف المسجَّل مقابل التصنيف الفعلي (RECORDED_VS_ACTUAL و RECLASSIFICATION) بصياغة «قابلة لإعادة التصنيف الذكي».
-- out_of_scope_narrative: ما رُصد في OUT_OF_SCOPE_DETECTED (شكاوى أو بلاغات أو ثناء ضمن الحالات المسجلة استفسارات) وأنه يُسلَّم إلى مجال تحليل الشكاوى؛ فارغ إذا كان المجموع صفراً.
-- department_narrative: فقط إذا وُجد DEPARTMENT؛ وإلا فارغ.
-- journey_narrative: تحديات رحلة المتعامل من JOURNEY_MAP.
-- digital_gaps_narrative و gap_root_causes_narrative: فقط إذا وُجد GAP_TABLE؛ وإلا فارغان.
-- digital_transformation_narrative: الأسئلة الشائعة المقترحة (VALIDATED_FAQS) وفرص الإشعارات الاستباقية (NOTIFICATION_OPPORTUNITIES).
-- ai_use_cases_intro و ai_use_cases: حالات استخدام للذكاء الاصطناعي، كل منها مرتبط بمرجع من INITIATIVE_SOURCES (source_ref)، بجهد low | medium | high.
-"""
+_SECTION_FIELDS_HEAD = 'حقول التقرير ذي الأقسام التسعة (القواعد نفسها):\n'
 
-_AR_ROOT_ON = """\
-- service_focus_narratives: لكل خدمة في SERVICE_FOCUS: overview (الحجم والحصة وذروة الشهر والالتزام)، why_this_service (سبب الأولوية من واقع بياناتها فقط)، sub_class_narrative، bundle_narrative.
-- bundle_narratives: لكل حزمة: ما تعنيه، حجمها، الأسباب الجذرية الأكثر تكراراً داخلها كما وردت في ROOT_CAUSE_TOP.
-- root_causes_intro، bundle_distribution_narrative، bundle_by_service_narrative، top_root_causes_narrative، timeliness_by_bundle_narrative: من BUNDLE و BUNDLE_BY_SERVICE و ROOT_CAUSE_TOP و NEAR_OVER_BY_BUNDLE.
-"""
+_SECTION_NOTES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (('contact_type_narrative',),
+     '- contact_type_narrative: توزيع أنواع التواصل الفعلية (ACTUAL_TYPE).'),
+    (('reclassification_narrative',),
+     '- reclassification_narrative: التصنيف المسجَّل مقابل التصنيف الفعلي (RECORDED_VS_ACTUAL و RECLASSIFICATION) بصياغة «قابلة لإعادة التصنيف الذكي».'),
+    (('out_of_scope_narrative',),
+     '- out_of_scope_narrative: ما رُصد في OUT_OF_SCOPE_DETECTED (شكاوى أو بلاغات أو ثناء ضمن الحالات المسجلة استفسارات) وأنه يُسلَّم إلى مجال تحليل الشكاوى؛ فارغ إذا كان المجموع صفراً.'),
+    (('department_narrative',),
+     '- department_narrative: فقط إذا وُجد DEPARTMENT؛ وإلا فارغ.'),
+    (('journey_narrative',),
+     '- journey_narrative: تحديات رحلة المتعامل من JOURNEY_MAP.'),
+    (('digital_gaps_narrative', 'gap_root_causes_narrative'),
+     '- digital_gaps_narrative و gap_root_causes_narrative: فقط إذا وُجد GAP_TABLE؛ وإلا فارغان.'),
+    (('digital_transformation_narrative',),
+     '- digital_transformation_narrative: الأسئلة الشائعة المقترحة (VALIDATED_FAQS) وفرص الإشعارات الاستباقية (NOTIFICATION_OPPORTUNITIES).'),
+    (('ai_use_cases_intro', 'ai_use_cases'),
+     '- ai_use_cases_intro و ai_use_cases: حالات استخدام للذكاء الاصطناعي، كل منها مرتبط بمرجع من INITIATIVE_SOURCES (source_ref)، بجهد low | medium | high.'),
+)
 
-_AR_ROOT_OFF = """\
-- أقسام الأسباب الجذرية والحزم وتركيز الخدمات ليست ضمن هذا التقرير: اترك فارغة تماماً الحقول service_focus_narratives و root_causes_intro و bundle_distribution_narrative و bundle_by_service_narrative و bundle_narratives و top_root_causes_narrative و timeliness_by_bundle_narrative.
-"""
+
+def field_notes(root_causes: bool, *, section_fields: bool = False) -> list[tuple[frozenset[str], str]]:
+    """The per-field notes of the first-pass prompt, each with the fields it is about —
+    the report part's, then (``section_fields``) the retired sections' part's."""
+    values = {
+        "bundle_summary_ar": "، ثم توزيع دوافع التواصل (الحزم) بالنسب كما وردت في BUNDLE" if root_causes else "",
+        "bundle_mix_ar": " ومزيج الحزم" if root_causes else "",
+        "near_over_ar": " وأين تتركز حالات قرب انتهاء المهلة أو تجاوزها (NEAR_OVER_BY_BUNDLE)" if root_causes
+        else " وأين تتركز حالات قرب انتهاء المهلة أو تجاوزها (NEAR_OVER_BY_SERVICE)",
+        "roots_step_ar": "الجذور والحزم، " if root_causes else "",
+        "steps_ar": "خمس خطوات" if root_causes else "أربع خطوات",
+    }
+    notes = _NOTES_BEFORE_ROOT + (_NOTES_ROOT_ON if root_causes else _NOTES_ROOT_OFF) + _NOTES_AFTER_ROOT
+    out = [(frozenset(fields), text.format(**values)) for fields, text in notes]
+    if section_fields:
+        out += [(frozenset(fields), text) for fields, text in _SECTION_NOTES]
+    return out
+
 
 def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
                             section_fields: bool = False) -> str:
@@ -109,19 +172,18 @@ def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
     that asks for one."""
     if lang != "ar":
         raise ValueError("The narrative is written in Arabic; the English report is translated from it.")
-    text = _AR_HEAD.format(
-        bundle_summary_ar="، ثم توزيع دوافع التواصل (الحزم) بالنسب كما وردت في BUNDLE" if root_causes else "",
-        bundle_mix_ar=" ومزيج الحزم" if root_causes else "",
-        near_over_ar=" وأين تتركز حالات قرب انتهاء المهلة أو تجاوزها (NEAR_OVER_BY_BUNDLE)" if root_causes
-        else " وأين تتركز حالات قرب انتهاء المهلة أو تجاوزها (NEAR_OVER_BY_SERVICE)",
-        root_cause_block_ar=_AR_ROOT_ON if root_causes else _AR_ROOT_OFF,
-        roots_step_ar="الجذور والحزم، " if root_causes else "",
-        steps_ar="خمس خطوات" if root_causes else "أربع خطوات",
-        banned_ar=prompt_line("ar"),
-    )
-    parts = [text + (_AR_NINE_SECTION_FIELDS if section_fields else ""), HARD_RULES["ar"]]
-    parts.append("أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة.")
+    notes = field_notes(root_causes)
+    text = (_AR_ROLE_AND_STYLE.format(banned_ar=prompt_line("ar")) + "\n" + KPI_RULE_AR + "\n"
+            + _FIELD_NOTES_HEAD + "".join(line + "\n" for _, line in notes))
+    if section_fields:
+        text += _SECTION_FIELDS_HEAD + "".join(line + "\n" for _, line in _SECTION_NOTES)
+    parts = [text, HARD_RULES["ar"]]
+    parts.append(CLOSING_AR)
     return "\n\n".join(parts)
+
+
+#: The first pass's last line: every field through the tool.
+CLOSING_AR = "أعد الحقول عبر الأداة فقط؛ كل حقل مطلوب، والحقل المشروط يُعاد نصاً فارغاً أو قائمة فارغة."
 
 
 # English fixed terms the translation must use (Full Report Prompt §2's wording).

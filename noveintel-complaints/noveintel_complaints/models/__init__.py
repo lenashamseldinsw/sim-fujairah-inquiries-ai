@@ -7,6 +7,7 @@ pandas.
 from __future__ import annotations
 
 from ._coercion import OptionalFlag, OptionalNumber, OptionalStr, RequiredStr, is_blank
+from .basis import RevisionBasis, RevisionUmbrella
 from .charts import ChartKey, ChartKind, ChartSeries, ChartSpec
 from .columns import (
     COLUMNS,
@@ -76,6 +77,14 @@ from .responses import (
     DeepReview,
     RunDocuments,
     UmbrellaProposal,
+)
+from .revisions import (
+    SECTION_NOT_REVISABLE,
+    FieldDiff,
+    ReviseSectionRequest,
+    RevisionBundle,
+    SectionRevision,
+    missing_revision_fields,
 )
 from .settings import (
     ComparisonBasis,
@@ -156,6 +165,14 @@ __all__ = [
     "ReferenceLists",
     "ReportNarratives",
     "ReportSection",
+    "ReviseSectionRequest",
+    "RevisionBasis",
+    "RevisionBundle",
+    "RevisionUmbrella",
+    "SECTION_NOT_REVISABLE",
+    "SectionRevision",
+    "FieldDiff",
+    "missing_revision_fields",
     "ReportSectionItems",
     "RequiredStr",
     "RunDocuments",

@@ -209,6 +209,22 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
 - **Thread pools are `core42.tokens.ScopedThreadPoolExecutor`**, never a bare
   `ThreadPoolExecutor` — the run's token ledger is a context variable.
   `tests/test_runs.py` fails on a bare one.
+- **Section revision** (`POST /v1/inquiries/sections/revise`, CDA's, adapted — Lena,
+  2026-12-22): propose with `instruction` (a before/after patch, no document), rebuild
+  without (Word + report JSON under a fresh run id, no call). **Grounded in the run, never
+  re-analysed**: the caller sends back the bundle's `period`, `metrics`, `narratives` and
+  `revision_basis` (`models/basis.py`, built by `_Run.basis`) with the run's settings,
+  reference lists, options and entity; `_Run.restore` rebuilds the finished run from them,
+  and an unchanged report rebuilds to the identical report JSON (`tests/test_revision.py`
+  pins it). **Answered on the POST** (`NOVEINQ_REVISE_BUDGET_SEC`, 200 s), not a job. The
+  Arabic is revised (`narratives/revision.py`, one call + one corrective retry for figures
+  and banned words, the first pass's `postprocess_part` on the patch) and the changed fields
+  translated with the run's glossary (`translate_part`) — never a per-language rewrite. The
+  tool carries the section's fields plus `sections.COHERENCE_FIELDS`, less hidden fields
+  and fields whose data is absent (named in the prompt instead). **The revise prompt reads
+  the data by the first pass's own blocks** — `prompts.KPI_RULE_AR` and `field_notes`
+  (the notes of the fields in scope) — so change a data-reading rule there, once;
+  `narrative_system_prompt` is those blocks joined, byte-identical to before.
 
 ### ADPF's codebook and its examples
 
@@ -223,7 +239,7 @@ reviewed labels — re-measure before changing them, and keep any new example re
 
 ### Testing
 
-`cd noveintel-inquiries && uv run pytest` — 595 tests, no network. `tests/fakes.py`
+`cd noveintel-inquiries && uv run pytest` — 630 tests, no network. `tests/fakes.py`
 answers every model call by tool name; `tests/fixtures/adpf_q2_2026_labels.json.gz` is
 the labelled ADPF master (labels and structured columns only), against which
 `tests/test_engine.py` reproduces the Full Report Prompt's worked example exactly.
@@ -287,10 +303,16 @@ on the open points are in the code where they apply.
   prompts and the documents.
 - **`core42/embeddings.py`** exists here too (near-duplicates, topics, FAQs); its code is
   the inquiries copy's. The eight shared Core42 files stay identical.
+- **Section revision** is the inquiries one (`POST /v1/complaints/sections/revise`,
+  `NOVECOMP_REVISE_BUDGET_SEC`): `narratives/revision.py` is the same file in both
+  services, `edit_prompts.py` differs only in the subject and the names. An optional
+  section switched on is revisable (its fields are the `sections` part); the field notes
+  are filled as the run's writer filled them (initiative count, published FAQs); the
+  categories are optional, as for a run.
 
 ### Testing
 
-`cd noveintel-complaints && uv run pytest` — 561 tests, no network.
+`cd noveintel-complaints && uv run pytest` — 598 tests, no network.
 `tests/fixtures/reference_{2025,q1_2026}_labels.json.gz` are the BO's redacted exports
 joined to the delivered workbooks' categories — structured columns only, resolution
 reduced to its keywords (`scripts/make_reference_fixtures.py <3-References>` rebuilds
@@ -351,7 +373,9 @@ uv run pytest
 
 `POST /v1/<flow>` answers `202` with a `job_id`; the caller polls `GET /v1/jobs/{id}`.
 A run is minutes to hours of model calls — far past Azure's 230-second HTTP ceiling
-(porting guide §5.6).
+(porting guide §5.6). The one exception is `POST /v1/<flow>/sections/revise`: one
+section, one Arabic call and its translation, answered on the POST within
+`<PREFIX>_REVISE_BUDGET_SEC` (504 past it).
 
 ### Deployment: Azure or on-prem
 

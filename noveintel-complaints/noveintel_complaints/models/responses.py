@@ -21,6 +21,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from .basis import RevisionBasis
 from .charts import ChartSpec
 from .display import ReportSectionItems
 from .documents import DocumentRef
@@ -186,6 +187,12 @@ class ComplaintsBundle(BaseModel):
         "section not switched on, ``show`` false).",
     )
     documents: RunDocuments = Field(default_factory=RunDocuments)
+    revision_basis: RevisionBasis | None = Field(
+        default=None,
+        description="What a section revision needs from this run besides ``metrics`` and "
+        "``narratives``. Send the three back unchanged, with ``period``, in a "
+        "``POST /v1/complaints/sections/revise`` request.",
+    )
     snapshot: PeriodSnapshot = Field(
         description="This run's comparable figures. Store it and send it back as "
         "``history`` next period, for the comparison."

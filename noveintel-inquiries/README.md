@@ -35,6 +35,12 @@ on this branch.
 hundreds of model calls — minutes on a real export, far past the 230-second ceiling
 Azure puts on an HTTP response (porting guide §5.6).
 
+**Revising one section is not a run.** `POST /v1/inquiries/sections/revise` answers on
+the POST: send the finished run's bundle back with an `instruction` to get a proposed
+before/after diff (one Arabic call and its translation), then send the narratives you
+accepted without one to rebuild the Word reports (no call). Nothing is re-analysed: the
+revision is held to the figures the report printed. [`docs/api.md`](docs/api.md).
+
 ---
 
 ## Quick start
@@ -121,6 +127,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with Data Mapping §6 identities; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
+| `revision_basis` | What a section revision needs from the run besides `metrics` and `narratives` — sent back unchanged to `POST /v1/inquiries/sections/revise` |
 | `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report has the sections of the ADPF Q2 2026 sample output, which the BO confirmed
@@ -142,7 +149,7 @@ code but never shown.
 
 ```
 noveintel_inquiries/
-├── pipeline.py            entry points: validate_records, generate_report; the run's stages
+├── pipeline.py            entry points: validate_records, generate_report, revise_section; the run's stages
 ├── sections.py            the section registry: what each section needs, prints and reads
 ├── models/                the contract: columns, records, settings, reference lists,
 │                          narratives, bundle. Every layer builds on it
@@ -153,13 +160,15 @@ noveintel_inquiries/
 │                          rootcause (the codebook's rules 1–7), umbrellas (discovery), classify (routing)
 ├── analysis/              S4–S6 qualitative items, tied to case groups the engine counts;
 │                          faqs — Section 04's questions and coverage (embeddings + judge)
-├── narratives/            LAYER 3 — prompts (Full Report Prompt §1–2), rules, context, writer
+├── narratives/            LAYER 3 — prompts (Full Report Prompt §1–2), rules, context, writer;
+│                          edit_prompts and revision — one section revised, from the same blocks
 ├── report/                assemble (the report's sections), labels (static text), word, workbook;
 │                          word renders with sword-word-builder, the wheel in vendor/
 ├── core42/                the Core42 gateway integration
 ├── jobs/  storage/        the async job layer and document stores
 fixtures/                  example request bodies; the Fujairah guidebook and catalogue
-scripts/                   make_fixtures, smoke, update_swb (the Word builder's wheel)
+scripts/                   make_fixtures, smoke, update_swb (the Word builder's wheel); revise_body
+│                          (a revision's two bodies), eval_revisions (live: the data rules' effect)
 vendor/                    sword-word-builder's release wheel, installed by requirements.txt
 tests/                     447 tests; tests/fakes.py answers every model call locally
 ```

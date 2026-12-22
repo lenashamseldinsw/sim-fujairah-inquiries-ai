@@ -65,6 +65,12 @@ Self-contained: nothing here imports from the Inquiries service or the ingestion
 model calls — minutes on a real export, far past the 230-second ceiling Azure puts on an
 HTTP response (porting guide §5.6).
 
+**Revising one section is not a run.** `POST /v1/complaints/sections/revise` answers on
+the POST: send the finished run's bundle back with an `instruction` to get a proposed
+before/after diff (one Arabic call and its translation), then send the narratives you
+accepted without one to rebuild the Word reports (no call). Nothing is re-analysed: the
+revision is held to the figures the report printed. [`docs/api.md`](docs/api.md).
+
 ---
 
 ## Quick start
@@ -145,6 +151,7 @@ lists every column, setting, reference list, engine key and bundle field.
 | `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with stable keys; the kind per chart is `options.chart_kinds`' pick or the default |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
 | `snapshot` | This run's comparable figures, for the next run's `history` |
+| `revision_basis` | What a section revision needs from the run besides `metrics` and `narratives` — sent back unchanged to `POST /v1/complaints/sections/revise` |
 | `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report: the cover (total complaints · digital share · formal rejection rate · on-time
@@ -168,7 +175,7 @@ deep-reviewed cases.
 
 ```
 noveintel_complaints/
-├── pipeline.py            entry points: validate_records, generate_report; the run's stages
+├── pipeline.py            entry points: validate_records, generate_report, revise_section; the run's stages
 ├── sections.py            the section registry: core and optional sections, what each needs and prints
 ├── models/                the contract: columns, records, settings (the SLA registry), reference
 │                          lists (the categories), narratives, bundle
@@ -179,12 +186,14 @@ noveintel_complaints/
 │                          rootcause (rules 1–7), umbrellas, classify (routing)
 ├── analysis/              groups (topic groups by embeddings), analyse (journey, notifications,
 │                          gaps), faqs (the six priority questions)
-├── narratives/            LAYER 3 — prompts, rules, context, writer, translate
+├── narratives/            LAYER 3 — prompts, rules, context, writer, translate;
+│                          edit_prompts and revision — one section revised, from the same blocks
 ├── report/                assemble, labels, word (sword-word-builder, the wheel in vendor/), workbook
 ├── core42/                the Core42 gateway integration
 ├── jobs/  storage/        the async job layer and document stores
 fixtures/                  the guidebook; request bodies made locally (git-ignored)
-scripts/                   make_fixtures, make_reference_fixtures, smoke, update_swb (the Word builder's wheel)
+scripts/                   make_fixtures, make_reference_fixtures, smoke, update_swb (the Word builder's wheel);
+│                          revise_body (a revision's two bodies), eval_revisions (live: the data rules' effect)
 vendor/                    sword-word-builder's release wheel, installed by requirements.txt
 tests/                     414 tests; tests/fakes.py answers every model call locally;
                            tests/fixtures/ the two reference periods with frozen categories

@@ -31,7 +31,7 @@ from .models.narratives import ComplaintsReportNarratives, SectionNarratives
 __all__ = [
     "Section", "SECTIONS", "PARTS", "ANALYSIS_ITEMS", "EARLY_GROUPS", "LATE_GROUP",
     "section", "resolve", "numbers", "present", "items", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
-    "english_withheld", "field_blocks",
+    "english_withheld", "field_blocks", "COHERENCE_FIELDS", "NOT_REVISABLE", "part_of", "revision_scope",
 ]
 
 #: The narrative's two parts: the core report's fields, and the optional sections' prose.
@@ -276,6 +276,34 @@ def english_withheld(unnamed_keys: Any) -> dict[str, set[str]]:
             if reads & keys:
                 out[next(part for part in PARTS if name in s.fields(part))].add(name)
     return out
+
+
+#: The fields a section revision may change as a knock-on effect, on top of its own
+#: section's: the ones that summarise or conclude over the whole report, so an edit
+#: anywhere can leave them quoting prose that no longer exists. Every other section's
+#: fields are out of reach — a revision's tool carries its section's fields and these,
+#: and nothing else, so editing Section 01 can never rewrite Section 03.
+COHERENCE_FIELDS: tuple[str, ...] = (
+    "executive_summary", "comparative_analysis", "key_findings", "recommendations", "closing_statement",
+)
+
+#: Written from the data rather than revised: the cover tile's short category name.
+NOT_REVISABLE: frozenset[str] = frozenset({"top_category_short"})
+
+
+def part_of(name: str) -> str:
+    """The narrative part a field belongs to."""
+    return next(part for part, model in PARTS.items() if name in model.model_fields)
+
+
+def revision_scope(key: Any, shown: list[str]) -> tuple[list[str], list[str]]:
+    """What a revision of one section may change: the section's own fields, and the
+    coherence fields a shown section prints (``COHERENCE_FIELDS``), each once."""
+    spec = section(key)
+    direct = [f for part in PARTS for f in spec.fields(part) if f not in NOT_REVISABLE]
+    hidden = hidden_fields(shown)
+    pool = [f for f in COHERENCE_FIELDS if f not in direct and f not in hidden[part_of(f)]]
+    return direct, pool
 
 
 def _fields_in(groups: set[str]) -> dict[str, set[str]]:

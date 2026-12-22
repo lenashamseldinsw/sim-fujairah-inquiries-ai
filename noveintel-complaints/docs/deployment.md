@@ -139,6 +139,7 @@ keep that sum in check:
 | `NOVECOMP_JOB_TTL_SEC` | `86400` | How long a finished job can still be polled. Report files outlive this |
 | `NOVECOMP_JOB_MAX_CONCURRENT` | `2` | Runs at once per worker. Each holds its whole export in memory |
 | `NOVECOMP_MAX_RECORDS` | `100000` | Larger exports are refused up front |
+| `NOVECOMP_REVISE_BUDGET_SEC` | `200` | How long a section revision may take before a `504`. The revise route answers on the POST, so keep it under the 230-second response ceiling. `0` means no limit |
 | `LLM_DEEP_REASONING_EFFORT` | `low` | How hard the deep review reasons (`none` · `minimal` · `low` · `medium` · `high` · `xhigh`). gpt-5.1 does not reason without it |
 | `LLM_MAX_CONCURRENCY` | `5` | Model calls in flight per worker; the classifier's batch fan-out follows it. Raising it rarely pays: Core42 meters throughput per key (10 on a full Q2 run: −6% classification time, 7× the 502s and timeouts) |
 | `LLM_ADAPTIVE_CONCURRENCY` | `true` | Halve the in-flight cap on a 429 and grow it back on clean calls; `false` keeps it fixed. See *Several instances share one gateway* |

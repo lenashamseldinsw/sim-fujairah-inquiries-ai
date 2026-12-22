@@ -25,6 +25,14 @@ terminal; a further poll tells you nothing new.
 
 A run takes minutes. Poll every 10–15 seconds; polling every second only adds load.
 
+Revising one section of a finished report is two calls to one route, answered on the
+POST (tens of seconds, not a job):
+
+```
+POST /v1/inquiries/sections/revise  + instruction  →  200   { proposal }    one Arabic call + its translation
+POST /v1/inquiries/sections/revise  − instruction  →  200   { documents }   no model call
+```
+
 ---
 
 ## `GET /health`
@@ -411,6 +419,127 @@ as they are.
 
 ---
 
+## `POST /v1/inquiries/sections/revise`
+
+Change one section of a report you already have. `ReviseSectionRequest` in,
+`RevisionBundle` out, on the POST — bounded by `NOVEINQ_REVISE_BUDGET_SEC` (200 s by
+default, under Azure's 230 s ceiling), past which it is a `504 budget_exceeded`.
+
+Two calls, because the decision between them is yours. **With `instruction`** the
+service proposes: a per-field before/after diff, and no document. **Without it** the
+service rebuilds the Word reports from the narratives you send, with no model call. A
+revision nobody approved cannot reach a document.
+
+### What to send
+
+Nothing is re-analysed — a second run would re-classify the cases and re-detect the
+FAQs, minutes of model calls and figures that could differ from the report. You send
+the run back instead:
+
+| Field | Required | Notes |
+|---|---|---|
+| `period`, `metrics`, `revision_basis` | yes | The bundle's (`GET /v1/jobs/{id}` → `result`), **unchanged**. `metrics` are the figures the revision is held to; `revision_basis` is what else the report printed from (`schema.md`) |
+| `narratives` | yes | The report as it stands, `{ ar, en? }` — the bundle's, or that with an earlier revision merged in. A proposal needs `ar`: the Arabic is revised and the changes translated for `en` when sent. A rebuild draws one document per language sent |
+| `section` | yes | `executive_summary`, `statistics`, `service_focus`, `root_causes`, `digital_content_opportunities`, `improvement_roadmap`, `conclusion` or `appendices`. Not `cover` (no prose), not a section hidden by `options.sections`, not one the run did not print — each a 422 `section_not_revisable` |
+| `instruction` | propose only | Plain Arabic or English, up to 4,000 characters — «ابدأ بنسبة القنوات الرقمية», "shorten the timeliness paragraph". Blank counts as absent (a rebuild) |
+| `settings`, `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `history`). `reference_lists.taxonomy` and the required settings are required, as for a run (`missing_required_columns`) |
+
+`scripts/revise_body.py` builds both bodies from the run's request and its job:
+
+```bash
+uv run python scripts/revise_body.py propose --request fixtures/happy.json --bundle job.json \
+    --section statistics --instruction "ابدأ بنسبة القنوات الرقمية" -o revise.json
+curl -sS -X POST localhost:8000/v1/inquiries/sections/revise \
+     -H "Content-Type: application/json" --data-binary @revise.json > proposal.json
+uv run python scripts/revise_body.py show --proposal proposal.json
+uv run python scripts/revise_body.py accept --request revise.json --proposal proposal.json \
+    --accept statistics_intro -o rebuild.json
+curl -sS -X POST localhost:8000/v1/inquiries/sections/revise \
+     -H "Content-Type: application/json" --data-binary @rebuild.json
+```
+
+### A proposal
+
+```json
+{
+  "run_id": "5c1e0f9a2b7d",
+  "section": "statistics",
+  "period": { "label_ar": "الربع الثاني 2026", "label_en": "Q2 2026", "...": "..." },
+  "proposal": {
+    "ar": {
+      "changed_fields": ["statistics_intro", "executive_summary"],
+      "change_rationale": "عُدِّل الملخص التنفيذي لأنه كان يقتبس الافتتاحية السابقة.",
+      "changes": {
+        "statistics_intro": { "before": "…", "after": "…", "kind": "direct" },
+        "executive_summary": { "before": "…", "after": "…", "kind": "coherence" }
+      }
+    },
+    "en": { "changed_fields": ["statistics_intro", "executive_summary"], "change_rationale": "…", "changes": { "…": "…" } }
+  },
+  "documents": { "report": {}, "report_data": {}, "workbook": null, "labels": null },
+  "usage": { "calls": 2, "by_stage": { "revision": { "…": "…" }, "translation": { "…": "…" } }, "…": "…" },
+  "warnings": []
+}
+```
+
+`kind` is `direct` for a field of the section named, `coherence` for a report-wide
+summary field the edit left inconsistent. Accepting the direct changes without the
+coherence ones is allowed, but read `change_rationale` first — that is where the model
+says which summary now contradicts the section.
+
+**The English is the translation of the Arabic change**, field for field, with the
+run's glossary — the two never disagree on a finding. A field the English report does
+not write for want of English names stays empty (and `english_tables_withheld` names
+them). If the translation fails, the Arabic proposal stands alone with
+`english_export_unavailable`.
+
+**A part of the instruction that contradicts the data or a report rule is declined**,
+and the rest carried out: relabelling the period, a figure the data does not carry, a
+banned word, a staff member named negatively. `change_rationale` says what was declined
+and cites the right fact. When nothing changed, `changes` is empty and
+`no_changes_proposed` carries each language's rationale — a valid answer, not a failure.
+
+### What a revision may change
+
+The tool the model answers through carries the section's own fields and the summary
+fields — `executive_summary`, `comparative_analysis`, `key_findings`,
+`recommendations`, `closing_statement` — less those of a hidden section, and nothing
+else: revising Section 01 cannot return Section 03 prose. Never `top_service_short`
+(the cover's tile). A field whose data is absent (no transactions list → no
+`transactions_ratio_narrative`; no previous period → no `comparative_analysis`) is
+not in the tool either, and the prompt names it as empty for want of data.
+
+`changed_fields` is trusted for inclusion only: a field named but returned null, or
+returned unchanged, is dropped; one returned without being named is not applied.
+
+### What a revision is held to
+
+- **The first pass's rules for reading the data**, from the same blocks as the first
+  pass's prompt: the KPI rule, and the brief each field in scope was written to
+  (`narratives/prompts.py` `KPI_RULE_AR`, `field_notes`). "Expand this section" is
+  answered by that brief, not by guessing what a key means.
+- **The report rules no instruction lifts** (`narratives/rules.py`): style, the banned
+  words, the hard rules.
+- **The first pass's checklist** on what comes back: lists cleaned, fixed terms,
+  conditional fields emptied, an initiative's count set from the reference it names and
+  an unknown reference dropped.
+- **The figures and the banned words**, checked as a run's are, with **one corrective
+  retry**; what survives is `narrative_unverified_figures` / `narrative_banned_term`
+  — the publish gates, as for a run. A value that does not fit its field
+  (`revision_field_unusable`) is left out.
+
+### A rebuild
+
+Post the narratives you accepted with no `instruction`. The Word reports and their
+report JSON are drawn exactly as a run draws them — an unchanged report rebuilds to the
+same report JSON — and stored under a fresh `run_id`, beside the original run's, never
+over them. The workbook and the labels are the run's and are not rebuilt. The prose is
+printed as sent, and checked: `narrative_unverified_figures` and `narrative_banned_term`
+warn before you publish. A rebuilt English report withholds tables as the run's did.
+`usage` is zeros and `cost` is `0.0` (no call, not unpriced).
+
+---
+
 ## Errors
 
 Every failure has the same envelope:
@@ -429,12 +558,17 @@ Branch on `code`, never on `message`.
 | 422 | `missing_required_columns` | A required column, setting or the taxonomy did not arrive. `detail.fields` names each |
 | 422 | `too_many_records` | The export exceeds `NOVEINQ_MAX_RECORDS` |
 | 422 | `invalid_request` | The body failed schema validation |
+| 422 | `section_not_revisable` | Revise: the cover, a hidden section, one the run did not print, or one none of whose fields the data can carry. `detail.section` |
+| 422 | `revision_basis_unusable` | Revise: the bundle parts sent back do not fit together, or not with the settings and reference lists. Send them unchanged |
 | 404, 405 | `http_error` | No such route, or the wrong method for it. `message` is the framework's own — `Not Found`, `Method Not Allowed` |
 | 500 | `internal_error` | Unhandled. The message is deliberately generic — exception text can echo customer data |
-| 503 | `not_configured` | Settings are missing, or there is no job store |
+| 500 | `stage_failed` | Revise: the revision failed on our side; the log has the detail under `run_id` |
+| 502 | `upstream_error` | Revise: the model gateway failed, or gave no usable revision. Retrying is safe |
+| 503 | `not_configured` | Settings are missing, or there is no job store. A proposal also needs `CORE42_API_KEY` |
+| 504 | `budget_exceeded` | Revise: the call ran past `NOVEINQ_REVISE_BUDGET_SEC`. Retrying is safe |
 
-No route calls the model gateway, so no route answers `502`. A gateway failure
-happens inside a run and is reported on the job, as `upstream_error`.
+Only the revise route calls the model gateway on the request. A gateway failure in a
+run happens inside the job and is reported on it, as `upstream_error`.
 
 ### `missing_required_columns`
 
@@ -492,6 +626,8 @@ something that went wrong without costing the run.
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
 | `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |
+| `no_changes_proposed` | Revise: the model changed nothing. `detail` is `{language: change_rationale}` — why |
+| `revision_field_unusable` | Revise: a revised field did not fit its field's shape and is left out of the proposal. `detail.fields` |
 
 **Check `warnings` before assuming every artefact is present.**
 
@@ -531,6 +667,7 @@ gives the same prompts and documents as before, except where a row below says ot
 | `options.sections` | a list of section names | `{section: {show, show_table, show_chart}}` (CDA's `SectionDisplay`). The cover and the methodology cannot be hidden; at least one other section stays shown; unknown section or flag → 422. The list shape is refused |
 | `options.chart_kinds` | — | `{chart key: kind}`; unknown key or kind → 422; a kind the chart cannot take → its default + `chart_kind_not_supported` |
 | `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
+| `POST /v1/inquiries/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
 ### Response
 
@@ -549,6 +686,8 @@ gives the same prompts and documents as before, except where a row below says ot
 | narratives | banned words silently replaced; tenant vocabulary applied | nothing replaced: a banned word goes to the one corrective retry, a survivor is `narrative_banned_term`; no vocabulary |
 | workbook | headers prefixed with requirement codes | labels only |
 | methodology: classification quality | a «جودة التصنيف» sub-heading with a provenance table and donut (`classification_quality`) | one line after the methodology note, as in the sample output; the table and the chart are gone, so `options.chart_kinds` naming `classification_quality` → 422. The methodology note no longer restates it |
+| `revision_basis` | — | on the bundle: what a section revision needs from the run besides `metrics` and `narratives`. Send it back unchanged |
+| revise warnings and errors | — | `no_changes_proposed`, `revision_field_unusable`; 422 `section_not_revisable` and `revision_basis_unusable`, 502, 504 on the revise route |
 
 ### Open with the business owner
 

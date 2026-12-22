@@ -48,6 +48,8 @@ class FakeGateway:
     banned_word: str | None = None  # a banned word to plant in the Arabic prose, for the publish gate
     banned_stays: bool = False      # whether it survives the corrective retry
     faq_payloads: list[dict] = field(default_factory=list)  # what FAQ judging was shown
+    revision_answer: Any = None   # (fields, data, system, user) -> the revision tool's answer
+    revision_prompts: list[tuple[str, str]] = field(default_factory=list)  # (system, user) per revision call
 
     def create(self, *, model=None, messages=None, max_tokens=None, system=None, tools=None,
                tool_choice=None, stage=None, **_: Any) -> _Message:
@@ -192,6 +194,22 @@ class FakeGateway:
                  "sub_class_narrative": para, "bundle_narrative": para} for f in ctx.get("SERVICE_FOCUS", [])
             ]
         return data
+
+    # ── section revision ──
+    def _revise_report_section(self, user: str, tool: dict, system: str) -> dict:
+        """Revise the first text field in scope, quoting the KPI total — or answer with
+        ``revision_answer(fields, data, system, user)`` when a test sets one."""
+        self.revision_prompts.append((system, user))
+        fields = [k for k in tool["input_schema"]["properties"]
+                  if k not in ("changed_fields", "change_rationale", "change_rationale_en")]
+        data = json.loads(user[user.index("# البيانات الإحصائية"):].split("\n", 2)[1])   # one line of JSON
+        if self.revision_answer is not None:
+            answer = self.revision_answer(fields, data, system, user)
+        else:
+            target = next(f for f in fields if tool["input_schema"]["properties"][f]["anyOf"][0].get("type") == "string")
+            answer = {target: f"فقرة معدَّلة تذكر {data['KPI']['total_cases']} حالة.", "changed_fields": [target],
+                      "change_rationale": "عُدِّل الحقل المطلوب.", "change_rationale_en": "The requested field was revised."}
+        return {**{f: None for f in fields}, "changed_fields": [], "change_rationale": "", **answer}
 
     def _write_section_narratives(self, user: str, tool: dict, system: str) -> dict:
         ctx = _payload(user)

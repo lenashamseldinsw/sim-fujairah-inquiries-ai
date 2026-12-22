@@ -431,6 +431,16 @@ class ApiSettings(_EnvSettings):
             "worker has the memory: the whole export is held in a dataframe."
         ),
     )
+    revise_budget_sec: float = Field(
+        default=200.0,
+        ge=0,
+        description=(
+            "How long a section revision may take, in seconds, before it is answered "
+            "with 504 ``budget_exceeded``. The revise route answers on the POST rather "
+            "than as a job, so this stays under the host's response ceiling (230 s on "
+            "Azure). 0 means no limit."
+        ),
+    )
 
 
 @lru_cache(maxsize=1)

@@ -1,8 +1,9 @@
 """
 The routes.
 
-Five: two that say whether the service works, one that checks a payload cheaply, one
-that accepts a run, and one that reports on it.
+Six: two that say whether the service works, one that checks a payload cheaply, one
+that accepts a run, one that reports on it, and one that revises a section of a
+finished report.
 
 The work route is the departure from module 01. That service returns a finished report
 on the POST, because two model calls fit inside Azure's 230-second response ceiling. A
@@ -11,14 +12,17 @@ complaints run does not — dozens of sequential calls, minutes on a real export
 guide's §5.6 says to do exactly this when a run cannot fit in the budget, and
 everything else about the service is that guide's shape unchanged.
 
-Because of that, there is no ``http_budget_sec`` and no ``504`` anywhere here: no
-request is held open long enough to need one. A run that overruns is bounded by
-``NOVECOMP_JOB_MAX_RUNTIME_SEC`` and reported as a failed job, which a caller learns
-from a poll rather than from a dropped connection.
+A run that overruns is bounded by ``NOVECOMP_JOB_MAX_RUNTIME_SEC`` and reported as a
+failed job, which a caller learns from a poll rather than from a dropped connection.
+The revise route is the exception that proves it: one section is one Arabic call and its
+translation, which fits the response ceiling, so it answers on the POST as module 01's
+does — bounded by ``NOVECOMP_REVISE_BUDGET_SEC``, past which it is a ``504``.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, status
@@ -26,8 +30,17 @@ from fastapi import APIRouter, Depends, status
 from ..models.enums import JobStatus
 from ..config import get_pricing_settings, get_settings, get_storage_settings
 from ..jobs import JobNotFound, JobStoreError, save_request
-from ..exceptions import MissingInputs
-from ..pipeline import check_inputs, generate_report, new_run_id, resolve_period, validate_records
+from ..exceptions import MissingInputs, StageFailure, UpstreamFailure
+from ..pipeline import (
+    RevisionBasisUnusable,
+    SectionNotRevisable,
+    check_inputs,
+    generate_report,
+    new_run_id,
+    resolve_period,
+    revise_section,
+    validate_records,
+)
 from .deps import (
     ApiSettingsDep,
     DocumentStoreDep,
@@ -36,7 +49,7 @@ from .deps import (
     require_api_key,
 )
 from .errors import ApiError, ErrorResponse, missing_inputs_error
-from ..models import JobAccepted, JobState, GenerateComplaintsReportRequest
+from ..models import JobAccepted, JobState, GenerateComplaintsReportRequest, ReviseSectionRequest, RevisionBundle
 
 __all__ = ["router"]
 
@@ -291,6 +304,88 @@ async def create_analysis(
         created_at=state.created_at,
         estimated_seconds=_estimate(complaints),
     )
+
+
+@router.post(
+    "/v1/complaints/sections/revise",
+    tags=["complaints"],
+    summary="Revise one report section",
+    response_model=RevisionBundle,
+    dependencies=[Depends(require_api_key)],
+    responses={
+        401: {"model": ErrorResponse, "description": "Missing or wrong API key"},
+        422: {
+            "model": ErrorResponse,
+            "description": (
+                "`invalid_request` — the body failed validation; `section_not_revisable` — the cover, a "
+                "section hidden by `options.sections`, one the run did not print, or one none of whose "
+                "fields the data can carry; `missing_required_columns` — a required setting or the "
+                "taxonomy; `revision_basis_unusable` — the bundle parts sent back do not fit together."
+            ),
+        },
+        500: {"model": ErrorResponse, "description": "The revision failed on our side"},
+        502: {"model": ErrorResponse, "description": "The model gateway failed, or gave no usable revision"},
+        503: {"model": ErrorResponse, "description": "Core42 is not configured (propose mode)"},
+        504: {"model": ErrorResponse, "description": "The call exceeded its budget"},
+    },
+)
+async def revise_report_section(
+    request: ReviseSectionRequest, store: DocumentStoreDep, settings: ApiSettingsDep,
+) -> RevisionBundle:
+    """Change one section of a finished report, in two steps.
+
+    A run takes minutes; this changes one section in one Arabic model call and its
+    translation — tens of seconds — and returns what it *would* change rather than
+    changing it. It answers on the POST, not as a job.
+
+    **Send back the run.** The bundle's ``period``, ``metrics``, ``narratives`` and
+    ``revision_basis``, unchanged, with the ``settings``, ``reference_lists``,
+    ``options`` and ``entity`` the run was made with — no records. The revision is held
+    to those figures, the ones the report printed: nothing is re-analysed.
+
+    **Send ``instruction`` to get a proposal.** ``proposal`` carries, per language, each
+    revised field's ``before`` and ``after`` and whether it is ``direct`` (a field of the
+    section named) or ``coherence`` (a report-wide summary field the edit left
+    inconsistent). The Arabic is revised; the English is the translation of what
+    changed. ``change_rationale`` explains anything beyond the section and any part of
+    the instruction declined because it contradicts the data or a report rule. No
+    document is written.
+
+    **Omit ``instruction`` to rebuild.** Merge the changes you accept into your copy of
+    ``narratives`` and post it back with no instruction: the Word reports and their
+    report JSON are drawn from exactly what you sent and stored under a fresh run id, so
+    the original run's stay where they were. No model call is made and nothing is
+    charged. The prose is checked as a run's is and warned about, never changed.
+    """
+    budget = settings.revise_budget_sec or None
+    if request.instruction is not None:
+        try:
+            get_settings()
+        except Exception as exc:
+            raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "not_configured",
+                           f"Core42 settings are incomplete: {exc}") from exc
+    started = time.monotonic()
+    try:
+        bundle = await asyncio.wait_for(revise_section(request, store=store), timeout=budget)
+    except asyncio.TimeoutError as exc:
+        raise ApiError(
+            status.HTTP_504_GATEWAY_TIMEOUT, "budget_exceeded",
+            f"The revision did not finish within its {settings.revise_budget_sec:.0f}s budget. "
+            "The call was abandoned; retrying is safe.",
+        ) from exc
+    except MissingInputs as exc:
+        raise missing_inputs_error(exc) from exc
+    except SectionNotRevisable as exc:
+        raise ApiError(422, SectionNotRevisable.code, str(exc), detail={"section": request.section.value}) from exc
+    except RevisionBasisUnusable as exc:
+        raise ApiError(422, RevisionBasisUnusable.code, str(exc)) from exc
+    except UpstreamFailure as exc:
+        raise ApiError(status.HTTP_502_BAD_GATEWAY, "upstream_error", str(exc)) from exc
+    except StageFailure as exc:
+        raise ApiError(status.HTTP_500_INTERNAL_SERVER_ERROR, exc.code, str(exc)) from exc
+    logger.info("[%s] Revised %s in %.1fs (%s).", bundle.run_id, bundle.section.value, time.monotonic() - started,
+                "proposal" if request.instruction is not None else "rebuild")
+    return bundle
 
 
 @router.get(

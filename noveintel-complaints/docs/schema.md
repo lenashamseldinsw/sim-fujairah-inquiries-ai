@@ -242,6 +242,7 @@ platform-locked.
 | `charts` | `ChartSpec[]` — select by `key`. |
 | `report` | `{ ar, en? }` — the report's sections as data. |
 | `sections` | `{ ReportSection: ReportSectionItems }` — every section, printed or not — below. |
+| `revision_basis` | `RevisionBasis` — what a section revision needs from this run besides `metrics` and `narratives`; send it back unchanged — *Section revision*, below. |
 | `documents` | `RunDocuments`. |
 | `snapshot` | `PeriodSnapshot` — store it; send it back as `history`. |
 | `usage` | `RunUsage`. |
@@ -424,11 +425,59 @@ only), `top_root_causes_bar` (O24), `late_by_bundle_bar` (O25),
 
 ### `usage` — `RunUsage`
 
-`tokens`, `cost` (`null` when unpriced, never `0.0`), `input_tokens`, `output_tokens`,
-`calls`, `model`, `by_stage` — `near_duplicates` and `topics` (embeddings), `classification`,
-`deep_review`, `umbrella_discovery`, `journey`, `faqs`, `gaps`, `narratives`, `translation`. Cost applies
+`tokens`, `cost` (`null` when unpriced; `0.0` only for a revision's rebuild, which makes
+no call), `input_tokens`, `output_tokens`, `calls`, `model`, `by_stage` — `near_duplicates`
+and `topics` (embeddings), `classification`, `deep_review`, `umbrella_discovery`, `journey`,
+`faqs`, `gaps`, `narratives`, `translation`; a revision's: `revision`, `translation`. Cost applies
 `CORE42_INPUT_COST_PER_1M` to every input token, embeddings included, so it overstates
 them (≈ 10× their real rate); the per-stage tokens let a caller price them apart.
+
+---
+
+## Section revision
+
+`POST /v1/complaints/sections/revise` — [`api.md`](api.md) describes the two calls.
+
+### `ReviseSectionRequest`
+
+| Field | Notes |
+|---|---|
+| `period` | The bundle's `Period`, unchanged. |
+| `metrics` | The bundle's `metrics`, unchanged — the figures the revision may quote. |
+| `revision_basis` | The bundle's `RevisionBasis`, unchanged — below. |
+| `narratives` | `{ ar, en? }` — `ReportNarratives` as they stand. `ar` is required to propose. |
+| `section` | `ReportSection`; not `cover`, not hidden (an optional section left off is hidden), and one of `revision_basis.sections`. |
+| `instruction` | `str` ≤ 4,000, or absent / blank for a rebuild. |
+| `settings`, `reference_lists`, `options`, `entity` | The run's, as sent. The categories are optional, as for a run. |
+
+### `RevisionBasis`
+
+Produced by the run, plain data, no case and no identity.
+
+| Field | Notes |
+|---|---|
+| `sections` | The sections the report printed, in report order. |
+| `umbrellas` | `RevisionUmbrella[]` — `id`, `name_ar`, `name_en`, `meaning_ar`, `meaning_en`, `new`, `carried`. |
+| `label_translations` | The run's English for its AI-generated labels (root causes, umbrella names, event clusters). |
+| `ai_labels` | The AI-generated labels the English report prints. |
+| `recorded_english` | The English halves recorded beside Arabic service values. |
+| `initiative_sources` | What an initiative may cite, with its count. |
+| `method`, `sources_meta`, `umbrella_meta` | What the methodology and Section 03 print. |
+
+### `RevisionBundle`
+
+| Field | Notes |
+|---|---|
+| `run_id` | This call's; a rebuild's documents are filed under it. |
+| `section`, `period` | Echoed. |
+| `proposal` | `{ ar, en? }` → `SectionRevision`; empty in rebuild mode. |
+| `documents` | `RunDocuments` with `report` and `report_data` only; empty in propose mode. |
+| `usage` | `RunUsage`. |
+| `warnings` | A run's codes, plus `no_changes_proposed` and `revision_field_unusable`. |
+
+`SectionRevision`: `changed_fields` (the keys of `changes`, in order), `change_rationale`
+(Arabic for `ar`, English for `en`), `changes` → `FieldDiff`: `before`, `after`, `kind`
+(`direct` · `coherence`).
 
 ---
 
