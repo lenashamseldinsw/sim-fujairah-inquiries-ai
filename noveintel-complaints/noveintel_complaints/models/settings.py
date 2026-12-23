@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from datetime import date, time
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -216,10 +217,6 @@ class TenantSettings(BaseModel):
         default_factory=list,
         description="Non-working dates, maintained by the Client Admin.",
     )
-    comparison_basis: ComparisonBasis = Field(
-        default=ComparisonBasis.PREVIOUS_PERIOD,
-        description="Which stored run the comparison reads from ``history``.",
-    )
     duplicate_keywords: list[str] = Field(
         default_factory=lambda: ["مكرر"],
         description="Keywords in the resolution text that flag a duplicate — a "
@@ -294,6 +291,15 @@ class TenantSettings(BaseModel):
         default="SM-ND|queue|قائمة|فريق|إدارة",
         description="Regex. An owner matching it is a queue, not a person.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _basis_moved(cls, data: Any) -> Any:
+        # Refused rather than ignored, so a caller still sending it learns where it went.
+        if isinstance(data, dict) and "comparison_basis" in data:
+            raise ValueError("settings.comparison_basis moved to options.comparison_basis, beside the "
+                             "comparison baseline it describes.")
+        return data
 
     @field_validator("umbrella_count_range")
     @classmethod

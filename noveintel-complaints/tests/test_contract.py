@@ -113,10 +113,11 @@ class TestRequiredInputs:
     def test_a_complete_request_has_nothing_missing(self, analysis_request):
         assert missing_required_fields(analysis_request) == []
 
-    def test_the_required_set_is_the_bos(self):
-        """BO v1.1 §3 for complaints: the recorded type is optional, the recorded service required."""
+    def test_the_required_set_is_what_classification_needs(self):
+        """Lena's ruling of 2026-12-23: only what classification cannot run without is
+        required; the recorded type and the recorded service are optional."""
         assert [c.name for c in REQUIRED_COLUMNS] == [
-            "case_id", "description", "resolution_text", "crm_service", "opened_datetime"]
+            "case_id", "description", "resolution_text", "opened_datetime"]
 
     @pytest.mark.parametrize("spec", REQUIRED_COLUMNS, ids=lambda s: s.name)
     def test_a_required_column_absent_everywhere_is_named(self, request_body, spec):

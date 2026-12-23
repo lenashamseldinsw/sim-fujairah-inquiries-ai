@@ -44,8 +44,6 @@ from .models import (
     BundleWarning,
     ChartKey,
     ChartKind,
-    ChartSeries,
-    ChartSpec,
     ClassificationSummary,
     DeepReview,
     EntityInfo,
@@ -82,6 +80,11 @@ logger = logging.getLogger(__name__)
 
 _ARTEFACT_TYPES = {".docx": DOCX_CONTENT_TYPE, ".xlsx": XLSX_CONTENT_TYPE, ".json": JSON_CONTENT_TYPE}
 _REVIEW_IDS_INLINE = 500
+
+
+def _value(member: Any) -> Any:
+    """An enum member's value; anything else as it is."""
+    return getattr(member, "value", member)
 
 
 def new_run_id() -> str:
@@ -197,46 +200,10 @@ def _summarise_usage(ledger: dict[str, Any]) -> tuple[RunUsage, list[BundleWarni
 CHART_KIND_NOT_SUPPORTED = "chart_kind_not_supported"
 
 
-def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
-    """Every chart the report places, as renderer-agnostic specs, by key — drawn as the
-    report draws it, so ``charts`` and the Word document agree."""
-    known = {k.value for k in ChartKey}
-    specs: list[ChartSpec] = []
-    seen: set[str] = set()
-
-    def visit(node: Any) -> None:
-        if isinstance(node, dict):
-            for chart in node.get("charts") or []:
-                key = chart.get("key")
-                if key in known and key not in seen:
-                    seen.add(key)
-                    specs.append(ChartSpec(
-                        key=key,
-                        kind=chart["type"],
-                        title_ar=chart.get("title_ar", ""),
-                        title_en=chart.get("title_en", ""),
-                        categories_ar=chart.get("categories_ar", []),
-                        categories_en=chart.get("categories_en", []),
-                        series=[ChartSeries(name_ar=s.get("name_ar", ""), name_en=s.get("name_en", ""),
-                                            values=[float(v or 0) for v in s.get("data", [])],
-                                            colors=s.get("colors", []))
-                                for s in chart.get("series", [])],
-                    ))
-            for value in node.values():
-                visit(value)
-        elif isinstance(node, list):
-            for item in node:
-                visit(item)
-
-    visit(report)
-    return specs
-
-
-def _chart_kind_warnings(report: dict[str, Any], requested: dict[ChartKey, ChartKind]) -> list[BundleWarning]:
+def _chart_kind_warnings(drawn: set[str], requested: dict[ChartKey, ChartKind]) -> list[BundleWarning]:
     """CDA's ``chart_kind_not_supported``: a kind asked for in ``options.chart_kinds`` that
     the chart's data cannot take, so the chart was drawn as its default. A chart this run
     does not draw gets no warning — its absence is the data's, not the request's."""
-    drawn = {spec.key for spec in _collect_charts(report)}
     warnings: list[BundleWarning] = []
     for key, wanted in requested.items():
         key, wanted = ChartKey(key), ChartKind(wanted)
@@ -252,6 +219,28 @@ def _chart_kind_warnings(report: dict[str, Any], requested: dict[ChartKey, Chart
                     "allowed": [k.value for k in allowed]},
         ))
     return warnings
+
+
+# ── Comparison ────────────────────────────────────────────────────────────────
+
+COMPARISON_BASELINE_MISSING = "comparison_baseline_missing"
+
+
+def _comparison_warnings(request: Any) -> list[BundleWarning]:
+    """CDA's ``comparison_baseline_missing``: ``options.comparison_basis`` with no baseline,
+    so the executive summary prints a note in place of the comparison. A revision reads
+    the baseline from the run's ``metrics``."""
+    basis = request.options.comparison_basis
+    has_baseline = (request.comparison is not None if hasattr(request, "comparison")
+                    else bool((getattr(request, "metrics", None) or {}).get("COMPARISON")))
+    if basis is None or has_baseline:
+        return []
+    return [BundleWarning(
+        code=COMPARISON_BASELINE_MISSING,
+        message="options.comparison_basis was set but no comparison baseline was sent, so the report leaves the "
+                "comparison out and says so in a note.",
+        detail={"comparison_basis": _value(basis)},
+    )]
 
 
 # ── Storage ───────────────────────────────────────────────────────────────────
@@ -345,6 +334,7 @@ class _RunOutput:
     total_cases: int = 0
     sections: dict[ReportSection, ReportSectionItems] = field(default_factory=dict)
     basis: RevisionBasis | None = None
+    outputs: dict[Any, Any] = field(default_factory=dict)
 
 
 async def generate_report(
@@ -375,14 +365,13 @@ async def generate_report(
         output, ledger = await asyncio.to_thread(_run_scoped, request, run_id, period, workdir, branding, progress)
         documents, store_warnings = await _store_artefacts(run_id, request.entity, period, output.files, store)
 
-    warnings = output.warnings + store_warnings
+    warnings = output.warnings + store_warnings + _comparison_warnings(request)
     usage, usage_warnings = _summarise_usage(ledger)
     warnings += usage_warnings
-    charts = _collect_charts(output.reports.get(Language.AR) or {})
     from .models import PeriodSnapshot
 
-    logger.info("[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s).",
-                run_id, output.total_cases, len(charts), usage.tokens, usage.calls)
+    logger.info("[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s).", run_id, output.total_cases,
+                sum(1 for o in output.outputs.values() if o.chart), usage.tokens, usage.calls)
     return ComplaintsBundle(
         run_id=run_id,
         period=period,
@@ -390,7 +379,7 @@ async def generate_report(
         metrics=output.metrics,
         narratives=output.narratives,
         classification=output.classification,
-        charts=charts,
+        outputs=output.outputs,
         report=output.reports,
         sections=output.sections,
         revision_basis=output.basis,
@@ -668,7 +657,8 @@ class _Run:
         with _step(self.run_id, "Computing"), _named("computing"):
             metrics = compute(ComputeInputs(
                 cases=self.cases, settings=self.settings, taxonomy=self.tax, period=self.period, parse_log=log,
-                reference=refs, history=self.request.history, umbrellas=self.umbrellas,
+                reference=refs, comparison=self.request.comparison,
+                comparison_basis=_value(self.request.options.comparison_basis), umbrellas=self.umbrellas,
                 umbrella_set_version=(refs.umbrellas.version if refs.umbrellas else None),
                 entity_name_ar=self.entity.name_ar, entity_name_en=self.entity.name_en,
             ))
@@ -717,7 +707,7 @@ class _Run:
         from .narratives.translate import translate_labels
         from .narratives.writer import combine, write_narratives
 
-        calls = sections.narrative_calls(self.shown)
+        calls = sections.narrative_calls(self.shown, sections.gap_fields(self.metrics_early))
         english = _English(self, translation_pool)
         english.add_stage("early", self.metrics_early, [])
 
@@ -862,21 +852,25 @@ class _Run:
                     if withheld:
                         self.warnings.append(_withheld_warning(self.run_id, withheld))
 
-    def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
+    def _assemble(self, lang: Language, narr: ReportNarratives, loc, **options: Any) -> dict[str, Any]:
+        """The report data in one language, from this run — ``options`` as
+        ``report.assemble.assemble_report`` takes them."""
         from .report.assemble import assemble_report
-        from .report.word import build_document
 
-        data = assemble_report(
+        return assemble_report(
             lang=lang.value, metrics=self.metrics, narratives=narr, loc=loc, en_loc=self.en_loc,
             entity=self.entity, period=self.period, settings=self.settings, method=self.method,
             sources_meta=self.sources_meta, initiative_sources=self.sources, umbrella_meta=self.umbrella_meta,
             primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
-            branding=self.branding, shown=self.shown, chart_kinds=self.request.options.chart_kinds,
-            display=self.request.options.sections, numbers=self.numbers, contents=self.contents.setdefault(lang, {}),
-            withheld=withheld,
+            branding=self.branding, chart_kinds=self.request.options.chart_kinds,
+            comparison_basis=self.request.options.comparison_basis, **{"numbers": self.numbers, **options},
         )
-        if lang is Language.AR:   # each chart once, whichever languages are drawn
-            self.warnings += _chart_kind_warnings(data, self.request.options.chart_kinds)
+
+    def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
+        from .report.word import build_document
+
+        data = self._assemble(lang, narr, loc, shown=self.shown, display=self.request.options.sections,
+                              contents=self.contents.setdefault(lang, {}), withheld=withheld)
         self.reports[lang] = data
         json_path = self.workdir / f"report_{lang.value}_data.json"
         json_path.write_text(json.dumps({k: v for k, v in data.items() if k != "branding"}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
@@ -924,27 +918,38 @@ class _Run:
                         "digital-gap table is omitted.",
                 detail={"section": "digital_gaps", "input": "reference_lists.guidebook"},
             ))
+        # A column not supplied or sent empty is explained by its gap note and in
+        # ``outputs``; these warnings name the inputs that are not columns.
+        from .engine.gaps import structural_gap_for
+
+        gaps = metrics.get("DATA_GAPS") or []
         if not metrics["TIMELINESS"]["available"]:
-            warnings.append(BundleWarning(
-                code="section_not_available",
-                message="Severity (severity), the closure date (closed_datetime) or the deadline registry is missing, so SLA classes "
-                        "and timeliness read 'not available'. The run is otherwise complete.",
-                detail={"outputs": ["TIMELINESS", "SLA_BANDS", "SLA_BY_CLASS"], "inputs": [
-                    i for i, ok in (("severity", "severity" in self.parsed.log.columns_mapped),
-                                    ("closed_datetime", "closed_datetime" in self.parsed.log.columns_mapped),
-                                    ("reference_lists.deadline_registry", bool(refs.deadline_registry))) if not ok
-                ] or ["severity", "closed_datetime"]},
-            ))
+            column_gap = structural_gap_for(gaps, "sla_by_class")
+            lists = [] if refs.deadline_registry else ["reference_lists.deadline_registry"]
+            if lists or not column_gap:
+                warnings.append(BundleWarning(
+                    code="section_not_available",
+                    message="Severity (severity), the closure date (closed_datetime) or the deadline registry is missing, so SLA classes "
+                            "and timeliness read 'not available'. The run is otherwise complete.",
+                    detail={"outputs": ["TIMELINESS", "SLA_BANDS", "SLA_BY_CLASS"], "inputs": [
+                        i for i, ok in (("severity", "severity" in self.parsed.log.columns_mapped),
+                                        ("closed_datetime", "closed_datetime" in self.parsed.log.columns_mapped),
+                                        ("reference_lists.deadline_registry", bool(refs.deadline_registry))) if not ok
+                    ] or ["severity", "closed_datetime"]},
+                ))
         if not metrics["OUTCOME"]["available"]:
-            warnings.append(BundleWarning(
-                code="section_not_available",
-                message="Status (status) or the status values are missing, so the handling outcome and the formal "
-                        "rejection rate read 'not available'. The run is otherwise complete.",
-                detail={"outputs": ["OUTCOME", "REJECTION", "REJECTION_REASONS"], "inputs": [
-                    i for i, ok in (("status", "status" in self.parsed.log.columns_mapped),
-                                    ("reference_lists.status_values", bool(refs.status_values))) if not ok
-                ] or ["status"]},
-            ))
+            column_gap = structural_gap_for(gaps, "outcomes")
+            lists = [] if refs.status_values else ["reference_lists.status_values"]
+            if lists or not column_gap:
+                warnings.append(BundleWarning(
+                    code="section_not_available",
+                    message="Status (status) or the status values are missing, so the handling outcome and the formal "
+                            "rejection rate read 'not available'. The run is otherwise complete.",
+                    detail={"outputs": ["OUTCOME", "REJECTION", "REJECTION_REASONS"], "inputs": [
+                        i for i, ok in (("status", "status" in self.parsed.log.columns_mapped),
+                                        ("reference_lists.status_values", bool(refs.status_values))) if not ok
+                    ] or ["status"]},
+                ))
 
         classification = ClassificationSummary(
             taxonomy=self.tax.label, llm_threshold=settings.llm_threshold, review_threshold=settings.review_threshold,
@@ -966,11 +971,33 @@ class _Run:
                 for u in umbrellas
             ] if metrics.get("BUNDLE") else [],
         )
+        outputs = self.outputs()
         self.report(1.0, "اكتمل التحليل", "Stage 6: Analysis complete")
-        return _RunOutput(metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
+        return _RunOutput(outputs=outputs, metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
                           snapshot=self.snapshot, files=self.files, warnings=warnings, total_cases=len(cases),
-                          sections=sections.items(self.request.options, settings, self.contents),
+                          sections=sections.items(self.request.options, settings, self.contents, metrics),
                           basis=self.basis())
+
+    def outputs(self) -> dict[Any, Any]:
+        """The bundle's ``outputs``: every figure and chart, whatever ``options.sections``
+        shows — the charts from an assembly of every section this run can produce (the
+        optional ones too), with missing values kept null — and the chart-kind warnings
+        for the charts drawn."""
+        from .report.outputs import build_outputs, collect_charts
+
+        every = sections.present(
+            [k for k, s in sections.SECTIONS.items() if s.enabled and (self.settings.root_cause_extraction or not s.needs_bundles)],
+            self.metrics)
+        # Numbered among themselves: an optional section that is off has no number in the run.
+        numbers = {k: i for i, k in enumerate([k for k in every if sections.SECTIONS[k].numbered], 1)}
+        data = self._assemble(Language.AR, self.narratives[Language.AR], self.ar_loc, shown=every, keep_gaps=True,
+                              numbers=numbers)
+        charts = collect_charts(data)
+        self.warnings += _chart_kind_warnings(set(charts), self.request.options.chart_kinds)
+        return build_outputs(
+            self.metrics, charts, english=self.en_loc.name, root_causes=bool(self.settings.root_cause_extraction),
+            computed=self.needs, reference=self.refs,
+        )
 
     def basis(self) -> RevisionBasis:
         """What a section revision needs from this run besides its figures and prose."""
@@ -1028,13 +1055,17 @@ class _Run:
         self.report(0.5, "إعداد التقارير", "Rebuilding the documents")
         with _step(self.run_id, "Rebuilding the documents"):
             if Language.AR in narratives:
+                from .report.outputs import collect_charts
+
                 self._render(Language.AR, narratives[Language.AR], self.ar_loc)
+                self.warnings += _chart_kind_warnings(set(collect_charts(self.reports[Language.AR])),
+                                                      self.request.options.chart_kinds)
             if Language.EN in narratives:
                 withheld: dict[str, set[str]] = {}
                 self._render(Language.EN, narratives[Language.EN], self.en_loc, withheld)
                 if withheld:
                     self.warnings.append(_withheld_warning(self.run_id, withheld))
-        hidden = sections.hidden_fields(self.shown)
+        hidden = sections.merge_fields(sections.hidden_fields(self.shown), sections.gap_fields(self.metrics))
         for lang, narr in narratives.items():
             printed = {f: v for part in sections.PARTS for f, v in getattr(narr, part).model_dump(mode="json").items()
                        if f not in hidden[part]}
@@ -1076,9 +1107,11 @@ class _Run:
 
         request, key = self.request, self.request.section.value
         context = self._context(Language.AR)
-        hidden = sections.hidden_fields(self.shown)
+        gaps = sections.gap_fields(self.metrics)
+        hidden = sections.merge_fields(sections.hidden_fields(self.shown), gaps)
         direct, pool = sections.revision_scope(key, self.shown)
-        absent = {part: set(model.model_fields) - set(must_write(context, model)) for part, model in sections.PARTS.items()}
+        absent = sections.merge_fields(
+            {part: set(model.model_fields) - set(must_write(context, model)) for part, model in sections.PARTS.items()}, gaps)
         fields = scope_fields(direct, pool, absent)
         if not fields:
             raise SectionNotRevisable(
@@ -1092,302 +1125,7 @@ class _Run:
         system = build_edit_system_prompt(
             key, direct=[f for f in direct if f in in_scope], pool=[f for f in pool if f in in_scope],
             absent=[f for f in direct if f not in in_scope], root_causes=self.root_causes,
-        )
-        content = build_edit_context(context, printed, key, request.instruction or "")
-        self.report(0.2, "مراجعة القسم", "Revising the section")
-        with _step(self.run_id, f"Revising {key}"):
-            try:
-                revision = revise_arabic(
-                    system=system, content=content, fields=fields, current=current, context=context,
-                    sources=[{**x, "name": x["name_ar"]} for x in self.sources], hidden=hidden,
-                )
-            except RunAbandoned:
-                raise
-            except Exception as exc:
-                logger.warning("[%s] The revision call failed: %s", self.run_id, exc)
-                raise UpstreamFailure("revision") from exc
-
-        def kind(name: str) -> str:
-            return "direct" if name in direct else "coherence"
-
-        changes = {f: FieldDiff(before=current[sections.part_of(f)].get(f), after=revision.changes[f], kind=kind(f))
-                   for f in revision.order}
-        proposal = {Language.AR: SectionRevision(changed_fields=list(changes), change_rationale=revision.rationale,
-                                                 changes=changes)}
-        if revision.unusable:
-            self.warnings.append(BundleWarning(
-                code=REVISION_FIELD_UNUSABLE,
-                message="The model revised field(s) in a shape the report cannot print; they are left out of the "
-                        "proposal.",
-                detail={"fields": sorted(revision.unusable)},
-            ))
-        _narrative_warnings(self.warnings, "ar", SimpleNamespace(
-            unverified=revision.unverified, combined=revision.combined, incomplete=[], banned=revision.banned))
-        if Language.EN in request.narratives and revision.changes:
-            english = self._translate_revision(revision, kind)
-            if english is not None:
-                proposal[Language.EN] = english
-        elif Language.EN in request.narratives:
-            proposal[Language.EN] = SectionRevision(changed_fields=[], change_rationale=revision.rationale_en
-                                                    or revision.rationale)
-        if not revision.changes:
-            self.warnings.append(BundleWarning(
-                code=NO_CHANGES,
-                message="No change was proposed. Read change_rationale: the request may have conflicted with the "
-                        "data or a report rule, or asked for something the section already says.",
-                detail={lang.value: rev.change_rationale for lang, rev in proposal.items()},
-            ))
-        return _RevisionOutput(proposal=proposal, warnings=self.warnings)
-
-    def _translate_revision(self, revision: Any, kind: Callable[[str], str]) -> SectionRevision | None:
-        """The English of the revised Arabic fields, as the run translated its own: the
-        same glossary, stand-ins and withheld fields. None when the translation failed."""
-        from .narratives.writer import translate_part
-
-        side = self.english.side("late")["late"]
-        before = self.request.narratives[Language.EN]
-        after: dict[str, Any] = {}
-        for part, model in sections.PARTS.items():
-            arabic = {f: revision.changes[f] for f in revision.order if sections.part_of(f) == part}
-            if not arabic:
-                continue
-            withheld = side["withheld"][part]
-            send = {f: v for f, v in arabic.items() if v not in ("", []) and f not in withheld}
-            self.english._note_withheld(side["gaps"], [f for f, v in arabic.items() if f in withheld and v not in ("", [])])
-            outcome = None
-            if send:
-                with _step(self.run_id, f"Translating the revision ({part})"):
-                    outcome = translate_part(part, send, context=side["context"], glossary=side["glossary"],
-                                             sources=side["sources"], unit=f"revision.{part}", withheld=withheld,
-                                             stand_ins=side["stand_ins"])
-                if outcome.data is None:
-                    self.warnings.append(BundleWarning(
-                        code="english_export_unavailable",
-                        message="The English translation of the proposal did not complete, so there is no English "
-                                "proposal. The Arabic proposal is unaffected; retrying is safe.",
-                    ))
-                    return None
-                _narrative_warnings(self.warnings, "en", outcome)
-            for f in arabic:
-                empty = [] if str(model.model_fields[f].annotation).startswith("list") else ""
-                after[f] = outcome.data[f] if outcome is not None and f in send else empty
-        if self.english.names_withheld:
-            self.warnings.append(_withheld_warning(self.run_id, self.english.names_withheld))
-        changes: dict[str, FieldDiff] = {}
-        for f in revision.order:
-            was = getattr(before, sections.part_of(f)).model_dump(mode="json").get(f)
-            if after.get(f) != was:
-                changes[f] = FieldDiff(before=was, after=after[f], kind=kind(f))
-        return SectionRevision(changed_fields=list(changes), change_rationale=revision.rationale_en or revision.rationale,
-                               changes=changes)
-
-
-# ── Section revision ──────────────────────────────────────────────────────────
-
-NO_CHANGES = "no_changes_proposed"
-REVISION_FIELD_UNUSABLE = "revision_field_unusable"
-
-
-class SectionNotRevisable(ValueError):
-    """Nothing in the named section can be written from this run's data."""
-
-    code = "section_not_revisable"
-
-
-class RevisionBasisUnusable(ValueError):
-    """The bundle parts sent back do not describe a report this service can rebuild."""
-
-    code = "revision_basis_unusable"
-
-
-@dataclass
-class _RevisionOutput:
-    proposal: dict[Language, SectionRevision] = field(default_factory=dict)
-    files: dict[str, Path] = field(default_factory=dict)
-    warnings: list[BundleWarning] = field(default_factory=list)
-
-
-async def revise_section(request: ReviseSectionRequest, *, store: DocumentStore | None = None) -> RevisionBundle:
-    """Propose a revision to one section, or rebuild the documents from an accepted one.
-
-    Two modes on one function, selected by ``request.instruction``, because both need
-    the run restored from what its bundle sent back, and doing that twice is how two
-    copies drift apart. Propose makes one Arabic call (two with a corrective retry) and
-    a translation call per part changed, and writes nothing; rebuild makes no call and
-    writes the Word reports and their report JSON under a fresh run id. Nothing is read
-    or kept beyond the request.
-
-    Raises ``MissingInputs`` for a missing required setting or the taxonomy,
-    ``SectionNotRevisable`` when none of the section's fields can be written from the
-    data, ``RevisionBasisUnusable`` when the bundle parts do not fit together, and
-    ``UpstreamFailure`` when the model gave no usable revision.
-    """
-    missing = missing_revision_fields(request)
-    if missing:
-        raise MissingInputs(missing)
-    run_id = new_run_id()
-    proposing = request.instruction is not None
-    started = time.monotonic()
-    logger.info("[%s] Starting a %s of the %s section (%s).", run_id, "revision" if proposing else "document rebuild",
-                request.section.value, ", ".join(lang.value for lang in request.narratives))
-
-    with tempfile.TemporaryDirectory(prefix=f"revision-{run_id}-") as tmp:
-        workdir = Path(tmp)
-        branding = {} if proposing else _materialise_branding(request.entity, workdir)
-        output, ledger = await asyncio.to_thread(_revise_scoped, request, run_id, workdir, branding)
-        documents, store_warnings = RunDocuments(), []
-        if not proposing:
-            documents, store_warnings = await _store_artefacts(run_id, request.entity, request.period, output.files, store)
-
-    warnings = output.warnings + store_warnings
-    usage, usage_warnings = _summarise_usage(ledger)
-    warnings += usage_warnings
-    if not usage.calls:
-        usage.cost = 0.0   # no call made: free, not unpriced
-    logger.info("[%s] %s in %.1fs — %s; %d token(s) over %d call(s)%s.", run_id,
-                "Revision" if proposing else "Rebuild", time.monotonic() - started,
-                "; ".join(f"{lang.value}: {len(rev.changes)} field(s)" for lang, rev in sorted(output.proposal.items()))
-                if proposing else ", ".join(sorted(lang.value for lang in documents.report)) or "nothing stored",
-                usage.tokens, usage.calls, f"; {len(warnings)} warning(s)" if warnings else "")
-    return RevisionBundle(run_id=run_id, section=request.section, period=request.period, proposal=output.proposal,
-                          documents=documents, usage=usage, warnings=warnings)
-
-
-# A bundle part that does not fit the others fails as one of these while the run is
-# restored or drawn — the caller's to fix, never the service's.
-_SHAPE_ERRORS = (KeyError, TypeError, AttributeError, IndexError, ValueError)
-
-
-def _revise_scoped(request: ReviseSectionRequest, run_id: str, workdir: Path,
-                   branding: dict[str, Any]) -> tuple[_RevisionOutput, dict[str, Any]]:
-    """The blocking revision, inside its own token ledger."""
-    from .core42.tokens import run_scope
-
-    _tolerate_arabic_output()
-    with run_scope():
-        try:
-            run = _Run.restore(request, run_id, workdir, branding)
-            output = run.propose() if request.instruction is not None else run.rebuild()
-        except (StageFailure, MissingInputs, SectionNotRevisable, RunAbandoned):
-            raise
-        except _SHAPE_ERRORS as exc:
-            logger.warning("[%s] The revision basis could not be used: %s: %s", run_id, type(exc).__name__, exc)
-            raise RevisionBasisUnusable(
-                "The bundle parts sent back (period, metrics, narratives, revision_basis) do not fit together, or do "
-                "not fit the settings and reference lists sent. Send them unchanged from the run's bundle, with the "
-                f"run's own inputs. The detail is in the service log under run id {run_id}."
-            ) from exc
-        except Exception as exc:
-            logger.exception("[%s] The revision failed", run_id)
-            if int(_read_ledger().get("gateway_failures") or 0):
-                raise UpstreamFailure("revision") from exc
-            raise StageFailure("revision", _caller_safe("revision", run_id)) from exc
-        return output, _read_ledger()
-
-
-    # ── A section revision: the run restored from what its bundle sent back ───
-
-    @classmethod
-    def restore(cls, request: ReviseSectionRequest, run_id: str, workdir: Path, branding: dict[str, Any]) -> "_Run":
-        """The finished run a revision edits, rebuilt from its bundle's ``metrics`` and
-        ``revision_basis`` and the run's own inputs — no case is parsed, classified or
-        analysed again, so the figures are exactly the report's."""
-        from .engine.compute import Umbrella
-        from .engine.taxonomy import load_taxonomy
-
-        basis = request.revision_basis
-        run = cls(request, run_id, request.period, workdir, branding, None)  # type: ignore[arg-type]
-        run.tax = load_taxonomy(run.refs.taxonomy)
-        run.umbrellas = [Umbrella(**u.model_dump()) for u in basis.umbrellas]
-        run.metrics = run.metrics_early = request.metrics
-        run.shown = [s.value for s in basis.sections]
-        run.numbers = sections.numbers(request.options, run.settings)
-        run.sources = list(basis.initiative_sources)
-        run.method, run.sources_meta, run.umbrella_meta = basis.method, basis.sources_meta, basis.umbrella_meta
-        run.recorded_en = dict(basis.recorded_english)
-        run.english_on = Language.EN in request.narratives
-        run._frame(run.metrics)
-        english = _English(run, None)
-        english.translations = dict(basis.label_translations)
-        english.ai_labels = set(basis.ai_labels)
-        english.add_stage("late", run.metrics, run.sources)
-        run.english = english
-        run.en_loc = english.side("late")["loc"]
-        run.reports, run.contents, run.files = {}, {}, {}
-        return run
-
-    def rebuild(self) -> "_RevisionOutput":
-        """The documents, drawn from the narratives as sent — a person's edit is theirs to
-        make — and the prose held to the checks a run's is, so the caller learns before
-        publishing what a run would have flagged."""
-        narratives = self.request.narratives
-        self.report(0.5, "إعداد التقارير", "Rebuilding the documents")
-        with _step(self.run_id, "Rebuilding the documents"):
-            if Language.AR in narratives:
-                self._render(Language.AR, narratives[Language.AR], self.ar_loc)
-            if Language.EN in narratives:
-                withheld: dict[str, set[str]] = {}
-                self._render(Language.EN, narratives[Language.EN], self.en_loc, withheld)
-                if withheld:
-                    self.warnings.append(_withheld_warning(self.run_id, withheld))
-        hidden = sections.hidden_fields(self.shown)
-        for lang, narr in narratives.items():
-            printed = {f: v for part in sections.PARTS for f, v in getattr(narr, part).model_dump(mode="json").items()
-                       if f not in hidden[part]}
-            self._sent_prose_warnings(lang, printed, self._context(lang))
-        return _RevisionOutput(files=self.files, warnings=self.warnings)
-
-    def _context(self, lang: Language) -> dict[str, Any]:
-        """The data context the prose of one language is checked against — the run's."""
-        if lang is Language.AR:
-            return self.arabic_context(self.metrics, self.sources)
-        return self.english.side("late")["late"]["context"]
-
-    def _sent_prose_warnings(self, lang: Language, printed: dict[str, Any], context: dict[str, Any]) -> None:
-        from .narratives.terms import banned_in
-        from .narratives.writer import check_combined, check_figures
-
-        name = "Arabic" if lang is Language.AR else "English"
-        figures, combined, banned = check_figures(printed, context), check_combined(printed, context), banned_in(printed)
-        if figures or combined:
-            self.warnings.append(BundleWarning(
-                code="narrative_unverified_figures",
-                message=f"The {name} narrative sent carries figure(s) that are not in the run's figures, or adds "
-                        "figures into a sum they do not give. It was printed as sent; check them before publishing.",
-                detail={"language": lang.value, "figures": figures[:50], "combined": combined[:20]},
-            ))
-        if banned:
-            self.warnings.append(BundleWarning(
-                code="narrative_banned_term",
-                message=f"The {name} narrative sent uses banned word(s). It was printed as sent; reword them before "
-                        "publishing.",
-                detail={"language": lang.value, "fields": banned},
-            ))
-
-    def propose(self) -> "_RevisionOutput":
-        """One section's revision, proposed: the Arabic revised, its changes translated."""
-        from .narratives.edit_prompts import build_edit_context, build_edit_system_prompt
-        from .narratives.revision import revise_arabic, scope_fields
-        from .narratives.writer import must_write
-
-        request, key = self.request, self.request.section.value
-        context = self._context(Language.AR)
-        hidden = sections.hidden_fields(self.shown)
-        direct, pool = sections.revision_scope(key, self.shown)
-        absent = {part: set(model.model_fields) - set(must_write(context, model)) for part, model in sections.PARTS.items()}
-        fields = scope_fields(direct, pool, absent)
-        if not fields:
-            raise SectionNotRevisable(
-                f"The {key} section cannot be revised: none of its fields, nor the summary fields, can be written "
-                "from this run's data."
-            )
-        arabic = request.narratives[Language.AR]
-        current = {part: getattr(arabic, part).model_dump(mode="json") for part in sections.PARTS}
-        printed = {f: v for part in sections.PARTS for f, v in current[part].items() if f not in hidden[part]}
-        in_scope = {f for names in fields.values() for f in names}
-        system = build_edit_system_prompt(
-            key, direct=[f for f in direct if f in in_scope], pool=[f for f in pool if f in in_scope],
-            absent=[f for f in direct if f not in in_scope], root_causes=self.root_causes,
+            omitted="OMITTED_TOPICS" in context, comparison="previous_period" in context,
             # The field notes filled as the run's writer filled them.
             initiatives_count=context.get("INITIATIVES_COUNT", 6),
             catalogue=any("published" in q for q in context.get("VALIDATED_FAQS", [])),
@@ -1538,7 +1276,7 @@ async def revise_section(request: ReviseSectionRequest, *, store: DocumentStore 
         if not proposing:
             documents, store_warnings = await _store_artefacts(run_id, request.entity, request.period, output.files, store)
 
-    warnings = output.warnings + store_warnings
+    warnings = output.warnings + store_warnings + _comparison_warnings(request)
     usage, usage_warnings = _summarise_usage(ledger)
     warnings += usage_warnings
     if not usage.calls:

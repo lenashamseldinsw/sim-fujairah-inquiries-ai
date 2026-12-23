@@ -12,6 +12,7 @@ service defines, whether or not this run printed it, with what it printed.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,8 +40,8 @@ class SectionDisplay(BaseModel):
     )
     show_chart: bool = Field(
         default=True,
-        description="Draw the section's charts. False also leaves them out of the bundle's "
-        "``charts``, which lists what the documents draw.",
+        description="Draw the section's charts. Display only: ``outputs[key].chart`` is still "
+        "returned for the dashboard.",
     )
 
 
@@ -79,7 +80,8 @@ class ReportSectionItems(BaseModel):
     )
     outputs: list[str] = Field(
         default_factory=list,
-        description="Always empty: this module has no outputs layer. Kept for CDA's shape.",
+        description="The outputs this section displays, in order, by key in the bundle's ``outputs`` — "
+        "the same whatever ``options.sections`` shows. The cover's are the headline figures.",
     )
     tables: list[str] = Field(
         default_factory=list,
@@ -88,9 +90,9 @@ class ReportSectionItems(BaseModel):
     )
     charts: list[ChartKey] = Field(
         default_factory=list,
-        description="The charts the report draws in this section, in order — each is in "
-        "``charts`` under the same key. Empty when the section is absent or its charts are "
-        "turned off.",
+        description="The charts the report draws in this section, in order — each is "
+        "``outputs[key].chart`` under the same key. Empty when the section is absent or its "
+        "charts are turned off.",
     )
     display: SectionDisplay = Field(
         default_factory=SectionDisplay,
@@ -101,4 +103,10 @@ class ReportSectionItems(BaseModel):
         default_factory=dict,
         description="The data notes the report prints in this section, per language, in "
         "order — under the section, a subsection or a table.",
+    )
+    changes: dict[str, dict[str, Any]] | None = Field(
+        default=None,
+        description="Executive summary only, with a comparison baseline: each compared figure "
+        "``{current, baseline, change, change_pct}`` — the figures the comparison paragraph "
+        "quotes. Null without a baseline, and on every other section.",
     )

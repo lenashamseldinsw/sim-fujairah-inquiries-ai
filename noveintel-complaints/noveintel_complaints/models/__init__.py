@@ -9,6 +9,7 @@ from __future__ import annotations
 from ._coercion import OptionalFlag, OptionalNumber, OptionalStr, RequiredStr, is_blank
 from .basis import RevisionBasis, RevisionUmbrella
 from .charts import ChartKey, ChartKind, ChartSeries, ChartSpec
+from .outputs import OutputAbsence, OutputKey, OutputStatus, ReportOutput
 from .columns import (
     COLUMNS,
     LABEL_COLUMNS,
@@ -55,7 +56,7 @@ from .reference import (
     ComplaintTaxonomy,
     FaqEntry,
     Guidebook,
-    History,
+    ComparisonBaseline,
     PeriodSnapshot,
     ReferenceLists,
     TaxonomyExample,
@@ -128,6 +129,10 @@ __all__ = [
     "ChartKind",
     "ChartSeries",
     "ChartSpec",
+    "OutputAbsence",
+    "OutputKey",
+    "OutputStatus",
+    "ReportOutput",
     "ClassificationSummary",
     "ColumnSpec",
     "ComparisonBasis",
@@ -146,7 +151,7 @@ __all__ = [
     "FaqEntry",
     "GenerateComplaintsReportRequest",
     "Guidebook",
-    "History",
+    "ComparisonBaseline",
     "Horizon",
     "Initiative",
     "JobAccepted",

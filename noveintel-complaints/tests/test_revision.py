@@ -364,6 +364,17 @@ class TestPrompt:
                                           absent=[], root_causes=False, initiatives_count=4)
         assert "- initiatives: 4 مبادرات بالضبط" in system
 
+    def test_a_revision_through_the_pipeline_fills_the_notes_as_the_run_did(self, full, gw):
+        # The run's initiative count and its published FAQs reach the revise prompt. The
+        # pipeline once passed neither: the fix had landed in a dead duplicate of the code.
+        gw.revision_answer = lambda names, data, system, user: {}
+        count = full[1]["settings"].get("initiatives_count", 6)
+        _revise(_body(full, "improvement_roadmap", "اختصر"))
+        assert f"- initiatives: {count} مبادرات بالضبط" in gw.revision_prompts[-1][0]
+        assert any("published" in q for q in full[0]["metrics"]["VALIDATED_FAQS"])
+        _revise(_body(full, "digital_transformation", "اختصر"))
+        assert "وما نُشر منها في قائمة الأسئلة المعتمدة" in gw.revision_prompts[-1][0]
+
     def test_the_report_rules_are_the_shared_ones(self):
         from noveintel_complaints.narratives.rules import HARD_RULES, STYLE_RULES
 

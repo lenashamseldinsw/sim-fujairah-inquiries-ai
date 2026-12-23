@@ -21,7 +21,7 @@ from noveintel_complaints.narratives.writer import with_stand_ins
 
 from .fakes import FakeGateway, install
 from .sample_lists import fujairah_lists
-from .test_pipeline import _request, _run, _sub
+from .test_pipeline import charts_of, _request, _run, _sub
 
 DEPARTMENT = "الإدارة العامة لعمليات الشرطية"
 NOTE_EN = "This table appears in the Arabic report only, because English names have not been provided for its entries."
@@ -121,9 +121,9 @@ class TestTheDocuments:
         assert not any(t.get("withheld") for n in _nodes(bundle.report[Language.AR]) for t in n.get("tables") or [])
 
     def test_categories_en_is_null_for_an_unnamed_category(self, run):
-        chart = next(c for c in run[0].charts if c.key.value == "department_distribution")
+        chart = next(c for c in charts_of(run[0]) if c.key.value == "department_distribution")
         assert chart.categories_en and all(c is None for c in chart.categories_en)
-        service = next(c for c in run[0].charts if c.key.value == "service_distribution")
+        service = next(c for c in charts_of(run[0]) if c.key.value == "service_distribution")
         assert None in service.categories_en
 
     def test_template_text_names_entries_by_type(self, run):

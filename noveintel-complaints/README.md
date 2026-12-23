@@ -103,9 +103,9 @@ uv run pytest                                                # 414 tests, no net
                                                 "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
                        "status_values": { "تم الموافقة على الحل": "approved", "طلب مرفوض": "rejected" },
                        "rejection_keywords": { "مكرر": "duplicate" }, "guidebook": { "…": "…" } },
-  "history":   { "previous_period": { "label_ar": "عام 2024", "total_cases": 230, "on_time_pct": 88.1 } },
+  "comparison": { "label_ar": "عام 2024", "total_cases": 230, "on_time_pct": 88.1 },
   "entity":    { "name_ar": "…", "name_en": "…" },
-  "options":   { "include_english": true,
+  "options":   { "include_english": true, "comparison_basis": "previous_period",
                  "sections": { "customer_journey": { "show": true }, "digital_gaps": { "show": true },
                                "ai_use_cases": { "show": true } } }
 }
@@ -122,17 +122,25 @@ uv run pytest                                                # 414 tests, no net
   and the rejection keywords, and optionally the published FAQ catalogue, the service guidebook and the confirmed umbrellas. Without the registry
   timeliness reads "not available"; without the status values so do the handling outcome
   and the formal rejection rate.
-- **`history`** — the stored snapshot of an earlier run, for the comparison (R9).
+- **`comparison`** — the baseline the comparison reads (R9): the previous run's
+  `snapshot`, sent back as it came, with `options.comparison_basis` (`previous_period` or
+  `same_period_last_year`) saying what it is. The engine works out each change. A basis
+  without a baseline prints a note and warns (`comparison_baseline_missing`); `history`
+  is refused.
 - **`entity`** — identity and branding.
 - **`options.sections`** — what each section shows: `show`, `show_table`, `show_chart`
   per section, by key or title. An optional section is off unless an entry shows it; a
   core section is shown unless hidden; the cover and the methodology always print.
 
-**Required inputs** are the columns U1 `case_id`, U2 `description`, U3 `resolution_text`,
-U5 `crm_service` and U9 `opened_datetime` (BO v1.1 §3). A request missing one is refused
-before a job starts with `missing_required_columns`, naming each. Severity (U7) and
-status (U12) are required in substance: without them timeliness and the handling outcome
-read "not available" (`section_not_available`) and the run goes on.
+**Required inputs** are the columns U1 `case_id`, U2 `description`, U3 `resolution_text`
+and U9 `opened_datetime` — what classification cannot run without (2026-12-23; U5
+`crm_service` was required until then). A request missing one is refused before a job
+starts with `missing_required_columns`, naming each. Every other column is optional, the
+CDA domain's way: a column **not supplied** (its key in no record) or **sent empty**
+(blank everywhere) leaves each table standing on it — channels, the handling outcome
+(status), SLA compliance (severity and the closure date), departments, owners — replaced
+by a fixed note, its paragraph unwritten, its outputs absent with the reason, and
+`metrics.DATA_GAPS` naming it. The run goes on.
 
 [`docs/api.md`](docs/api.md) is the route reference; [`docs/schema.md`](docs/schema.md)
 lists every column, setting, reference list, engine key and bundle field.
@@ -147,12 +155,12 @@ lists every column, setting, reference list, engine key and bundle field.
 | `narratives` | Per language: `ComplaintsReportNarratives` (the core) and `SectionNarratives` (the optional sections) |
 | `classification` | Categories used, thresholds, provenance split, mean confidence, `deep_review`, the umbrellas |
 | `report` | The report's sections as data, per language — what the Word documents are drawn from; without the sections, tables or charts `options.sections` turned off |
-| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields, the tables, charts and data notes it printed, and its `options.sections` entry |
-| `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with stable keys; the kind per chart is `options.chart_kinds`' pick or the default |
+| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields, its output keys, the tables, charts and data notes it printed, its `options.sections` entry; the executive summary's comparison `changes` |
+| `outputs` | Every figure and chart by stable key, always every key (CDA's outputs layer): status, absence reason, figure or split with denominator, data notes, and the chart in CDA's `ChartSpec` shape (`outputs[key].chart`) — the kind per chart is `options.chart_kinds`' pick or the default. Replaces the `charts` list |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, per-case `labels` JSON |
-| `snapshot` | This run's comparable figures, for the next run's `history` |
+| `snapshot` | This run's comparable figures — the next run's `comparison` |
 | `revision_basis` | What a section revision needs from the run besides `metrics` and `narratives` — sent back unchanged to `POST /v1/complaints/sections/revise` |
-| `warnings` | `section_not_available`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
+| `warnings` | `section_not_available` (a missing reference list), `comparison_baseline_missing`, `low_confidence_after_review`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report: the cover (total complaints · digital share · formal rejection rate · on-time
 closure · top category) · the executive summary · **01** general statistics and the

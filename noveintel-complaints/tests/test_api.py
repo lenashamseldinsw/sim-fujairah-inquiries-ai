@@ -173,10 +173,10 @@ class TestCreateRoute:
 
     def test_missing_columns_are_named_together(self, client, request_body):
         for record in request_body["records"]:
-            record.pop("الخدمة")
+            record.pop("الحل", None)
             record.pop("رقم الطلب")
         error = client.post("/v1/complaints", json=request_body).json()["error"]
-        assert [f["field"] for f in error["detail"]["fields"]] == ["case_id", "crm_service"]
+        assert [f["field"] for f in error["detail"]["fields"]] == ["case_id", "resolution_text"]
 
     def test_validate_names_missing_inputs_the_same_way(self, client, request_body):
         for record in request_body["records"]:

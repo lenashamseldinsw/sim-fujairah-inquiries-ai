@@ -59,14 +59,22 @@ def _request(reference, *, sections=None, catalogue=False, with_roots=False, eng
                           "entries": [{"title": "فتح البلاغات الجنائية", "text": "يمكن فتح البلاغ عبر التطبيق الذكي"}]},
             **({"faq_catalogue": [{"question_ar": "كيف أتابع بلاغاً قدمته سابقاً؟"}]} if catalogue else {}),
         },
-        "history": {"previous_period": {"label_ar": "عام 2024", "label_en": "FY 2024", "total_cases": 50,
-                                        "on_time_pct": 91.0, "digital_share_pct": 90.0, "formal_rejection_rate": 30.0,
-                                        "channel_pct": {"تطبيق الهاتف": 60.0}}},
+        "comparison": {"label_ar": "عام 2024", "label_en": "FY 2024", "total_cases": 50,
+                       "on_time_pct": 91.0, "digital_share_pct": 90.0, "formal_rejection_rate": 30.0,
+                       "channel_pct": {"تطبيق الهاتف": 60.0}},
         "entity": {"name_ar": "الجهة المرجعية", "name_en": "Reference Entity", "closing_statement": "رؤية الجهة"},
-        "options": {"include_english": english, **({"sections": sections} if sections is not None else {})},
+        "options": {"include_english": english, "comparison_basis": "previous_period",
+                    **({"sections": sections} if sections is not None else {})},
     }
     body.update(overrides)
+    if body.get("comparison"):   # the baseline needs its basis, whatever options a test sends
+        body["options"] = {"comparison_basis": "previous_period", **(body.get("options") or {})}
     return GenerateComplaintsReportRequest.model_validate(body)
+
+
+def charts_of(bundle):
+    """The charts the bundle returns: ``outputs[key].chart`` of every output that has one."""
+    return [o.chart for o in bundle.outputs.values() if o.chart is not None]
 
 
 def _run(request, tmp_path):
@@ -130,7 +138,7 @@ class TestRun:
         assert tiles[0]["value"] == "60" and tiles[2]["value"] == f"{kpi['formal_rejection_rate']}%"
 
     def test_charts_carry_their_kinds_and_locked_colours(self, run):
-        charts = {c.key.value: c for c in run[0].charts}
+        charts = {c.key.value: c for c in charts_of(run[0])}
         assert charts["category_bar"].kind.value == "horizontal_bar"
         assert charts["outcome_donut"].kind.value == "pie"
         assert [s.colors for s in charts["sla_by_class_stacked"].series] == [["#2E8B6B"], ["#B5393F"], ["#C68A2E"]]
@@ -269,9 +277,28 @@ class TestNotAvailable:
             record.pop("status", None)
         bundle, _ = _run(GenerateComplaintsReportRequest.model_validate(body), tmp_path)
         assert not bundle.metrics["TIMELINESS"]["available"] and not bundle.metrics["OUTCOME"]["available"]
-        assert sum(1 for w in bundle.warnings if w.code == "section_not_available") == 2
+        # Columns not supplied: a gap note each, and no warning — the warning is for a reference list.
+        assert not [w for w in bundle.warnings if w.code == "section_not_available"]
+        gaps = {g["scope"]: g for g in bundle.metrics["DATA_GAPS"]}
+        assert gaps["outcomes"] == {"code": "table_not_supplied", "scope": "outcomes", "columns": ["status"]}
+        assert gaps["sla_by_class"] == {"code": "table_not_supplied", "scope": "sla_by_class", "columns": ["severity"]}
         handling = _sub(_section(bundle, "statistics"), "تحليل معالجة الشكاوى")
-        assert "غير متاح" in handling["notes"][0]
+        assert handling["notes"] == ["لم يُزوَّد حقل «الحالة»؛ وعليه لا يحتوي هذا الجدول على بيانات."]
+        timeliness = _sub(_section(bundle, "statistics"), "الالتزام بمستويات الخدمة حسب الفئة")
+        assert timeliness["notes"] == ["لم يُزوَّد حقل «شدة الطلب»؛ وعليه لا يحتوي هذا الجدول على بيانات."]
+        assert bundle.outputs["outcome_donut"].absence_reason == "not_supplied"
+        assert bundle.outputs["on_time_pct"].data_notes == ["table_not_supplied"]
+
+    def test_without_the_deadline_registry_the_warning_names_it(self, reference_2025, gateway, tmp_path):
+        body = _request(reference_2025, english=False).model_dump(mode="json", exclude_none=True)
+        body["reference_lists"].pop("deadline_registry")
+        bundle, _ = _run(GenerateComplaintsReportRequest.model_validate(body), tmp_path)
+        warning = next(w for w in bundle.warnings if w.code == "section_not_available")
+        assert warning.detail["inputs"] == ["reference_lists.deadline_registry"]
+        timeliness = _sub(_section(bundle, "statistics"), "الالتزام بمستويات الخدمة حسب الفئة")
+        assert timeliness["notes"] == ["غير متاح: لم يُزوَّد سجل مهل المعالجة، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة."]
+        assert bundle.outputs["sla_by_class_stacked"].absence_reason == "not_supplied"
+        assert not bundle.outputs["sla_by_class_stacked"].data_notes
 
 
 class TestValidation:
@@ -283,10 +310,19 @@ class TestValidation:
         request = _request(reference_2025)
         body = request.model_dump(mode="json", exclude_none=True)
         for record in body["records"]:
-            record.pop("crm_service", None)
+            record.pop("case_id", None)
         with pytest.raises(MissingInputs) as exc:
             asyncio.run(generate_report(GenerateComplaintsReportRequest.model_validate(body)))
-        assert "crm_service (الخدمة / Recorded service)" in str(exc.value)
+        assert "case_id (رقم الطلب / Case ID)" in str(exc.value)
+
+    def test_without_the_recorded_service_the_run_goes_on(self, reference_2025, gateway, tmp_path):
+        body = _request(reference_2025, english=False).model_dump(mode="json", exclude_none=True)
+        for record in body["records"]:
+            record.pop("crm_service", None)
+        bundle, _ = _run(GenerateComplaintsReportRequest.model_validate(body), tmp_path)
+        assert bundle.total_cases == 60 and "SERVICE" not in bundle.metrics
+        assert bundle.outputs["service_distribution"].absence_reason == "not_supplied"
+        assert bundle.outputs["category_bar"].status == "available"
 
 
 class TestGuidebookDocument:

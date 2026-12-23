@@ -564,7 +564,8 @@ def write_narratives(
     required = {part: [f for f in must_write(context, model) if f not in hidden[part]] for part, model in _EMPTY.items()}
     system = narrative_system_prompt("ar", root_causes=root_causes,                                      section_fields=bool(required["sections"]),
                                      initiatives_count=context.get("INITIATIVES_COUNT", 6),
-                                     catalogue=any("published" in q for q in context.get("VALIDATED_FAQS", [])))
+                                     catalogue=any("published" in q for q in context.get("VALIDATED_FAQS", [])),
+                                     omitted="OMITTED_TOPICS" in context, comparison="previous_period" in context)
     units: list[tuple[str, str, list[str]]] = []
     for part in _EMPTY:
         if part == "report" and groups:

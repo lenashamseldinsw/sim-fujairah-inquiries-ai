@@ -5,9 +5,11 @@ Every table and chart here is drawn from the engine output; every paragraph is a
 narrative field; every heading and header is static text from ``labels``. Nothing is
 computed and nothing is written here — this module only places.
 
-A section whose optional input is absent is omitted with a one-line data note rather
-than failing (Prerequisites §0, "graceful sections"); a present-but-empty column gets
-a «لم يُزوَّد» note under the affected table.
+A table whose optional column was not supplied, or was sent blank on every record, is
+replaced by a fixed note under its heading, with its paragraph and chart
+(``engine.gaps``); a section all of whose tables are so is printed as that one note.
+An input that is not a column (the deadline registry, the status values, the
+guidebook) leaves its subsection with a note of its own.
 
 Each section is one builder in ``BUILDERS``, keyed as in ``sections.SECTIONS``, reading
 the run through a ``_Page``. ``assemble_report`` calls the builders of the shown
@@ -24,12 +26,13 @@ from ..models.display import SectionDisplay
 from ..models.entity import TIMELINESS_COLORS
 from ..models.enums import METHODOLOGY, ReportSection as RS
 from ..models.narratives import ReportNarratives
+from ..engine.gaps import section_gap, structural_gap_for
 from ..engine.localize import Localizer, has_arabic
 from ..engine.wording import CONTACT_TYPE_AR, PROVENANCE, SLA_LABELS
 from ..sections import SECTIONS
 from .labels import (
     AXIS, CATEGORY, DIAGNOSIS, EFFORT, GAP_TYPE, GUIDEBOOK_STATUS, HORIZON, PRIORITY, PUBLISHED,
-    SECTION_NUMBER, t,
+    SECTION_NUMBER, comparison_name, gap_note, t,
 )
 
 __all__ = ["BUILDERS", "assemble_report", "fmt_int", "fmt_pct", "categorical_palette"]
@@ -62,8 +65,11 @@ _ROUND = (ChartKind.PIE, ChartKind.DONUT)
 
 class _Builder:
     def __init__(self, lang: str, loc: Localizer, primary: str, secondary: str,
-                 chart_kinds: dict[ChartKey, ChartKind] | None = None) -> None:
+                 chart_kinds: dict[ChartKey, ChartKind] | None = None, keep_gaps: bool = False) -> None:
         self.lang = lang
+        #: Keep a missing value as None in a chart's series (the bundle's ``outputs``),
+        #: rather than the 0 the Word renderer draws.
+        self.keep_gaps = keep_gaps
         self.chart_kinds = chart_kinds or {}
         self.loc = loc
         self.ar_loc = Localizer("ar", loc.tax, [], loc.translations)
@@ -169,7 +175,8 @@ class _Builder:
             "title_en": title[1],
             "categories_ar": [self.ar_loc.name(c) for c in categories_ar],
             "categories_en": [None if c is None else str(c) for c in categories_en],
-            "series": [{"name_ar": a, "name_en": e or "", "data": [float(v or 0) for v in vals],
+            "series": [{"name_ar": a, "name_en": e or "",
+                        "data": [(None if v is None else float(v)) if self.keep_gaps else float(v or 0) for v in vals],
                         "colors": series_colors[i] if i < len(series_colors) else []}
                        for i, (a, e, vals) in enumerate(series)],
         }
@@ -236,6 +243,8 @@ class _Page:
     umbrella_meta: list[dict[str, Any]]
     primary: str
     secondary: str
+    #: ``options.comparison_basis``: with no ``COMPARISON``, the summary notes it is missing.
+    comparison_basis: str | None = None
 
     @property
     def ar(self) -> bool:
@@ -248,6 +257,11 @@ class _Page:
     @property
     def comp(self) -> dict[str, Any] | None:
         return self.m.get("COMPARISON")
+
+    def gap(self, table: str) -> str | None:
+        """The note printed in place of a table an optional column left empty, or None."""
+        found = structural_gap_for(self.m.get("DATA_GAPS") or [], table)
+        return gap_note(found, self.lang) if found else None
 
     def E(self, labels: list[Any]) -> list[str | None]:
         """English names, for a chart's English categories — ``None`` where there is none."""
@@ -328,6 +342,8 @@ def assemble_report(
     numbers: dict[str, int] | None = None,
     contents: dict[str, dict[str, list]] | None = None,
     withheld: dict[str, set[str]] | None = None,
+    keep_gaps: bool = False,
+    comparison_basis: Any = None,
 ) -> dict[str, Any]:
     """The report as data — what the Word document is rendered from.
 
@@ -340,13 +356,14 @@ def assemble_report(
     ``contents``, when given, receives what each printed section holds, by section key:
     its table ids, chart keys and data notes, in print order. ``withheld``, when given,
     receives the names with no English that withheld a printed table or chart of the
-    English report, by family.
+    English report, by family. ``keep_gaps`` keeps a missing chart value as None rather
+    than the 0 Word draws — for the bundle's ``outputs``, never for a document.
     """
     p = _Page(
-        b=_Builder(lang, loc, primary, secondary, chart_kinds), m=metrics, n=narratives.report, s=narratives.sections,
-        lang=lang, en_loc=en_loc, entity=entity, period=period, settings=settings, method=method,
+        b=_Builder(lang, loc, primary, secondary, chart_kinds, keep_gaps), m=metrics, n=narratives.report,
+        s=narratives.sections, lang=lang, en_loc=en_loc, entity=entity, period=period, settings=settings, method=method,
         sources_meta=sources_meta, initiative_sources=initiative_sources, umbrella_meta=umbrella_meta,
-        primary=primary, secondary=secondary,
+        primary=primary, secondary=secondary, comparison_basis=getattr(comparison_basis, "value", comparison_basis),
     )
     keep = ({str(getattr(x, "value", x)) for x in shown} if shown is not None
             else {k for k, s in SECTIONS.items() if s.enabled})
@@ -362,7 +379,11 @@ def assemble_report(
         if key == RS.COVER.value or key not in keep:
             continue
         view = views.get(key) or SectionDisplay()
-        section = BUILDERS[key](_for_display(p, spec, view))
+        emptied = section_gap(metrics.get("DATA_GAPS") or [], key)
+        if emptied:   # every table of the section has a gap of one kind: the section is one note
+            section = p.b.section(key, "", p.title(key), notes=[gap_note(emptied, lang)])
+        else:
+            section = BUILDERS[key](_for_display(p, spec, view))
         if section is None:
             continue
         _apply_display(section, view, p.b.whole)
@@ -456,15 +477,18 @@ def _cover(p: _Page) -> dict:
 def _executive_summary(p: _Page) -> dict | None:
     b, n, ar, title, comp = p.b, p.n, p.ar, p.title, p.comp
     subs: list[dict] = []
-    if comp and n.comparative_analysis:
-        rows = [
-            [b.t("kpi_total"), fmt_int(comp["total_cases"]["previous"]), fmt_int(comp["total_cases"]["current"])],
-            [b.t("kpi_on_time"), fmt_pct(comp["on_time_pct"]["previous"]), fmt_pct(comp["on_time_pct"]["current"])],
-            [b.t("kpi_rejection"), fmt_pct(comp["formal_rejection_rate"]["previous"]), fmt_pct(comp["formal_rejection_rate"]["current"])],
-            [b.t("kpi_digital"), fmt_pct(comp["digital_share_pct"]["previous"]), fmt_pct(comp["digital_share_pct"]["current"])],
-        ]
+    if comp:
+        changes = comp.get("changes") or {}
+        rows = [[b.t(label), fmt(changes[key]["baseline"]), fmt(changes[key]["current"])]
+                for key, label, fmt in (("total_cases", "kpi_total", fmt_int), ("on_time_pct", "kpi_on_time", fmt_pct),
+                                        ("formal_rejection_rate", "kpi_rejection", fmt_pct),
+                                        ("digital_share_pct", "kpi_digital", fmt_pct)) if key in changes]
         subs.append(b.section(None, "", b.t("comparison_with").format(period=comp["label"] if ar else comp["label_en"]),
-                              content=n.comparative_analysis, tables=[b.table("comparison", ["indicator", "previous", "current"], rows)]))
+                              content=n.comparative_analysis,
+                              tables=[b.table("comparison", ["indicator", "previous", "current"], rows)] if rows else []))
+    elif p.comparison_basis:   # asked for, with no baseline sent: the heading and a note
+        name = comparison_name(p.lang, p.comparison_basis, p.kpi.get("granularity") or "")
+        subs.append(b.section(None, "", b.t("comparison_with").format(period=name), notes=[b.t("note_no_baseline")]))
     return b.section(RS.EXECUTIVE_SUMMARY.value, "", title(RS.EXECUTIVE_SUMMARY),
                      content="\n".join(x for x in (n.intro_statement, n.executive_summary) if x),
                      subsections=subs)
@@ -513,7 +537,9 @@ def _statistics(p: _Page) -> dict | None:
 
     # 3.2 — channels and the digital share.
     ch = m.get("CHANNEL", {})
-    if ch.get("labels"):
+    if p.gap("channels"):
+        st.append(b.section(None, "", b.t("st_channels"), notes=[p.gap("channels")]))
+    elif ch.get("labels"):
         ch_rows = [[b.L(lab), fmt_int(v), fmt_pct(pc), b.t("yes") if d else b.t("no")]
                    for lab, v, pc, d in zip(ch["labels"], ch["values"], ch["pct"], ch["digital"])]
         ch_names = {"channels": ch["labels"]}
@@ -524,8 +550,8 @@ def _statistics(p: _Page) -> dict | None:
             labels = [c["label"] for c in comp["channels"]]
             ch_charts.append(b.chart("channel_comparison_bar", ("القنوات مقارنة بالفترة السابقة", "Channels vs the previous period"),
                                      labels, E(labels),
-                                     [("الفترة السابقة", "Previous period", [c["previous_pct"] or 0 for c in comp["channels"]]),
-                                      ("الفترة الحالية", "This period", [c["current_pct"] or 0 for c in comp["channels"]])],
+                                     [("الفترة السابقة", "Previous period", [c["baseline_pct"] for c in comp["channels"]]),
+                                      ("الفترة الحالية", "This period", [c["current_pct"] for c in comp["channels"]])],
                                      [secondary, primary], names={"channels": labels}))
         st.append(b.section(None, "", b.t("st_channels"), content=n.channel_narrative,
                             tables=[b.table("channels", ["channel", "count", "share", "digital"], ch_rows, names=ch_names)], charts=ch_charts))
@@ -536,7 +562,9 @@ def _statistics(p: _Page) -> dict | None:
     st.append(_timeliness(p))
 
     # 3.4 — departments.
-    if m.get("DEPARTMENT"):
+    if p.gap("departments"):
+        st.append(b.section(None, "", b.t("st_departments"), notes=[p.gap("departments")]))
+    elif m.get("DEPARTMENT"):
         dp = m["DEPARTMENT"]
         st.append(b.section(None, "", b.t("st_departments"), content=n.departments_narrative,
                             tables=[b.table("departments", ["department", "count", "share", "dominant_category"],
@@ -550,7 +578,9 @@ def _statistics(p: _Page) -> dict | None:
 
     # 3.5 — mis-routed contacts: counted and listed by redacted id, never analysed.
     st.append(_misrouted(p))
-    if m.get("AGENT"):
+    if p.gap("owners"):
+        st.append(b.section(None, "", b.t("st_agents"), notes=[p.gap("owners")]))
+    elif m.get("AGENT"):
         st.append(b.section(None, "", b.t("st_agents"),
                             notes=["عرض محايد غير تقييمي؛ تُستبعد قوائم الانتظار ولا يُرتَّب الأفراد." if ar else
                                    "A neutral, non-evaluative view; queues are excluded and people are not ranked."],
@@ -564,6 +594,8 @@ def _statistics(p: _Page) -> dict | None:
 def _handling(p: _Page) -> dict:
     b, m, n, lang, ar, E = p.b, p.m, p.n, p.lang, p.ar, p.E
     oc, rj, dup, rr = m["OUTCOME"], m["REJECTION"], m["DUPLICATES"], m["REJECTION_REASONS"]
+    if p.gap("outcomes"):
+        return b.section(None, "", b.t("st_handling"), notes=[p.gap("outcomes")])
     if not oc["available"]:
         return b.section(None, "", b.t("st_handling"), notes=[_omitted(lang, "status")])
     colours = {"approved": TIMELINESS_COLORS["on_time"], "rejected": TIMELINESS_COLORS["late"],
@@ -612,6 +644,8 @@ def _timeliness(p: _Page) -> dict:
     (the BO's CRM-flag ruling)."""
     b, m, n, lang, ar = p.b, p.m, p.n, p.lang, p.ar
     tl = m["TIMELINESS"]
+    if p.gap("sla_by_class"):
+        return b.section(None, "", b.t("st_timeliness"), notes=[p.gap("sla_by_class")])
     if not tl["available"]:
         return b.section(None, "", b.t("st_timeliness"), notes=[_omitted(lang, "timeliness")])
     classes = [c for c in m["SLA_BY_CLASS"] if c["cases"]]
@@ -754,7 +788,9 @@ def _root_causes(p: _Page) -> dict | None:
                           charts=[b.chart("top_root_causes_bar", ("الأسباب الجذرية الأكثر تكراراً", "Most frequent root causes"),
                                           top["labels"], E(top["labels"]), [("الشكاوى", "Complaints", top["values"])], [primary],
                                           names={"root_causes": top["labels"]})]))
-    if m.get("LATE_BY_BUNDLE", {}).get("labels"):
+    if p.gap("late_by_bundle"):
+        subs.append(b.section(None, "", b.t("rc_timeliness"), notes=[p.gap("late_by_bundle")]))
+    elif m.get("LATE_BY_BUNDLE", {}).get("labels"):
         lb = m["LATE_BY_BUNDLE"]
         subs.append(b.section(None, "", b.t("rc_timeliness"), content=n.timeliness_by_bundle_narrative,
                               tables=[b.table("late_by_bundle", ["bundle", "late_share", "cases"], [[b.L(x), fmt_pct(pc), fmt_int(c)] for x, pc, c in zip(lb["labels"], lb["pct"], lb["counts"])],
@@ -853,16 +889,17 @@ def _ai_use_cases(p: _Page) -> dict | None:
             for u in s.ai_use_cases]
     subs = []
     if comp:
-        cmp_rows = [[b.t("kpi_total"), fmt_int(comp["total_cases"]["previous"]), fmt_int(comp["total_cases"]["current"])],
-                    [b.t("kpi_on_time"), fmt_pct(comp["on_time_pct"]["previous"]), fmt_pct(comp["on_time_pct"]["current"])],
-                    [b.t("kpi_rejection"), fmt_pct(comp["formal_rejection_rate"]["previous"]), fmt_pct(comp["formal_rejection_rate"]["current"])],
-                    [b.t("kpi_digital"), fmt_pct(comp["digital_share_pct"]["previous"]), fmt_pct(comp["digital_share_pct"]["current"])]]
+        changes = comp.get("changes") or {}
+        cmp_rows = [[b.t(label), fmt(changes[key]["baseline"]), fmt(changes[key]["current"])]
+                    for key, label, fmt in (("total_cases", "kpi_total", fmt_int), ("on_time_pct", "kpi_on_time", fmt_pct),
+                                            ("formal_rejection_rate", "kpi_rejection", fmt_pct),
+                                            ("digital_share_pct", "kpi_digital", fmt_pct)) if key in changes]
         subs.append(b.section(None, "", b.t("comparison_with").format(period=comp["label"] if ar else comp["label_en"]),
                               tables=[b.table("period_comparison", ["indicator", "previous", "current"], cmp_rows)],
                               charts=[b.chart("period_comparison", ("المقارنة مع الفترة السابقة", "Period comparison"),
                                               ["إجمالي الشكاوى"], ["Total complaints"],
-                                              [(comp["label"], comp["label_en"], [comp["total_cases"]["previous"]]),
-                                               (p.period.label_ar, p.period.label_en, [comp["total_cases"]["current"]])],
+                                              [(comp["label"], comp["label_en"], [changes["total_cases"]["baseline"]]),
+                                               (p.period.label_ar, p.period.label_en, [changes["total_cases"]["current"]])],
                                               [p.secondary, p.primary])]))
     return b.section(RS.AI_USE_CASES.value, "", p.title(RS.AI_USE_CASES), content=s.ai_use_cases_intro,
                      tables=[b.table("ai_use_cases", ["use_case", "function", "expected_impact", "effort"], rows,
@@ -1235,9 +1272,10 @@ def _omitted(lang: str, what: str) -> str:
                       "The digital gap table is omitted because no approved service guide was provided."),
         "guidebook_text": ("لم يُدرج جدول الفجوات الرقمية لأن دليل الخدمات زُوِّد ببياناته الوصفية دون نصه.",
                            "The digital gap table is omitted because the service guide arrived without its text."),
-        "timeliness": ("غير متاح: لم يُزوَّد حقل شدة الطلب أو تاريخ الإغلاق أو سجل مهل المعالجة، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة.",
-                       "Not available: the severity, the closure date or the deadline registry was not provided, so neither the SLA class nor timeliness can be computed."),
-        "status": ("غير متاح: لم يُزوَّد حقل الحالة أو قيم الحالة المعتمدة، فلا تُحتسب نتائج المعالجة ولا نسبة الرفض الرسمي.",
-                   "Not available: the status field or the status values were not provided, so neither the handling outcome nor the formal rejection rate can be computed."),
+        # The columns are there (a missing column prints its gap note instead); a reference list is not.
+        "timeliness": ("غير متاح: لم يُزوَّد سجل مهل المعالجة، فلا تُحتسب فئة مستوى الخدمة ولا الالتزام بالمهلة.",
+                       "Not available: the deadline registry was not provided, so neither the SLA class nor timeliness can be computed."),
+        "status": ("غير متاح: لم تُزوَّد قيم الحالة المعتمدة، فلا تُحتسب نتائج المعالجة ولا نسبة الرفض الرسمي.",
+                   "Not available: the status values were not provided, so neither the handling outcome nor the formal rejection rate can be computed."),
     }
     return texts[what][0 if lang == "ar" else 1]

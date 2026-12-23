@@ -328,6 +328,17 @@ on the open points are in the code where they apply.
   prompts and the documents.
 - **`core42/embeddings.py`** exists here too (near-duplicates, topics, FAQs); its code is
   the inquiries copy's. The eight shared Core42 files stay identical.
+- **Absent columns, the comparison and `outputs` are the inquiries' (2026-12-23)**, with
+  complaints content. Required: case id, description, resolution, opening date —
+  `crm_service` is optional (without it only the service-distribution output goes,
+  `not_supplied`, no note). `engine/gaps.py` adds `TABLE_REQUIRES` (all-of: the SLA
+  tables need severity *and* the closure date; either missing is a gap naming it) beside
+  the any-of `TABLE_DEPENDENCIES` (channels, outcomes, departments, owners — owners only
+  with agent-level reporting). A column gap prints the gap note; a missing deadline
+  registry or status values prints the list's own note and `section_not_available` —
+  never both. Compared figures: total cases, on-time %, digital share, formal rejection
+  rate, mis-routed rate. Outputs include the optional sections' charts; the outputs
+  assembly numbers its own sections.
 - **Section revision** is the inquiries one (`POST /v1/complaints/sections/revise`,
   `NOVECOMP_REVISE_BUDGET_SEC`): `narratives/revision.py` is the same file in both
   services, `edit_prompts.py` differs only in the subject and the names. An optional
@@ -337,7 +348,7 @@ on the open points are in the code where they apply.
 
 ### Testing
 
-`cd noveintel-complaints && uv run pytest` — 598 tests, no network.
+`cd noveintel-complaints && uv run pytest` — 625 tests, no network.
 `tests/fixtures/reference_{2025,q1_2026}_labels.json.gz` are the BO's redacted exports
 joined to the delivered workbooks' categories — structured columns only, resolution
 reduced to its keywords (`scripts/make_reference_fixtures.py <3-References>` rebuilds

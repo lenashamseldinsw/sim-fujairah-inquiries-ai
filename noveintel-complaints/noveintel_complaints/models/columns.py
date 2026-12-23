@@ -121,9 +121,10 @@ COLUMNS: tuple[ColumnSpec, ...] = (
         role="The CRM's own type label. Read only to confirm the scope: recorded complaints (the scope is fixed).",
     ),
     _spec(
-        "crm_service", "الخدمة", "Recorded service", required=True,
+        "crm_service", "الخدمة", "Recorded service",
         aliases=("Service Name", "service"),
-        role="The CRM's service tag. The service distribution and the gap table key on it.",
+        role="The CRM's service tag. The service distribution and the gap table key on it. "
+             "Optional: without it the service distribution is not drawn and the category rules lean on the text.",
     ),
     _spec(
         "crm_service_group", "الخدمة الرئيسية", "Recorded main service",

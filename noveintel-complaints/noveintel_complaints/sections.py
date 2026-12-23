@@ -25,13 +25,14 @@ from typing import Any
 
 from .models import BundleWarning
 from .models.display import AbsenceReason, ReportSectionItems, SectionStatus
+from .models.outputs import SECTION_OUTPUTS
 from .models.enums import METHODOLOGY, SECTION_TITLES, ReportSection as RS
 from .models.narratives import ComplaintsReportNarratives, SectionNarratives
 
 __all__ = [
     "Section", "SECTIONS", "PARTS", "ANALYSIS_ITEMS", "EARLY_GROUPS", "LATE_GROUP",
     "section", "resolve", "numbers", "present", "items", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
-    "english_withheld", "field_blocks", "COHERENCE_FIELDS", "NOT_REVISABLE", "part_of", "revision_scope",
+    "english_withheld", "field_blocks", "gap_fields", "merge_fields", "COHERENCE_FIELDS", "NOT_REVISABLE", "part_of", "revision_scope",
 ]
 
 #: The narrative's two parts: the core report's fields, and the optional sections' prose.
@@ -85,6 +86,10 @@ class Section:
     #: field not listed (a summary, an intro) is free prose: a name with no English inside
     #: it reaches the translator as a stand-in for its type.
     blocks: dict[str, frozenset[str]] = field(default_factory=dict)
+    #: A table an optional column can leave empty (``engine.gaps``) → the narrative fields
+    #: that describe it. With the table's gap they are not written: a fixed note prints in
+    #: their place. A gap on the whole section takes every field of it.
+    gap_fields: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def fields(self, part: str) -> tuple[str, ...]:
         return self.narrative.get(part, ())
@@ -121,6 +126,9 @@ _ALL: tuple[Section, ...] = (
                 "timeliness_narrative": frozenset({"TIMELINESS", "SLA_BY_CLASS", "LATE_BY_CATEGORY"}),
                 "departments_narrative": frozenset({"DEPARTMENT"}),
                 "misrouted_narrative": frozenset({"MISROUTED", "ACTUAL_TYPE"})},
+        gap_fields={"channels": ("channel_narrative",),
+                    "outcomes": ("handling_outcome_narrative", "rejection_reasons_narrative"),
+                    "sla_by_class": ("timeliness_narrative",), "departments": ("departments_narrative",)},
     ),
     _active(
         RS.CATEGORY_FOCUS, numbered=True, needs_bundles=True, group="B",
@@ -138,6 +146,7 @@ _ALL: tuple[Section, ...] = (
                 "bundle_narratives": frozenset({"BUNDLE", "ROOT_CAUSE_TOP"}),
                 "top_root_causes_narrative": frozenset({"ROOT_CAUSE_TOP"}),
                 "timeliness_by_bundle_narrative": frozenset({"LATE_BY_BUNDLE"})},
+        gap_fields={"late_by_bundle": ("timeliness_by_bundle_narrative",)},
     ),
     _active(
         RS.CUSTOMER_JOURNEY, numbered=True, optional=True, analysis=frozenset({"journey"}), group=LATE_GROUP,
@@ -260,6 +269,32 @@ def hidden_fields(shown: list[Any] | set[Any]) -> dict[str, set[str]]:
     return {part: set(model.model_fields) - printed[part] for part, model in PARTS.items()}
 
 
+def gap_fields(metrics: dict[str, Any]) -> dict[str, set[str]]:
+    """Per part, the narrative fields not written because the table (or the whole
+    section) they describe was left empty by an optional column (``DATA_GAPS``)."""
+    scopes = {g.get("scope") for g in metrics.get("DATA_GAPS") or []}
+    out: dict[str, set[str]] = {part: set() for part in PARTS}
+    for s in SECTIONS.values():
+        if s.key in scopes:
+            for part in PARTS:
+                out[part].update(s.fields(part))
+            continue
+        for table, names in s.gap_fields.items():
+            if table in scopes:
+                for name in names:
+                    out[part_of(name)].add(name)
+    return out
+
+
+def merge_fields(*parts: dict[str, set[str]] | None) -> dict[str, set[str]]:
+    """Per part, the union of field sets."""
+    out: dict[str, set[str]] = {part: set() for part in PARTS}
+    for fields in parts:
+        for part, names in (fields or {}).items():
+            out[part] |= set(names)
+    return out
+
+
 def field_blocks() -> dict[str, frozenset[str]]:
     """Each narrative field → the context keys it describes (``Section.blocks``)."""
     return {name: keys for s in SECTIONS.values() for name, keys in s.blocks.items()}
@@ -314,14 +349,15 @@ def _fields_in(groups: set[str]) -> dict[str, set[str]]:
     return out
 
 
-def narrative_calls(shown: list[str]) -> dict[str, Any]:
+def narrative_calls(shown: list[str], absent: dict[str, set[str]] | None = None) -> dict[str, Any]:
     """How the narrative is split for ``narratives.writer.write_narratives``.
 
     ``early_groups`` are the report-part field sets of groups A and B (one call each);
     ``early_hidden`` and ``late_hidden`` are what each of the two writer runs leaves out:
-    everything hidden, plus the other run's fields.
+    everything hidden, the fields whose data is absent (``gap_fields``), plus the other
+    run's fields.
     """
-    hidden = hidden_fields(shown)
+    hidden = merge_fields(hidden_fields(shown), absent)
     early, late = _fields_in(set(EARLY_GROUPS)), _fields_in({LATE_GROUP})
     every = {part: set(model.model_fields) for part, model in PARTS.items()}
     return {
@@ -331,7 +367,8 @@ def narrative_calls(shown: list[str]) -> dict[str, Any]:
     }
 
 
-def items(options: Any, settings: Any, contents: dict[str, dict[str, dict[str, list]]]) -> dict[RS, ReportSectionItems]:
+def items(options: Any, settings: Any, contents: dict[str, dict[str, dict[str, list]]],
+          metrics: dict[str, Any] | None = None) -> dict[RS, ReportSectionItems]:
     """The bundle's ``sections``: every section the tenant can ask for, printed or not.
 
     ``contents`` is what ``report.assemble.assemble_report`` printed, per language and
@@ -357,7 +394,10 @@ def items(options: Any, settings: Any, contents: dict[str, dict[str, dict[str, l
             section=key, title_ar=spec.title["ar"], title_en=spec.title["en"],
             status=SectionStatus.ABSENT if reason else SectionStatus.AVAILABLE, absence_reason=reason,
             narrative_fields=[f for part in PARTS for f in spec.fields(part)],
+            outputs=[k.value for k in SECTION_OUTPUTS.get(key, ())],
             tables=first["tables"] if first else [], charts=first["charts"] if first else [],
             display=view, data_notes={lang: h["notes"] for lang, h in held.items() if h},
+            # The comparison prints in the executive summary: its changes, as CDA's comparison section returns them.
+            changes=((metrics or {}).get("COMPARISON") or {}).get("changes") if key is RS.EXECUTIVE_SUMMARY else None,
         )
     return out

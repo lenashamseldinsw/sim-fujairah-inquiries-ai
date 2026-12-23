@@ -20,7 +20,7 @@ from noveintel_complaints.models import OPTIONAL_SECTIONS, AnalysisOptions, Lang
 from noveintel_complaints.models.narratives import ComplaintsReportNarratives, SectionNarratives
 from noveintel_complaints.report import assemble
 
-from .test_pipeline import _request, _run
+from .test_pipeline import charts_of, _request, _run
 
 BODY = [s.value for s in ReportSection if s is not ReportSection.COVER]
 ROOT_CAUSES = {"category_focus", "root_causes"}
@@ -126,12 +126,14 @@ class TestReport:
         items = bundle2.sections[ReportSection.STATISTICS]
         assert items.tables == [] and items.display.show_table is False and items.charts
 
-    def test_show_chart_false_leaves_out_the_charts_in_the_data_the_bundle_and_word(self, reference_2025, gateway, tmp_path):
+    def test_show_chart_false_leaves_out_the_charts_in_the_data_and_word_not_the_outputs(self, reference_2025, gateway, tmp_path):
         bundle, files = _run(_request(reference_2025), tmp_path)
         bundle2, files2 = _run(_request(reference_2025, sections={"statistics": {"show_chart": False}}), tmp_path / "b")
         assert not any(n.get("charts") for n in _walk(_section(bundle2, "statistics")))
         drawn = set(bundle.sections[ReportSection.STATISTICS].charts)
-        assert drawn and {c.key for c in bundle2.charts} == {c.key for c in bundle.charts} - drawn
+        # Display only, as in CDA: the dashboard still gets every chart.
+        assert drawn and drawn <= {c.key for c in charts_of(bundle2)}
+        assert {c.key for c in charts_of(bundle2)} == {c.key for c in charts_of(bundle)}
         # The English report never drew the charts it withholds for want of English names.
         withheld_en = {c["key"] for n in _walk(_section(bundle, "statistics", Language.EN))
                        for c in n.get("charts") or [] if c.get("withheld")}
@@ -210,7 +212,9 @@ class TestBundleSections:
         assert gaps.narrative_fields == ["digital_gaps_narrative", "gap_root_causes_narrative"]
         stats = bundle.sections[ReportSection.STATISTICS]
         assert stats.charts == [] and stats.tables[:3] == ["monthly", "categories", "channels"]
-        assert stats.title_en == "General statistics and complaint classification map" and stats.outputs == []
+        assert stats.title_en == "General statistics and complaint classification map"
+        assert stats.outputs[:2] == ["monthly_bar", "category_bar"]
+        assert set(stats.outputs) <= {k.value for k in bundle.outputs}
         assert set(stats.data_notes) == {Language.AR, Language.EN}
         conclusion = bundle.sections[ReportSection.CONCLUSION]
         assert "" not in conclusion.tables

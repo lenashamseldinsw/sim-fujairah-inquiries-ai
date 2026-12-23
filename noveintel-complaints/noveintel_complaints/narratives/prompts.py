@@ -59,7 +59,7 @@ _NOTES_BEFORE_ROOT: tuple[tuple[tuple[str, ...], str], ...] = (
     (('executive_summary',),
      '- executive_summary: أبرز الأرقام والنتائج: الحجم، والفئة الأعلى، ونسبة الرفض الرسمي، والإغلاق ضمن المهلة، والقنوات الرقمية{preventable_ar}.'),
     (('comparative_analysis',),
-     '- comparative_analysis: فقط إذا وُجد previous_period في السياق: 3-5 جمل تقارن الحجم والقنوات والإغلاق ضمن المهلة ونسبة الرفض. وإلا فاتركه فارغاً تماماً.'),
+     '- comparative_analysis: فقط إذا وُجد previous_period في السياق: 3-5 جمل تقارن الحجم والقنوات والإغلاق ضمن المهلة ونسبة الرفض.{comparison_ar} وإلا فاتركه فارغاً تماماً.'),
     (('statistics_intro',),
      '- statistics_intro: جملتان تمهّدان للقسم.'),
     (('monthly_narrative',),
@@ -132,11 +132,36 @@ _SECTION_NOTES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+# Only when the context carries previous_period: how the comparison is read (the CDA
+# domain's rules) — the engine's changes quoted as given, unsigned, the baseline named.
+_COMPARISON_AR = (
+    ' سمِّ الفترة المرجعية بالاسم الوارد في previous_period.name كما هو (أساس المقارنة previous_period.basis: '
+    '"previous_period" الفترة السابقة مباشرةً، و"same_period_last_year" الفترة نفسها من العام الماضي)، واقتصر على المؤشرات '
+    'الواردة في previous_period.changes. لكل مؤشر فيه قيمته الحالية (current) والمرجعية (baseline) والفرق (change، وهو نقاط '
+    'مئوية في النسب) ونسبة التغيير (change_pct): انقلها كما وردت ولا تحتسب فرقاً أو نسبة بنفسك. عبِّر عن الاتجاه بالكلمات '
+    'واكتب الرقم دون إشارة، ولا تضع أبداً علامة سالب أو موجب قبل رقم: «بانخفاض نسبته 23.7%» لا «-23.7%»؛ وإن كانت '
+    'change_pct فارغة فلا تذكر نسبة تغيير لذلك المؤشر.'
+)
+
+# Only when the context carries OMITTED_TOPICS: a table an optional column left empty
+# prints a fixed note in place of its paragraph, so no other field may write about it.
+_OMITTED_NOTE: tuple[tuple[str, ...], str] = (
+    ('intro_statement', 'executive_summary', 'comparative_analysis', 'statistics_intro', 'root_causes_intro',
+     'key_findings', 'recommendations', 'closing_statement'),
+    '- OMITTED_TOPICS: إذا ورد فهو يسمّي، لكل قسم، المحاور التي لا يغطيها التقرير لعدم توفر بياناتها، ويشرح التقرير '
+    'ذلك بملاحظة ثابتة: لا تكتب عن هذه المحاور، ولا تذكرها في المقدمات أو الملخص أو النتائج، ولا تستنتج منها شيئاً.',
+)
+
+
 def field_notes(root_causes: bool, *, section_fields: bool = False, initiatives_count: int = 6,
-                catalogue: bool = False) -> list[tuple[frozenset[str], str]]:
+                catalogue: bool = False, omitted: bool = False,
+                comparison: bool = False) -> list[tuple[frozenset[str], str]]:
     """The per-field notes of the first-pass prompt, each with the fields it is about —
-    the report part's, then (``section_fields``) the optional sections' part's."""
+    the report part's, then (``section_fields``) the optional sections' part's. ``omitted``:
+    the context names topics the report leaves out (``OMITTED_TOPICS``); ``comparison``: it
+    carries a baseline (``previous_period``)."""
     values = {
+        "comparison_ar": _COMPARISON_AR if comparison else "",
         "preventable_ar": "، والحالات القابلة للتجنب بالإشعار الاستباقي (PREVENTABLE)",
         "published_ar": " وما نُشر منها في قائمة الأسئلة المعتمدة للجهة وما لم يُنشر" if catalogue else "",
         "initiatives_count": initiatives_count,
@@ -145,6 +170,8 @@ def field_notes(root_causes: bool, *, section_fields: bool = False, initiatives_
     }
     notes = _NOTES_BEFORE_ROOT + (_NOTES_ROOT_ON if root_causes else _NOTES_ROOT_OFF) + _NOTES_AFTER_ROOT
     out = [(frozenset(fields), text.format(**values)) for fields, text in notes]
+    if omitted:
+        out.append((frozenset(_OMITTED_NOTE[0]), _OMITTED_NOTE[1]))
     if section_fields:
         out += [(frozenset(fields), text) for fields, text in _SECTION_NOTES]
     return out
@@ -152,14 +179,15 @@ def field_notes(root_causes: bool, *, section_fields: bool = False, initiatives_
 
 def narrative_system_prompt(lang: str = "ar", *, root_causes: bool,
                             section_fields: bool = False, initiatives_count: int = 6,
-                            catalogue: bool = False) -> str:
+                            catalogue: bool = False, omitted: bool = False, comparison: bool = False) -> str:
     """The narrative writer's system prompt. Arabic only: English is a translation of it.
 
     ``section_fields`` adds the instructions for the optional sections' fields, for a run
     that shows one."""
     if lang != "ar":
         raise ValueError("The narrative is written in Arabic; the English report is translated from it.")
-    notes = field_notes(root_causes, initiatives_count=initiatives_count, catalogue=catalogue)
+    notes = field_notes(root_causes, initiatives_count=initiatives_count, catalogue=catalogue, omitted=omitted,
+                        comparison=comparison)
     text = (_AR_ROLE_AND_STYLE.format(style=STYLE_RULES["ar"]) + "\n" + KPI_RULE_AR + "\n"
             + _FIELD_NOTES_HEAD + "".join(line + "\n" for _, line in notes))
     if section_fields:

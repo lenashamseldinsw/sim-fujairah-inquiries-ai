@@ -3,19 +3,19 @@ The input payload for a complaints analysis run.
 
 The request carries the data itself — mapping and file parsing happen upstream in the
 platform's data home — plus the tenant's settings, its reference lists, the
-stored history the comparison reads, and the identity pack.
+baseline the comparison reads, and the identity pack.
 
 ``missing_required_fields`` is the one place "required" is decided. For complaints the
-required set is the columns case id, description, resolution, recorded service and
-opened date-time (BO v1.1 §3); every setting and
-reference list has a default. A missing column comes back as one
-``missing_required_columns`` answer:
+required set is the four columns classification cannot run without — case id,
+description, resolution and opened date-time; every other column is optional and
+degrades the report instead (``engine.gaps``), and every setting and reference list has
+a default. A missing column comes back as one ``missing_required_columns`` answer:
 
     The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID),
-    crm_service (الخدمة / Recorded service).
+    opened_datetime (تاريخ الإنشاء / Opened date-time).
 
-Severity and status are required in substance for timeliness and the
-handling outcome; without them those subsections say "not available" and the run
+Severity, the closure date and status carry timeliness and the handling outcome;
+without them those subsections print a note in place of their tables and the run
 goes on.
 """
 from __future__ import annotations
@@ -31,8 +31,8 @@ from .entity import EntityInfo
 from .display import DISPLAY_FLAGS, SectionDisplay
 from .enums import METHODOLOGY, METHODOLOGY_TITLES, OPTIONAL_SECTIONS, SECTION_TITLES, Language, PeriodGranularity, ReportSection
 from .records import ComplaintRecord
-from .reference import History, ReferenceLists
-from .settings import REQUIRED_SETTINGS, TenantSettings
+from .reference import ComparisonBaseline, ReferenceLists
+from .settings import REQUIRED_SETTINGS, ComparisonBasis, TenantSettings
 
 __all__ = [
     "AnalysisOptions",
@@ -82,6 +82,14 @@ class AnalysisOptions(BaseModel):
         "``section_omitted`` warning. An unknown section or flag is refused.",
     )
 
+    comparison_basis: ComparisonBasis | None = Field(
+        default=None,
+        description="What ``comparison`` is: 'previous_period' (the period just before) or "
+        "'same_period_last_year'. It names the baseline and tells the writer what it means; "
+        "it changes no figure. Required with ``comparison``. Sent without a baseline, the "
+        "executive summary prints a note that no prior-period data was available and a "
+        "'comparison_baseline_missing' warning says so. Omit both to leave the comparison out.",
+    )
     granularity: PeriodGranularity | None = Field(
         default=None,
         description="Granularity to label the period at. Omit to derive it from the "
@@ -210,15 +218,37 @@ class GenerateComplaintsReportRequest(BaseModel):
         description="The tenant's reference lists. Without ``taxonomy`` the run uses the "
         "platform's neutral categories.",
     )
-    history: History | None = Field(
+    comparison: ComparisonBaseline | None = Field(
         default=None,
-        description="Stored snapshots of earlier runs, for the period comparison.",
+        description="The period to compare against: a previous run's ``snapshot``, sent back "
+        "as it came, with ``options.comparison_basis`` saying what it is.",
     )
     options: AnalysisOptions = Field(default_factory=AnalysisOptions)
     entity: EntityInfo = Field(
         description="Identity and branding of the organisation the report is for. "
         "Required, with no tenant defaults."
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _history_replaced(cls, data):
+        # Refused rather than ignored: an old caller would otherwise lose its comparison silently.
+        if isinstance(data, dict) and "history" in data:
+            raise ValueError("history was replaced by comparison (a previous run's snapshot, sent back as it came) "
+                             "and options.comparison_basis.")
+        return data
+
+    @model_validator(mode="after")
+    def _baseline_has_basis(self) -> "GenerateComplaintsReportRequest":
+        if self.comparison is not None and self.options.comparison_basis is None:
+            raise ValueError("A comparison baseline needs options.comparison_basis: 'previous_period' or "
+                             "'same_period_last_year'.")
+        return self
+
+    @property
+    def comparison_unavailable(self) -> bool:
+        """A comparison asked for (``options.comparison_basis``) with no baseline to make it."""
+        return self.comparison is None and self.options.comparison_basis is not None
 
     @property
     def is_large(self) -> bool:

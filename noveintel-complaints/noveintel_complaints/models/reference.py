@@ -1,5 +1,5 @@
 """
-Reference lists and run history — the tables a run reads besides the cases.
+Reference lists and the comparison baseline — what a run reads besides the cases.
 
 The Domain Definition Sheet §7 routes these to Module 03's reference-list amendment
 (OCL). Until that store exists the platform sends them on the request, like the
@@ -23,9 +23,10 @@ identity pack.
   against. Without it the gap table is omitted with a data note.
 * **umbrellas** — optional. The tenant's confirmed umbrella set (root-cause extraction), carried forward.
 
-``history`` is the comparison basis: the platform serves the stored snapshot of
-an earlier run instead of a JSON upload. Every bundle returns a ``snapshot`` shaped
-the same way, for the platform to store and send back next period.
+``comparison`` is the baseline a run is measured against (the CDA domain's shape): the
+figures of the earlier period, pre-aggregated. Every bundle returns a ``snapshot`` of
+exactly that shape, for the platform to store and send back as ``comparison`` next
+period with ``options.comparison_basis`` saying what it is.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ __all__ = [
     "FaqEntry",
     "GuidebookEntry",
     "Guidebook",
-    "History",
+    "ComparisonBaseline",
     "PeriodSnapshot",
     "ReferenceLists",
     "RejectionReason",
@@ -267,8 +268,9 @@ class PeriodSnapshot(BaseModel):
     bundle_counts: dict[str, int] = Field(default_factory=dict)
 
 
-class History(BaseModel):
-    """Stored runs to compare against. The platform serves these."""
-
-    previous_period: PeriodSnapshot | None = None
-    same_period_last_year: PeriodSnapshot | None = None
+class ComparisonBaseline(PeriodSnapshot):
+    """The period this run is compared against: a previous run's ``snapshot``, sent back
+    as it came. Pre-aggregated — the service keeps no history and never recomputes it.
+    ``label_ar`` and ``total_cases`` are required; a figure the earlier run did not
+    measure is null or left out, and is then not compared. Unknown keys are accepted
+    and ignored, so a stored snapshot can be sent whole."""
