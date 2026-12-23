@@ -97,7 +97,8 @@ uv run pytest                                                # 414 tests, no net
                    "شدة الطلب": "طلب روتينى", "الحالة": "تم الموافقة على الحل", "نوع المكالمة": "شكاوى",
                    "تاريخ الإنشاء": "2025-04-21 10:22:23", "تاريخ إغلاق الطلب": "2025-04-25 08:10:35",
                    "إغلاق الطلب خلال الوقت المحدد": "نعم", "قناه تقديم الخدمة": "تطبيق الهاتف" } ],
-  "settings":  { "public_holidays": ["2025-12-02"] },
+  "settings":  { "working_calendar": { "weekend_days": ["sat", "sun"],
+                                       "holidays": [{ "name": "National Day", "from": "2025-12-02", "to": "2025-12-03" }] } },
   "reference_lists": { "taxonomy": { "categories": [ "…" ] },
                        "deadline_registry": [ { "key": "urgent", "name_ar": "عاجلة", "severity_values": ["طلب حرج"],
                                                 "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
@@ -283,9 +284,10 @@ columns and the delivered category only — no free text.
 
 ## Known limitations
 
-- **No public-holiday list yet.** The default calendar is the UAE working week; the
-  methodology notes when no holiday list was supplied. The BO is adding the reference
-  tenant's 2025–2026 list.
+- **No public holidays by default.** The default calendar is Monday to Friday with no
+  holidays; a tenant sends its own in `settings.working_calendar.holidays`, and the
+  methodology notes when none were supplied. The BO is adding the reference tenant's
+  2025–2026 list.
 - **The hand-over to Domain 03 is not built**: mis-routed contacts are counted and listed.
 - **Satisfaction and acknowledgement** read "not measured" until a tenant sends the survey
   figure (X15) or an accepted date-time (U19).

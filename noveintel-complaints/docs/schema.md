@@ -200,7 +200,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X8a | `umbrella_count_range` | `"6–10"` | The discovery step's target. |
 | X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
 | X10 | `focus_categories_count` | 2 | Section 02 (1–5). |
-| X11 | `working_calendar`, `public_holidays` | `"Mon–Fri 07:30–15:30"`, `[]` | The working week and hours for the working-day and working-hour classes; holidays maintained by the Client Admin. Without a holiday list the methodology says so. |
+| X11 | `working_calendar` — `weekend_days`, `working_hours` `{from, to}`, `holidays` `[{name, from, to}]` | weekend `["sat", "sun"]` (Monday to Friday), 07:30–15:30, no holidays | The client profile's entity calendar: the working week and hours the working-day and working-hour classes are counted in, and the holidays the Client Admin maintains. A holiday's `from` and `to` are both included; a one-day holiday has the same date in each. Without holidays the methodology says so. The string form and `public_holidays` are refused with a 422 naming this field. |
 | X12 | — | — | Now `options.comparison_basis` (2026-12-23): `settings.comparison_basis` is refused with a 422 naming where it went. |
 | X14 | `duplicate_keywords` | `["مكرر"]` | The duplicate marker in the resolution (D12). |
 | X15 | `satisfaction_target_pct`, `satisfaction_result_pct` | — | O33: reported only with the survey result; otherwise "not measured this period". |

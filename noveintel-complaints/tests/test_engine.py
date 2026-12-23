@@ -216,7 +216,7 @@ class TestRules:
 
     @staticmethod
     def _calendar(holidays=()):
-        return Calendar(WorkingCalendar.parse("Mon–Fri 07:30–15:30"), list(holidays))
+        return Calendar(WorkingCalendar(), list(holidays))
 
     def test_sla_class_through_the_registry(self):
         registry = ReferenceLists.model_validate(fujairah_lists()).sla_classes()
@@ -238,6 +238,17 @@ class TestRules:
         assert deadline_for(datetime(2026, 1, 10, 10), cls, self._calendar()).date() == date(2026, 1, 16)
         # A holiday on the Monday pushes the deadline a day.
         assert deadline_for(datetime(2026, 1, 10, 10), cls, self._calendar([date(2026, 1, 12)])).date() == date(2026, 1, 19)
+
+    def test_the_settings_calendar_drives_the_deadline(self):
+        """The client profile's shape: a weekend and a holiday run of several days."""
+        cls = SlaClass(key="n", name_ar="عادية", target=2, unit="working_days")
+        settings = TenantSettings(working_calendar={
+            "weekend_days": ["fri", "sat"],
+            "holidays": [{"name": "National Day", "from": "2026-12-01", "to": "2026-12-03"}],
+        })
+        # Opened Monday 30 Nov: Tue 1 – Thu 3 are holidays and Fri–Sat the weekend, so
+        # Sunday 6 is day one and Monday 7 day two.
+        assert deadline_for(datetime(2026, 11, 30, 10), cls, Calendar.of(settings)).date() == date(2026, 12, 7)
 
     def test_working_hours(self):
         cls = SlaClass(key="w", name_ar="س", target=4, unit="working_hours")

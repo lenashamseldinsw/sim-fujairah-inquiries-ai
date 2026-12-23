@@ -26,11 +26,11 @@ and carry no client defaults.
 from __future__ import annotations
 
 import re
-from datetime import date, time
+from datetime import date, time, timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 __all__ = [
     "ComparisonBasis",
@@ -41,7 +41,10 @@ __all__ = [
     "StatusVocabulary",
     "TenantSettings",
     "TimelinessFramework",
+    "Holiday",
+    "Weekday",
     "WorkingCalendar",
+    "WorkingHours",
     "REQUIRED_SETTINGS",
 ]
 
@@ -123,42 +126,140 @@ class StatusVocabulary(BaseModel):
     )
 
 
-_DAYS = {
-    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
-}
-_CALENDAR_RE = re.compile(
-    r"^\s*(?P<d1>[A-Za-z]{3})[a-z]*\s*[-–—]\s*(?P<d2>[A-Za-z]{3})[a-z]*\s+"
-    r"(?P<h1>\d{1,2}):(?P<m1>\d{2})\s*[-–—]\s*(?P<h2>\d{1,2}):(?P<m2>\d{2})\s*$"
-)
+class Weekday(StrEnum):
+    MON = "mon"
+    TUE = "tue"
+    WED = "wed"
+    THU = "thu"
+    FRI = "fri"
+    SAT = "sat"
+    SUN = "sun"
+
+    @property
+    def number(self) -> int:
+        """Python's weekday number, Monday = 0."""
+        return list(Weekday).index(self)
+
+    @property
+    def label(self) -> str:
+        return self.value.capitalize()
+
+
+class WorkingHours(BaseModel):
+    """The hours worked on each working day."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    start: time = Field(default=time(7, 30), alias="from", description="Start of the working day, 'HH:MM'.")
+    end: time = Field(default=time(15, 30), alias="to", description="End of the working day, 'HH:MM'.")
+
+    @model_validator(mode="after")
+    def _order(self) -> "WorkingHours":
+        if self.end <= self.start:
+            raise ValueError("working_calendar.working_hours must end after it starts.")
+        return self
+
+
+class Holiday(BaseModel):
+    """A public holiday: one day, or a run of days, both ends included."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    name: str = Field(min_length=1, description="As the Client Admin entered it, e.g. 'National Day'.")
+    start: date = Field(alias="from", description="First day, ISO date.")
+    end: date = Field(alias="to", description="Last day, ISO date — the same as 'from' for one day.")
+
+    @model_validator(mode="after")
+    def _order(self) -> "Holiday":
+        if self.end < self.start:
+            raise ValueError(f"Holiday '{self.name}' ends before it starts.")
+        if (self.end - self.start).days > 366:
+            raise ValueError(f"Holiday '{self.name}' spans more than a year.")
+        return self
+
+    def dates(self) -> list[date]:
+        return [self.start + timedelta(days=i) for i in range((self.end - self.start).days + 1)]
 
 
 class WorkingCalendar(BaseModel):
-    """The working calendar, parsed: which weekdays are worked and between which hours."""
+    """The entity calendar, as the client profile holds it: the weekend days, the public
+    holidays, and the hours worked on the other days."""
 
-    weekdays: list[int] = Field(description="Python weekday numbers, Monday = 0.")
-    start: time
-    end: time
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
+    weekend_days: list[Weekday] = Field(
+        default_factory=lambda: [Weekday.SAT, Weekday.SUN],
+        description="The days not worked each week. Default: Saturday and Sunday — the UAE "
+        "federal working week, Monday to Friday.",
+    )
+    working_hours: WorkingHours = Field(
+        default_factory=WorkingHours,
+        description="The hours worked on a working day. Default 07:30–15:30.",
+    )
+    holidays: list[Holiday] = Field(
+        default_factory=list, description="Public holidays, maintained by the Client Admin.",
+    )
+
+    @field_validator("weekend_days", mode="before")
     @classmethod
-    def parse(cls, text: str) -> "WorkingCalendar":
-        match = _CALENDAR_RE.match(text or "")
-        if not match:
-            raise ValueError(
-                "working_calendar must read like 'Mon–Fri 07:30–15:30'."
-            )
-        first = _DAYS[match["d1"].lower()]
-        last = _DAYS[match["d2"].lower()]
-        days, day = [], first
-        while True:
-            days.append(day)
-            if day == last:
-                break
-            day = (day + 1) % 7
-        start = time(int(match["h1"]), int(match["m1"]))
-        end = time(int(match["h2"]), int(match["m2"]))
-        if end <= start:
-            raise ValueError("working_calendar must end after it starts.")
-        return cls(weekdays=days, start=start, end=end)
+    def _days(cls, value: Any) -> Any:
+        # 'Sat', 'sat' and 'Saturday' are the same day; a repeat is the same day too.
+        if not isinstance(value, list):
+            return value
+        out: list[str] = []
+        for item in value:
+            day = str(item).strip().lower()
+            day = next((d.value for d in Weekday if day in (d.value, _DAY_NAMES[d])), day)
+            if day not in out:
+                out.append(day)
+        return out
+
+    @model_validator(mode="after")
+    def _a_working_day(self) -> "WorkingCalendar":
+        if len(self.weekend_days) == len(Weekday):
+            raise ValueError("working_calendar.weekend_days leaves no working day.")
+        self.weekend_days = sorted(self.weekend_days, key=lambda d: d.number)
+        return self
+
+    @property
+    def weekdays(self) -> list[int]:
+        """The working weekdays, Python numbers (Monday = 0)."""
+        off = {d.number for d in self.weekend_days}
+        return [n for n in range(7) if n not in off]
+
+    @property
+    def start(self) -> time:
+        return self.working_hours.start
+
+    @property
+    def end(self) -> time:
+        return self.working_hours.end
+
+    def holiday_dates(self) -> list[date]:
+        """Every holiday date, each once, in order."""
+        return sorted({d for h in self.holidays for d in h.dates()})
+
+    def label(self) -> str:
+        """The working week and hours, e.g. 'Mon–Fri 07:30–15:30'."""
+        days = list(Weekday)
+        work = set(self.weekdays)
+        firsts = [n for n in sorted(work) if (n - 1) % 7 not in work]
+        if len(work) == 7:
+            week = "Mon–Sun"
+        elif len(firsts) == 1:
+            first, last = firsts[0], firsts[0]
+            while (last + 1) % 7 in work:
+                last = (last + 1) % 7
+            week = days[first].label if first == last else f"{days[first].label}–{days[last].label}"
+        else:
+            week = ", ".join(days[n].label for n in sorted(work))
+        return f"{week} {self.start:%H:%M}–{self.end:%H:%M}"
+
+
+_DAY_NAMES = {
+    Weekday.MON: "monday", Weekday.TUE: "tuesday", Weekday.WED: "wednesday", Weekday.THU: "thursday",
+    Weekday.FRI: "friday", Weekday.SAT: "saturday", Weekday.SUN: "sunday",
+}
 
 
 class TenantSettings(BaseModel):
@@ -208,14 +309,10 @@ class TenantSettings(BaseModel):
     focus_categories_count: int = Field(
         default=2, ge=1, le=5, description="Focus categories in Section 02 (root-cause extraction)."
     )
-    working_calendar: str = Field(
-        default="Mon–Fri 07:30–15:30",
-        description="The working week and hours the working-day and working-hour "
-        "SLA classes are counted in. Default: the UAE federal working week.",
-    )
-    public_holidays: list[date] = Field(
-        default_factory=list,
-        description="Non-working dates, maintained by the Client Admin.",
+    working_calendar: WorkingCalendar = Field(
+        default_factory=WorkingCalendar,
+        description="The entity calendar: weekend days, working hours and public holidays — "
+        "what the working-day and working-hour SLA classes are counted in.",
     )
     duplicate_keywords: list[str] = Field(
         default_factory=lambda: ["مكرر"],
@@ -299,18 +396,18 @@ class TenantSettings(BaseModel):
         if isinstance(data, dict) and "comparison_basis" in data:
             raise ValueError("settings.comparison_basis moved to options.comparison_basis, beside the "
                              "comparison baseline it describes.")
+        if isinstance(data, dict) and "public_holidays" in data:
+            raise ValueError("settings.public_holidays moved to settings.working_calendar.holidays, as "
+                             "{name, from, to} entries.")
+        if isinstance(data, dict) and isinstance(data.get("working_calendar"), str):
+            raise ValueError("settings.working_calendar is an object: {weekend_days, working_hours, holidays} "
+                             "— e.g. {\"weekend_days\": [\"sat\", \"sun\"]} for a Monday-to-Friday week.")
         return data
 
     @field_validator("umbrella_count_range")
     @classmethod
     def _range(cls, value: str) -> str:
         cls.parse_range(value)
-        return value
-
-    @field_validator("working_calendar")
-    @classmethod
-    def _calendar(cls, value: str) -> str:
-        WorkingCalendar.parse(value)
         return value
 
     @field_validator("queue_owner_pattern")
@@ -339,7 +436,7 @@ class TenantSettings(BaseModel):
         return self.parse_range(self.umbrella_count_range)
 
     def calendar(self) -> WorkingCalendar:
-        return WorkingCalendar.parse(self.working_calendar)
+        return self.working_calendar
 
 
 # No context field is required: each has the default the BO document states, and the

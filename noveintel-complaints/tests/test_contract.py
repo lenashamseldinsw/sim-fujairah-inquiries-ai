@@ -170,9 +170,59 @@ class TestSettings:
     def test_umbrella_range_forms(self, value):
         assert TenantSettings(umbrella_count_range=value)
 
-    def test_a_bad_calendar_is_refused(self):
+    def test_the_calendar_is_the_client_profile_shape(self):
+        s = TenantSettings(working_calendar={
+            "weekend_days": ["Sat", "Sun"],
+            "holidays": [{"name": "New Year's Day", "from": "2026-01-01", "to": "2026-01-01"},
+                         {"name": "Commemoration Day and National Day", "from": "2026-12-01", "to": "2026-12-03"}],
+        })
+        cal = s.calendar()
+        assert cal.weekdays == [0, 1, 2, 3, 4]
+        assert cal.label() == "Mon–Fri 07:30–15:30"
+        assert [d.isoformat() for d in cal.holiday_dates()] == ["2026-01-01", "2026-12-01", "2026-12-02", "2026-12-03"]
+
+    def test_the_default_calendar_is_monday_to_friday_with_no_holidays(self):
+        cal = TenantSettings().calendar()
+        assert cal.label() == "Mon–Fri 07:30–15:30" and cal.holiday_dates() == []
+
+    @pytest.mark.parametrize("weekend, label", [
+        (["fri", "sat"], "Sun–Thu 07:30–15:30"),
+        (["Friday"], "Sat–Thu 07:30–15:30"),
+        ([], "Mon–Sun 07:30–15:30"),
+        (["wed", "sun"], "Mon, Tue, Thu, Fri, Sat 07:30–15:30"),
+    ])
+    def test_any_weekend_reads_back_as_its_working_week(self, weekend, label):
+        assert TenantSettings(working_calendar={"weekend_days": weekend}).calendar().label() == label
+
+    def test_working_hours_are_optional_and_read_back(self):
+        cal = TenantSettings(working_calendar={"working_hours": {"from": "08:00", "to": "14:30"}}).calendar()
+        assert cal.label() == "Mon–Fri 08:00–14:30"
+
+    @pytest.mark.parametrize("calendar", [
+        {"weekend_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+        {"weekend_days": ["someday"]},
+        {"working_hours": {"from": "15:30", "to": "07:30"}},
+        {"holidays": [{"name": "Backwards", "from": "2026-12-03", "to": "2026-12-01"}]},
+        {"holidays": [{"from": "2026-12-01", "to": "2026-12-01"}]},
+        {"weekends": ["sat"]},
+    ])
+    def test_a_bad_calendar_is_refused(self, calendar):
         with pytest.raises(ValidationError):
-            TenantSettings(working_calendar="weekdays")
+            TenantSettings(working_calendar=calendar)
+
+    @pytest.mark.parametrize("old, replacement", [
+        ({"working_calendar": "Mon–Fri 07:30–15:30"}, "weekend_days"),
+        ({"public_holidays": ["2025-12-02"]}, "working_calendar.holidays"),
+    ])
+    def test_the_old_calendar_forms_are_refused_naming_the_new_one(self, old, replacement):
+        with pytest.raises(ValidationError, match=replacement):
+            TenantSettings(**old)
+
+    def test_the_calendar_survives_a_round_trip(self):
+        s = TenantSettings(working_calendar={"weekend_days": ["sat", "sun"],
+                                             "holidays": [{"name": "National Day", "from": "2026-12-02", "to": "2026-12-03"}]})
+        for dumped in (s.model_dump(mode="json"), s.model_dump(mode="json", by_alias=True)):
+            assert TenantSettings.model_validate(dumped).calendar() == s.calendar()
 
     def test_sla_class_keys_are_unique(self):
         with pytest.raises(ValidationError):

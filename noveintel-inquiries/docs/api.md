@@ -155,7 +155,14 @@ curl -s -X POST localhost:8000/v1/inquiries \
     "timeliness_framework": "entity_process_kpi",
     "case_type_scope": "inquiries_and_service_requests",
     "root_cause_extraction": true,
-    "frameworks": [{ "id": "entity_process_kpi" }, { "id": "tamm_contact_centre" }]
+    "frameworks": [{ "id": "entity_process_kpi" }, { "id": "tamm_contact_centre" }],
+    "working_calendar": {
+      "weekend_days": ["sat", "sun"],
+      "holidays": [
+        { "name": "New Year's Day", "from": "2026-01-01", "to": "2026-01-01" },
+        { "name": "Commemoration Day and National Day", "from": "2026-12-01", "to": "2026-12-03" }
+      ]
+    }
   },
   "reference_lists": {
     "taxonomy": { "id": "adpf_codebook_v1", "version": "v1", "main_services": [ "…the tenant's codebook…" ] },
@@ -694,6 +701,7 @@ gives the same prompts and documents as before, except where a row below says ot
 | required columns | U1–U4, U9 | U1–U3, U9 (2026-12-23): `case_type` is optional. Every optional column is CDA's *not supplied* (key in no record) or *empty* (blank everywhere): a fixed note replaces each table standing on it, its paragraph is not written, its outputs are absent with the reason, `metrics.DATA_GAPS` names it. Before, a missing channel or service-tag column dropped its subsection silently |
 | `history`, `settings.comparison_basis` | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
 | `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
+| `settings.working_calendar`, `settings.public_holidays` | a string, `"Sun–Thu 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, where it was Sunday to Thursday), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the TAMM classification indicator counts working hours) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. It is used only for the framework indicators measured from timestamps (the headline timeliness reads `sla_status`), so a default request's prompts and documents are unchanged |
 | `POST /v1/inquiries/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
 ### Response

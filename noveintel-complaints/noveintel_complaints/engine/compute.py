@@ -470,8 +470,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
             }
             for c in sla_classes
         ],
-        "working_calendar": settings.working_calendar,
-        "public_holidays": len(settings.public_holidays),
+        "working_calendar": settings.working_calendar.label(),
+        "public_holidays": len(settings.working_calendar.holidays),
         "acknowledgement_target_hours": settings.acknowledgement_target_hours,
         "duplicate_keywords": list(settings.duplicate_keywords),
         "status_vocabulary": statuses.model_dump(),
@@ -870,7 +870,7 @@ def _gaps(inputs: ComputeInputs, out: dict[str, Any], has) -> tuple[list[dict[st
             "ar": f"سجّل النظام {n} حالة «ضمن الوقت المحدد» بينما تُظهر تواريخ الإنشاء والإغلاق تجاوزها مهلة فئتها.",
             "en": f"The CRM flags {n} case(s) as on time that the opening and closure timestamps show past their class target.",
         })
-    if not inputs.settings.public_holidays and any(
+    if not inputs.settings.working_calendar.holidays and any(
         c.unit.value != "calendar_hours" for c in inputs.reference.sla_classes()
     ):
         notes.append({

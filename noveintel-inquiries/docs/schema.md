@@ -187,7 +187,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X8a | `umbrella_count_range` | `"6–10"` | The discovery step's target. |
 | X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
 | X10 | `focus_services_count` | 2 | Section 02 (1–5). |
-| X11 | `working_calendar` | `"Sun–Thu 07:30–15:30"` | Working-time maths; `public_holidays` adds dates. |
+| X11 | `working_calendar` — `weekend_days`, `working_hours` `{from, to}`, `holidays` `[{name, from, to}]` | weekend `["sat", "sun"]` (Monday to Friday), 07:30–15:30, no holidays | The client profile's entity calendar. Working-time maths for the framework indicators measured from timestamps; the headline timeliness reads `sla_status`. A holiday's `from` and `to` are both included; a one-day holiday has the same date in each. The string form and `public_holidays` are refused with a 422 naming this field. |
 | X12 | — | — | Now `options.comparison_basis` (2026-12-23): `settings.comparison_basis` is refused with a 422 naming where it went. |
 | — | `frameworks` | the X3 framework | Registry selections with targets — see below. |
 | — | `deflectable_bundles` | procedures, eligibility, values, payment dates, locations | Umbrella names that count as self-serviceable. |

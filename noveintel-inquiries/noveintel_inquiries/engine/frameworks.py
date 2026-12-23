@@ -140,7 +140,7 @@ def evaluate_frameworks(cases: list[Case], settings: TenantSettings,
                         supplied: set[str]) -> list[dict[str, Any]]:
     """Every selected framework's indicators, computed or recommended."""
     calendar = settings.calendar()
-    holidays = set(settings.public_holidays)
+    holidays = set(settings.working_calendar.holiday_dates())
     target_days = settings.timeliness_target_working_days or 2
     day_seconds = (
         datetime.combine(date.today(), calendar.end) - datetime.combine(date.today(), calendar.start)

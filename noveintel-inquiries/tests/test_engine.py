@@ -271,14 +271,18 @@ class TestFrameworks:
         from noveintel_inquiries.engine.frameworks import working_seconds
 
         cal = TenantSettings().calendar()
-        # Thursday 15:00 → Sunday 08:30: 30 minutes Thursday + 1 hour Sunday.
-        seconds = working_seconds(datetime(2026, 6, 4, 15, 0), datetime(2026, 6, 7, 8, 30), cal, set())
+        # Friday 15:00 → Monday 08:30: 30 minutes Friday + 1 hour Monday.
+        seconds = working_seconds(datetime(2026, 6, 5, 15, 0), datetime(2026, 6, 8, 8, 30), cal, set())
+        assert seconds == 90 * 60
+        # A Friday–Saturday weekend: Thursday 15:00 → Sunday 08:30 is the same 90 minutes.
+        sun_thu = TenantSettings(working_calendar={"weekend_days": ["fri", "sat"]}).calendar()
+        seconds = working_seconds(datetime(2026, 6, 4, 15, 0), datetime(2026, 6, 7, 8, 30), sun_thu, set())
         assert seconds == 90 * 60
 
     def test_timestamps_compute_tamm_acceptance(self):
         rows = [
-            {"case_id": "1", "case_type": "استفسار", "opened_datetime": "2026-06-07T08:00:00", "accepted_datetime": "2026-06-07T09:00:00"},
-            {"case_id": "2", "case_type": "استفسار", "opened_datetime": "2026-06-07T08:00:00", "accepted_datetime": "2026-06-07T12:00:00"},
+            {"case_id": "1", "case_type": "استفسار", "opened_datetime": "2026-06-08T08:00:00", "accepted_datetime": "2026-06-08T09:00:00"},
+            {"case_id": "2", "case_type": "استفسار", "opened_datetime": "2026-06-08T08:00:00", "accepted_datetime": "2026-06-08T12:00:00"},
         ]
         settings = _settings(frameworks=[{"id": "tamm_contact_centre"}])
         run = parse_records([InquiryRecord.model_validate(r) for r in rows], settings)

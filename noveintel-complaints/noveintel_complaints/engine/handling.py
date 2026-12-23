@@ -54,7 +54,7 @@ class Calendar:
 
     @classmethod
     def of(cls, settings: TenantSettings) -> "Calendar":
-        return cls(settings.calendar(), settings.public_holidays)
+        return cls(settings.calendar(), settings.working_calendar.holiday_dates())
 
     def working(self, day: date) -> bool:
         return day.weekday() in self.weekdays and day not in self.holidays

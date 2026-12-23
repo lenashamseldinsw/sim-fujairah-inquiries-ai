@@ -156,8 +156,13 @@ curl -s -X POST localhost:8000/v1/complaints \
   ],
   "settings": {
     "source_system": "CRM",
-    "working_calendar": "Mon–Fri 07:30–15:30",
-    "public_holidays": ["2025-12-02", "2025-12-03"],
+    "working_calendar": {
+      "weekend_days": ["sat", "sun"],
+      "holidays": [
+        { "name": "New Year's Day", "from": "2026-01-01", "to": "2026-01-01" },
+        { "name": "Commemoration Day and National Day", "from": "2026-12-01", "to": "2026-12-03" }
+      ]
+    },
     "duplicate_keywords": ["مكرر"],
     "root_cause_extraction": false
   },
@@ -704,6 +709,7 @@ gives the same prompts and documents as before, except where a row below says ot
 | `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
 | required columns | U1–U3, U5, U9 | U1–U3, U9 (2026-12-23): `crm_service` is optional. Every optional column is CDA's *not supplied* (key in no record) or *empty* (blank everywhere): a fixed note replaces each table standing on it, its paragraph is not written, its outputs are absent with the reason, `metrics.DATA_GAPS` names it. Before, a missing channel or department column dropped its subsection silently, and severity / status printed the "not available" note with a `section_not_available` warning, which now names only a missing reference list |
 | `history`, `settings.comparison_basis` | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
+| `settings.working_calendar`, `settings.public_holidays` | a string, `"Mon–Fri 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, as before), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the working-hour SLA classes count in them) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. The methodology still prints the week as text («Mon–Fri 07:30–15:30»), so a default request's prompts and documents are unchanged |
 | `POST /v1/complaints/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
 ### Response
@@ -725,6 +731,7 @@ gives the same prompts and documents as before, except where a row below says ot
 | workbook | headers prefixed with requirement codes | labels only |
 | methodology: classification quality | a «جودة التصنيف» sub-heading with a provenance table and donut (`classification_quality`) | one line after the methodology note, as in the inquiries sample output; the table and the chart are gone, so `options.chart_kinds` naming `classification_quality` → 422. The methodology note no longer restates it |
 | `revision_basis` | — | on the bundle: what a section revision needs from the run besides `metrics` and `narratives`. Send it back unchanged |
+| `metrics.SLA_REGISTRY.public_holidays` | the number of holiday dates sent | the number of holidays entered: a holiday of several days counts once (2026-12-23). `working_calendar` beside it is still the week as text |
 | revise warnings and errors | — | `no_changes_proposed`, `revision_field_unusable`; 422 `section_not_revisable` and `revision_basis_unusable`, 502, 504 on the revise route |
 
 ### Open with the business owner
