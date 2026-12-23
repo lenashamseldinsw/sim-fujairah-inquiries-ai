@@ -188,7 +188,6 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "gsr": "النظام العالمي لتصنيف الخدمات",
         "other": "إطار الجهة",
     }.get((settings.timeliness_framework.value if settings.timeliness_framework else "other"))
-    days = settings.timeliness_target_working_days or 0
     out["TIMELINESS"] = {
         "available": has_sla,
         "within": sla.get("within", 0),
@@ -202,8 +201,8 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "within_deadline": within_deadline,
         "within_deadline_pct": pct(within_deadline, S) if has_sla else None,
         "breached_pct": pct(sla.get("over", 0), S) if has_sla else None,
-        "target": _days_label(days, "ar"),
-        "target_en": _days_label(days, "en"),
+        "target": settings.deadline_label("ar"),
+        "target_en": settings.deadline_label("en"),
         "framework": framework_name,
         "framework_id": settings.timeliness_framework.value if settings.timeliness_framework else None,
     }
@@ -531,19 +530,6 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-
-def _days_label(days: float, lang: str) -> str:
-    if not days:
-        return ""
-    whole = int(days) if float(days).is_integer() else days
-    if lang == "en":
-        return f"{whole} working day{'s' if whole != 1 else ''}"
-    if whole == 1:
-        return "يوم عمل واحد"
-    if whole == 2:
-        return "يومان عمل"
-    return f"{whole} أيام عمل" if isinstance(whole, int) and whole <= 10 else f"{whole} يوم عمل"
 
 
 def _norm_rc(text: str | None) -> str:

@@ -24,8 +24,8 @@ def runs(request, tmp_path_factory):
         "full": {},
         "hidden": {"options": {"include_english": False, "sections": {
             **_only("statistics", "conclusion"), "statistics": {"show_chart": False}}}},
-        "no_roots": {"settings": {**_request(adpf).settings.model_dump(mode="json", exclude_unset=True),
-                                  "root_cause_extraction": False},
+        "no_roots": {"reference_lists": {**_request(adpf).reference_lists.model_dump(mode="json", exclude_unset=True),
+                                         "root_cause_extraction": False},
                      "options": {"include_english": False}},
     }
     out = {}

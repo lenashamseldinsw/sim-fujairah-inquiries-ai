@@ -28,6 +28,7 @@ from ..models.enums import METHODOLOGY, ReportSection as RS
 from ..models.narratives import ReportNarratives
 from ..engine.gaps import section_gap, structural_gap_for
 from ..engine.localize import Localizer, has_arabic
+from ..models.catalogue import CATALOGUE_FAMILIES
 from ..engine.wording import CONTACT_TYPE_AR, PROVENANCE, SLA_LABELS
 from ..sections import SECTIONS
 from .labels import (
@@ -72,7 +73,7 @@ class _Builder:
         self.keep_gaps = keep_gaps
         self.chart_kinds = chart_kinds or {}
         self.loc = loc
-        self.ar_loc = Localizer("ar", loc.tax, [], loc.translations)
+        self.ar_loc = loc.in_arabic()
         self.primary = primary
         self.secondary = secondary
         self.palette = categorical_palette(primary, secondary)
@@ -81,8 +82,8 @@ class _Builder:
         self.table_names: dict[int, str] = {}
         #: Nodes that always print in full, whatever ``options.sections`` turns off: the methodology.
         self.whole: set[int] = set()
-        #: English only: each withheld table's or chart's stub → the names with no English
-        #: that withheld it, by family (``assemble_report``'s ``withheld``).
+        #: Each withheld table's or chart's stub → the names with no name in the report's
+        #: language that withheld it, by family (``assemble_report``'s ``withheld``).
         self.withheld: dict[int, dict[str, list[str]]] = {}
 
     # ── primitives ──
@@ -98,13 +99,17 @@ class _Builder:
         return self.L(label) or f"{_TYPE_TITLE[kind]} {i}"
 
     def unnamed(self, names: dict[str, Any] | None) -> dict[str, list[str]]:
-        """Of ``names`` (family → the labels a table or chart prints), those with no English
-        — in the English report only."""
-        if self.lang != "en" or not names:
+        """Of ``names`` (family → the labels a table or chart prints), those with no name in
+        the report's language: in English, any with no English; in Arabic, a recorded
+        value (a catalogue family) in English with no Arabic name. The bundle's outputs
+        (``keep_gaps``) withhold nothing in Arabic: the dashboard is given every value."""
+        if not names or (self.lang == "ar" and self.keep_gaps):
             return {}
         out: dict[str, list[str]] = {}
         for family, labels in names.items():
-            missing = [str(x) for x in labels or [] if x not in (None, "") and self.loc.name(x) is None]
+            if self.lang == "ar" and family not in CATALOGUE_FAMILIES:
+                continue
+            missing = [str(x) for x in labels or [] if x not in (None, "") and self.loc.unnamed(x)]
             if missing:
                 out.setdefault(family, []).extend(x for x in dict.fromkeys(missing) if x not in out.get(family, []))
         return out

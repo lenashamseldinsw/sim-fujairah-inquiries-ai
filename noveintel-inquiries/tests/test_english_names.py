@@ -26,7 +26,7 @@ from .test_pipeline import charts_of, _request, _run
 
 CHANNEL = "قناة المجلس الخاصة"          # a recorded channel the platform does not recognise
 NOTE_EN = "This table appears in the Arabic report only, because English names have not been provided for its entries."
-NOTE_AR = "يظهر هذا الجدول في التقرير العربي فقط"
+NOTE_AR = "يظهر هذا الجدول في التقرير الإنجليزي فقط"  # the Arabic report's own note: it withholds nothing here
 _ARABIC = re.compile(r"[؀-ۿ]")
 
 

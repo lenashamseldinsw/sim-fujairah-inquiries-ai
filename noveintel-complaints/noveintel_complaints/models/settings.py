@@ -1,8 +1,9 @@
 """
-Tenant settings — the context fields of the Complaints domain.
+The context fields of the Complaints domain — the single-value part of the reference lists.
 
 The Domain Admin fills these in the Builder's data home; the platform sends them on
-every run. The domain is a configuration, not one tenant's product (BO v1.1 §0): every
+every run inside ``reference_lists``, beside the categories and the other lists
+(``ReferenceLists`` extends ``TenantSettings``; there is no separate ``settings`` object). The domain is a configuration, not one tenant's product (BO v1.1 §0): every
 tenant-specific value — the SLA classes with their targets and units, the status and
 severity vocabulary, the working calendar — is a field here, and the reference
 tenant's values are only the defaults.
@@ -20,8 +21,8 @@ What differs from Inquiries (BO, *Differences from the Inquiries Implementation*
 
 Nothing here is required: every field carries its default, and the report's
 methodology section prints the values a run used. The deadline registry, the status
-values and the rejection keywords are reference lists, not settings (BO, 2026-12-18),
-and carry no client defaults.
+values and the rejection keywords are lists (BO, 2026-12-18) and carry no client
+defaults.
 """
 from __future__ import annotations
 
@@ -394,13 +395,13 @@ class TenantSettings(BaseModel):
     def _basis_moved(cls, data: Any) -> Any:
         # Refused rather than ignored, so a caller still sending it learns where it went.
         if isinstance(data, dict) and "comparison_basis" in data:
-            raise ValueError("settings.comparison_basis moved to options.comparison_basis, beside the "
+            raise ValueError("comparison_basis moved to options.comparison_basis, beside the "
                              "comparison baseline it describes.")
         if isinstance(data, dict) and "public_holidays" in data:
-            raise ValueError("settings.public_holidays moved to settings.working_calendar.holidays, as "
+            raise ValueError("public_holidays moved to reference_lists.working_calendar.holidays, as "
                              "{name, from, to} entries.")
         if isinstance(data, dict) and isinstance(data.get("working_calendar"), str):
-            raise ValueError("settings.working_calendar is an object: {weekend_days, working_hours, holidays} "
+            raise ValueError("reference_lists.working_calendar is an object: {weekend_days, working_hours, holidays} "
                              "— e.g. {\"weekend_days\": [\"sat\", \"sun\"]} for a Monday-to-Friday week.")
         return data
 

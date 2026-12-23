@@ -17,8 +17,7 @@ Nothing is stored between the calls. Where module 01 re-analyses the records on 
 call, this service cannot do so cheaply or reproducibly (classification, umbrellas and
 FAQs come from the model), so a revise request carries the run instead: the bundle's
 ``period``, ``metrics``, ``narratives`` and ``revision_basis``, sent back unchanged,
-with the ``settings``, ``reference_lists``, ``options`` and ``entity`` the run was
-made with. The edit is grounded in those figures — the ones the report printed.
+with the ``reference_lists``, ``options`` and ``entity`` the run was made with. The edit is grounded in those figures — the ones the report printed.
 
 The narrative is written in Arabic and the English report is its translation, so a
 revision is too: the Arabic is revised, and the fields it changed are translated with
@@ -37,9 +36,9 @@ from .enums import Language, ReportSection
 from .narratives import ReportNarratives
 from .period import Period
 from .reference import ReferenceLists
-from .requests import AnalysisOptions, MissingField
+from .requests import AnalysisOptions, MissingField, settings_moved
 from .responses import BundleWarning, RunDocuments
-from .settings import REQUIRED_SETTINGS, TenantSettings
+from .settings import REQUIRED_SETTINGS
 from .usage import RunUsage
 
 __all__ = [
@@ -90,13 +89,10 @@ class ReviseSectionRequest(BaseModel):
         "model call. A part that contradicts the data or a report rule is declined and "
         "explained in ``change_rationale``; the rest is carried out.",
     )
-    settings: TenantSettings = Field(
-        default_factory=TenantSettings, description="The run's ``settings``, as sent."
-    )
     reference_lists: ReferenceLists = Field(
         default_factory=ReferenceLists,
         description="The run's ``reference_lists``, as sent — ``taxonomy`` is required "
-        "(the English names come from it).",
+        "(the English names come from it), and the other fields a run requires.",
     )
     options: AnalysisOptions = Field(
         default_factory=AnalysisOptions,
@@ -114,6 +110,11 @@ class ReviseSectionRequest(BaseModel):
         if value is None:
             return None
         return value.strip() or None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _settings_moved(cls, data):
+        return settings_moved(data)
 
     @model_validator(mode="after")
     def _section_is_revisable(self) -> "ReviseSectionRequest":
@@ -229,10 +230,10 @@ class RevisionBundle(BaseModel):
 
 
 def missing_revision_fields(request: ReviseSectionRequest) -> list[MissingField]:
-    """The run inputs a revision cannot do without: the required settings and the
-    taxonomy, as a run is refused without them (no records are sent)."""
-    missing = [MissingField(f"settings.{name}", label)
-               for name, label in REQUIRED_SETTINGS.items() if getattr(request.settings, name) is None]
+    """The run inputs a revision cannot do without: the required reference lists, as a
+    run is refused without them (no records are sent)."""
+    missing = [MissingField(f"reference_lists.{name}", label)
+               for name, label in REQUIRED_SETTINGS.items() if getattr(request.reference_lists, name) is None]
     if request.reference_lists.taxonomy is None:
         missing.append(MissingField("reference_lists.taxonomy", "Classification taxonomy / التصنيف"))
     return missing

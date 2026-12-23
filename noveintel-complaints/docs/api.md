@@ -154,7 +154,7 @@ curl -s -X POST localhost:8000/v1/complaints \
       "الإداره العامة": "الإدارة العامة للعمليات"
     }
   ],
-  "settings": {
+  "reference_lists": {
     "source_system": "CRM",
     "working_calendar": {
       "weekend_days": ["sat", "sun"],
@@ -164,9 +164,7 @@ curl -s -X POST localhost:8000/v1/complaints \
       ]
     },
     "duplicate_keywords": ["مكرر"],
-    "root_cause_extraction": false
-  },
-  "reference_lists": {
+    "root_cause_extraction": false,
     "taxonomy": { "id": "complaint_categories", "categories": [{ "name_ar": "شكاوى أمنية وجنائية", "name_en": "Security and criminal complaints" }, "…"] },
     "deadline_registry": [
       { "key": "urgent",  "name_ar": "عاجلة",  "name_en": "Urgent",  "severity_values": ["طلب حرج"],    "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 },
@@ -235,7 +233,7 @@ change_pct}`, returned on `sections.executive_summary.changes` and quoted by the
 comparison paragraph. A baseline without a basis is a `422`; a basis without a baseline
 prints a note in the comparison's place («لا تتوفر بيانات الفترة السابقة للمقارنة.») with a
 `comparison_baseline_missing` warning; neither leaves the comparison out silently.
-`history` and `settings.comparison_basis` are refused with a `422` saying where each
+`history` and a `comparison_basis` in the reference lists are refused with a `422` saying where each
 went.
 
 **`entity` is required and has no tenant defaults.** Without `brand` the report uses the
@@ -273,6 +271,28 @@ Nothing else: where a name has none,
   [names]}`.
 
 The English report is always produced when `include_english` is true.
+
+**Arabic names for values recorded in English** (Lena, 2026-12-23 — the value-names
+screen's other direction). A recorded value in English prints in Arabic under, in order,
+the tenant's `entity.catalogue` `{"ar": …}`, its own Arabic half ("Information -
+معلومات"), or the platform's name for a channel it recognises. Nothing else — the engine
+never translates a tenant name. Where a value has none:
+
+- the Arabic report prints the table's heading and, in place of the table, the note
+  «يظهر هذا الجدول في التقرير الإنجليزي فقط، لعدم توفر أسماء باللغة العربية لبنوده.»; its
+  chart is not drawn. Only the recorded-value columns count (services, departments,
+  channels, statuses, severities, staff); the English report and the bundle's `outputs`
+  (which keep the recorded value in `categories_ar`) are unchanged;
+- a narrative field that describes a block carrying such a value (the channel paragraph,
+  …) is not written — so it is empty in English too; elsewhere the Arabic writer is given
+  a stand-in for the entry's type («قناة», «إدارة», «خدمة مسجلة», numbered when there are
+  several) instead of the English;
+- the response carries one `arabic_tables_withheld` warning, `detail` = `{family:
+  [values]}`. A section revision applies the same rule.
+
+The reference tenant records one channel by the system's English acronym, «NCRM»: without
+`{"channels": {"NCRM": {"ar": "NCRM"}}}` (or the Arabic name it prefers) its Arabic channel
+table, chart and paragraph are withheld.
 
 Recorded services, departments and severities are no longer machine-translated (they
 were before this rule): the reference tenant records them in Arabic only, so without a
@@ -328,7 +348,7 @@ hyphens and Arabic diacritics do not matter. Each entry is `{ "show", "show_tabl
   — the core and the optional sections switched on — when one is hidden or has no data,
   so the gap shows. Without root-cause extraction the full report has no 02–03 and the
   others close up; an optional section that is off leaves no gap.
-- `category_focus` and `root_causes` need `settings.root_cause_extraction`; named
+- `category_focus` and `root_causes` need `reference_lists.root_cause_extraction`; named
   without it they are left out with a `section_omitted` warning.
 - **Refusals never echo what was sent.** An unknown section or flag, a flag that is not
   true or false, a section named twice, or a list instead of the map is a
@@ -479,7 +499,7 @@ the run back instead:
 | `narratives` | yes | The report as it stands, `{ ar, en? }` — the bundle's, or that with an earlier revision merged in. A proposal needs `ar`: the Arabic is revised and the changes translated for `en` when sent. A rebuild draws one document per language sent |
 | `section` | yes | `executive_summary`, `statistics`, `category_focus`, `root_causes`, `digital_transformation`, `improvement_roadmap`, `conclusion`, `appendices`, or an optional section switched on — `customer_journey`, `digital_gaps`, `ai_use_cases`. Not `cover` (no prose), not a section hidden by `options.sections` (an optional one left off among them), not one the run did not print — each a 422 `section_not_revisable` |
 | `instruction` | propose only | Plain Arabic or English, up to 4,000 characters — «ابدأ بنسبة الرفض الرسمي», "shorten the on-time closure paragraph". Blank counts as absent (a rebuild) |
-| `settings`, `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `comparison` — the comparison is in `metrics`; `options.comparison_basis` alone still prints its note). The categories are optional, as for a run: without them the neutral set applies |
+| `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `comparison` — the comparison is in `metrics`; `options.comparison_basis` alone still prints its note). The categories are optional, as for a run: without them the neutral set applies. `settings` is refused, as for a run |
 
 `scripts/revise_body.py` builds both bodies from the run's request and its job:
 
@@ -599,7 +619,7 @@ Branch on `code`, never on `message`.
 | 422 | `too_many_records` | The export exceeds `NOVECOMP_MAX_RECORDS` |
 | 422 | `invalid_request` | The body failed schema validation |
 | 422 | `section_not_revisable` | Revise: the cover, a hidden section, one the run did not print, or one none of whose fields the data can carry. `detail.section` |
-| 422 | `revision_basis_unusable` | Revise: the bundle parts sent back do not fit together, or not with the settings and reference lists. Send them unchanged |
+| 422 | `revision_basis_unusable` | Revise: the bundle parts sent back do not fit together, or not with the reference lists. Send them unchanged |
 | 404, 405 | `http_error` | No such route, or the wrong method for it. `message` is the framework's own — `Not Found`, `Method Not Allowed` |
 | 500 | `internal_error` | Unhandled. The message is deliberately generic — exception text can echo customer data |
 | 500 | `stage_failed` | Revise: the revision failed on our side; the log has the detail under `run_id` |
@@ -655,13 +675,14 @@ something that went wrong without costing the run.
 | `document_storage_failed` | An artefact was built but could not be stored, and is absent from `documents`. The analysis is unaffected |
 | `english_export_unavailable` | No English report: the English translation did not complete. The Arabic report is unaffected; retrying is safe. Names without English never cause it (they withhold tables — next row). Not emitted when `include_english` was `false` |
 | `english_tables_withheld` | The English report was produced with the tables (their charts, and the narrative blocks describing them) that print a name with no English withheld, each replaced by a note. `detail` is `{family: [names]}`: a catalogue family (`services`, `departments`, `channels`, `statuses`, `severities`, `staff` — supply `entity.catalogue.<family>`), `categories` (supply the categories' `name_en`), `umbrellas` / `root_causes` (the run's translation of AI labels failed — retry), `frictions`, `notifications`, `faqs`, `gaps` (an analysis item without its English), or `names` (a value no family covers). Once per run |
+| `arabic_tables_withheld` | The Arabic report was produced with the tables (their charts, and the narrative blocks describing them) that print a value recorded in English with no Arabic name withheld, each replaced by a note. `detail` = `{family: [values]}`; supply them as `entity.catalogue` entries `{"ar": …}` |
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
 | `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
 | `umbrellas_pending_confirmation` | Umbrellas were proposed this run. Store the run's umbrella set and send it back as `reference_lists.umbrellas` next period; nothing needs an admin's entry (BO, 2026-12-18). The code keeps its name |
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
-| `section_omitted` | An optional input was absent (the guidebook: `{ section: "digital_gaps", input }`), or a root-cause section was asked for while `settings.root_cause_extraction` (X8) is off (`{ sections, input }`), so it was left out with a data note |
+| `section_omitted` | An optional input was absent (the guidebook: `{ section: "digital_gaps", input }`), or a root-cause section was asked for while `reference_lists.root_cause_extraction` (X8) is off (`{ sections, input }`), so it was left out with a data note |
 | `section_not_available` | A reference list is missing — the deadline registry, or the status values: timeliness, or the handling outcome and the rejection rate, read "not available". `detail.outputs` names the `metrics` keys affected — `TIMELINESS`, `SLA_BANDS`, `SLA_BY_CLASS` (O4, O10, O32), or `OUTCOME`, `REJECTION`, `REJECTION_REASONS` (O27–O29) — and `detail.inputs` the fields or reference lists missing (`severity`, `closed_datetime`, `reference_lists.deadline_registry`; `status`, `reference_lists.status_values`). A missing column alone no longer raises it (2026-12-23): its gap note, `metrics.DATA_GAPS` and `outputs` say it. Until 2026-12-20 `outputs` carried the codes |
 | `comparison_baseline_missing` | `options.comparison_basis` was set but no `comparison` baseline was sent: the executive summary prints a note in the comparison's place. `detail: { comparison_basis }`. Also on a revision whose `metrics` carry no comparison |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
@@ -699,6 +720,7 @@ gives the same prompts and documents as before, except where a row below says ot
 
 | Input | Before | After |
 |---|---|---|
+| `settings` | the context fields X1–X16, beside `reference_lists` | **one object (2026-12-23)**: every context field moves into `reference_lists`, beside the categories and the deadline registry, as the platform's configuration lists them together (`ReferenceLists` extends `TenantSettings`). A `settings` object → 422 naming `reference_lists`, on a run and on a revision. Inquiries the same. A request using defaults gives byte-identical prompts and documents (stub run, before and after) |
 | `reference_lists.taxonomy` | a list, or the preset `complaint_categories_v1` (the default) | the tenant's own list only; a preset name → 422; none sent → the platform's neutral categories |
 | `reference_lists.deadline_registry` | `settings.sla_classes`, with one tenant's classes as default | a reference list with no default; missing → timeliness reads "not available" (`section_not_available`) |
 | `reference_lists.status_values`, `rejection_keywords` | `settings.status_vocabulary`, with one tenant's values as default | `{status: approved\|rejected\|completed}` and `{keyword: duplicate\|out_of_jurisdiction}`, no defaults; missing status values → the outcome and rejection rate read "not available" |
@@ -706,11 +728,11 @@ gives the same prompts and documents as before, except where a row below says ot
 | `reference_lists.guidebook` | its text | also `file`, `document_type`, `edition`, `document_date`, `language`; details without text → the gap table is omitted with a note |
 | `options.sections` | a list of section names | `{section: {show, show_table, show_chart}}` (CDA's `SectionDisplay`). The cover and the methodology cannot be hidden; at least one other section stays shown; unknown section or flag → 422. The list shape is refused |
 | `options.chart_kinds` | — | `{chart key: kind}`; unknown key or kind → 422; a kind the chart cannot take → its default + `chart_kind_not_supported` |
-| `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
+| `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`); since 2026-12-23 an entry may also be `{en?, ar?}`: `ar` names a value recorded in English in the Arabic report, before the platform's channel names. A value recorded in English with no Arabic name now withholds its table, chart and narrative block from the Arabic report (`arabic_tables_withheld`); before, it printed in English inside the Arabic report |
 | required columns | U1–U3, U5, U9 | U1–U3, U9 (2026-12-23): `crm_service` is optional. Every optional column is CDA's *not supplied* (key in no record) or *empty* (blank everywhere): a fixed note replaces each table standing on it, its paragraph is not written, its outputs are absent with the reason, `metrics.DATA_GAPS` names it. Before, a missing channel or department column dropped its subsection silently, and severity / status printed the "not available" note with a `section_not_available` warning, which now names only a missing reference list |
-| `history`, `settings.comparison_basis` | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
-| `settings.working_calendar`, `settings.public_holidays` | a string, `"Mon–Fri 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, as before), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the working-hour SLA classes count in them) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. The methodology still prints the week as text («Mon–Fri 07:30–15:30»), so a default request's prompts and documents are unchanged |
-| `POST /v1/complaints/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
+| `history`, `comparison_basis` (in `settings`) | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
+| `working_calendar`, `public_holidays` (in `settings`) | a string, `"Mon–Fri 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, as before), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the working-hour SLA classes count in them) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. The methodology still prints the week as text («Mon–Fri 07:30–15:30»), so a default request's prompts and documents are unchanged |
+| `POST /v1/complaints/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
 ### Response
 

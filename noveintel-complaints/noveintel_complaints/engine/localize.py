@@ -23,6 +23,14 @@ Anything else has no English: ``name`` returns ``None``, and the caller withhold
 table that would print it (``report.assemble``), leaves out the narrative block that
 describes it, and gives the translator a stand-in for it inside free prose
 (``STAND_INS``) — never the Arabic.
+
+The Arabic report reads a recorded value's Arabic name from, in order, the tenant's
+**catalogue** (``{"ar": …}`` entries), the value's own **Arabic half** ("Information -
+معلومات"), and the **platform's channel names**. A value recorded in English with none
+of these has no Arabic name (``unnamed``): the Arabic report withholds its table, and
+the Arabic narrative leaves out the block that describes it and sees a stand-in for it
+(``STAND_INS_AR``) — never the English. ``name`` itself still returns the value, so a
+label printed anywhere else reads as before.
 """
 from __future__ import annotations
 
@@ -46,7 +54,7 @@ from .wording import (
     channel_label,
 )
 
-__all__ = ["Localizer", "MARK", "RECORDED_BLOCKS", "STAND_INS", "has_arabic", "unmark", "unnamed_in"]
+__all__ = ["Localizer", "MARK", "RECORDED_BLOCKS", "STAND_INS", "STAND_INS_AR", "has_arabic", "unmark", "unnamed_in"]
 
 _FIXED_EN = {
     UNCLASSIFIED["ar"]: UNCLASSIFIED["en"],
@@ -100,6 +108,21 @@ STAND_INS: dict[str, str] = {
 }
 
 
+#: What the Arabic narrative sees in place of a recorded value with no Arabic name, by
+#: family — the entry's type, numbered when a block carries several.
+STAND_INS_AR: dict[str, str] = {
+    "services": "خدمة مسجلة",
+    "departments": "إدارة",
+    "channels": "قناة",
+    "statuses": "حالة",
+    "severities": "مستوى شدة",
+    "staff": "موظف",
+    "names": "بند",
+}
+
+_LATIN = re.compile(r"[A-Za-z]")
+
+
 def has_arabic(text: object) -> bool:
     return bool(_ARABIC.search(str(text or "")))
 
@@ -119,6 +142,7 @@ class Localizer:
         self.sla_en = {c.name_ar: (c.name_en or c.key) for c in sla_classes or []}
         self.translations = translations or {}
         self.catalogue = catalogue.lookup() if catalogue is not None else {}
+        self.catalogue_ar = catalogue.lookup("ar") if catalogue is not None else {}
         #: Arabic value → the English half recorded beside it ("Information - معلومات").
         self.recorded = {k: v for k, v in (recorded or {}).items() if k and v}
         #: AI-generated labels sent for translation: unnamed only if it failed.
@@ -132,19 +156,45 @@ class Localizer:
             return ""
         text = str(label)
         if self.lang == "ar":
-            # Recorded values can arrive in English («Phone», "Information - معلومات").
-            en, ar = split_bilingual(text)
-            if en and ar:
-                return ar
-            if en and not ar:
-                channel = channel_label(text, "ar")
-                if channel != text:
-                    return channel
-            return text
+            arabic = self.arabic(text)
+            if arabic is None:
+                return MARK + text if self.mark else text
+            return arabic
         english = self.english(text)
         if english is None and self.mark:
             return MARK + text
         return english
+
+    def arabic(self, text: str) -> str | None:
+        """The Arabic a label prints as, or ``None`` for a value recorded in English that
+        has no Arabic name. Recorded values can arrive in English («Phone», "Information -
+        معلومات"); anything with Arabic, or with no Latin letter, prints as it is."""
+        if self.catalogue_ar:
+            named = self.catalogue_ar.get(fold(text))
+            if named:
+                return named
+        en, ar = split_bilingual(text)
+        if en and ar:
+            return ar
+        if en and not ar:
+            channel = channel_label(text, "ar")
+            if channel != text:
+                return channel
+        if _LATIN.search(text) and not has_arabic(text):
+            return None
+        return text
+
+    def unnamed(self, label: object) -> bool:
+        """Whether a label has no name in this localizer's language."""
+        if label in (None, ""):
+            return False
+        if self.lang == "ar":
+            return self.arabic(str(label)) is None
+        return self.name(label) is None
+
+    def in_arabic(self) -> "Localizer":
+        """This localizer's names, in Arabic: the tenant's catalogue comes along."""
+        return _copy(self, lang="ar", mark=False)
 
     def english(self, text: str) -> str | None:
         for lookup in (

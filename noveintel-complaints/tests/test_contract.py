@@ -134,9 +134,27 @@ class TestRequiredInputs:
             record.pop("الحل")
         assert missing_required_fields(GenerateComplaintsReportRequest.model_validate(request_body)) == []
 
-    def test_no_setting_and_no_reference_list_is_required(self, request_body):
-        assert "settings" not in request_body and "reference_lists" not in request_body
+    def test_no_reference_list_is_required(self, request_body):
+        assert "reference_lists" not in request_body
         assert missing_required_fields(GenerateComplaintsReportRequest.model_validate(request_body)) == []
+
+    def test_the_settings_object_is_refused_with_where_it_went(self, request_body):
+        request_body["settings"] = {"root_cause_extraction": True}
+        with pytest.raises(ValidationError, match="settings moved into reference_lists"):
+            GenerateComplaintsReportRequest.model_validate(request_body)
+
+    def test_a_revision_refuses_the_settings_object_too(self):
+        from noveintel_complaints.models import ReviseSectionRequest
+
+        with pytest.raises(ValidationError, match="settings moved into reference_lists"):
+            ReviseSectionRequest.model_validate({"settings": {}})
+
+    def test_the_context_fields_sit_beside_the_lists(self, request_body):
+        request_body["reference_lists"] = {"root_cause_extraction": True, "focus_categories_count": 3,
+                                           "status_values": {"مرفوض": "rejected"}}
+        lists = GenerateComplaintsReportRequest.model_validate(request_body).reference_lists
+        assert (lists.root_cause_extraction, lists.focus_categories_count) == (True, 3)
+        assert lists.status_vocabulary().rejected == ["مرفوض"]
 
     def test_every_missing_field_is_named_in_one_message(self, request_body):
         for record in request_body["records"]:

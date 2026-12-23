@@ -31,6 +31,13 @@ def fujairah_categories() -> dict[str, Any]:
     return _read("complaint_categories_fujairah.json")
 
 
+def fujairah_catalogue() -> dict[str, Any]:
+    """The reference tenant's value names: its export records one channel by the system's
+    English acronym, «NCRM», which its Arabic report prints as it is — the name a Domain
+    Admin would enter on the value-names screen."""
+    return {"channels": {"NCRM": {"ar": "NCRM"}}}
+
+
 def fujairah_lists(*, taxonomy: bool = True) -> dict[str, Any]:
     lists = {k: v for k, v in _read("reference_lists_fujairah.json").items() if not k.startswith("_")}
     if taxonomy:

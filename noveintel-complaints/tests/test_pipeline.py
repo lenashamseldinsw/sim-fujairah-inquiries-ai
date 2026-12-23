@@ -17,7 +17,7 @@ from noveintel_complaints.pipeline import generate_report, validate_records
 from noveintel_complaints.report.labels import T
 from noveintel_complaints.storage import LocalDirectoryStore
 
-from .sample_lists import fujairah_lists
+from .sample_lists import fujairah_catalogue, fujairah_lists
 
 IDENTITY = ("Khalid Al Test", "784-1985-7654321-9", "0509876543", "secret.person@example.com")
 
@@ -52,8 +52,8 @@ def _on(*keys):
 def _request(reference, *, sections=None, catalogue=False, with_roots=False, english=True, **overrides):
     body = {
         "records": _records(reference),
-        "settings": {"root_cause_extraction": with_roots, "source_system": "CRM"},
         "reference_lists": {
+            "root_cause_extraction": with_roots, "source_system": "CRM",
             **fujairah_lists(),
             "guidebook": {"title": "دليل الخدمات", "pages": 160, "year": "2025",
                           "entries": [{"title": "فتح البلاغات الجنائية", "text": "يمكن فتح البلاغ عبر التطبيق الذكي"}]},
@@ -62,7 +62,8 @@ def _request(reference, *, sections=None, catalogue=False, with_roots=False, eng
         "comparison": {"label_ar": "عام 2024", "label_en": "FY 2024", "total_cases": 50,
                        "on_time_pct": 91.0, "digital_share_pct": 90.0, "formal_rejection_rate": 30.0,
                        "channel_pct": {"تطبيق الهاتف": 60.0}},
-        "entity": {"name_ar": "الجهة المرجعية", "name_en": "Reference Entity", "closing_statement": "رؤية الجهة"},
+        "entity": {"name_ar": "الجهة المرجعية", "name_en": "Reference Entity", "closing_statement": "رؤية الجهة",
+                   "catalogue": fujairah_catalogue()},
         "options": {"include_english": english, "comparison_basis": "previous_period",
                     **({"sections": sections} if sections is not None else {})},
     }

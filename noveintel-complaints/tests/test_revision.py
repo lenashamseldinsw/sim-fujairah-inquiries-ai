@@ -33,7 +33,7 @@ from .conftest import FIXTURES
 from .test_pipeline import _records, _request
 
 _BUNDLE_PARTS = ("period", "metrics", "narratives", "revision_basis")
-_RUN_INPUTS = {"settings", "reference_lists", "options", "entity"}
+_RUN_INPUTS = {"reference_lists", "options", "entity"}
 
 
 def _labelled():
@@ -368,7 +368,7 @@ class TestPrompt:
         # The run's initiative count and its published FAQs reach the revise prompt. The
         # pipeline once passed neither: the fix had landed in a dead duplicate of the code.
         gw.revision_answer = lambda names, data, system, user: {}
-        count = full[1]["settings"].get("initiatives_count", 6)
+        count = full[1]["reference_lists"].get("initiatives_count", 6)
         _revise(_body(full, "improvement_roadmap", "اختصر"))
         assert f"- initiatives: {count} مبادرات بالضبط" in gw.revision_prompts[-1][0]
         assert any("published" in q for q in full[0]["metrics"]["VALIDATED_FAQS"])

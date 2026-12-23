@@ -42,9 +42,9 @@ class TestTheRequest:
         with pytest.raises(ValidationError, match="history was replaced by comparison"):
             GenerateInquiriesReportRequest.model_validate(body)
 
-    def test_the_basis_left_the_settings(self, adpf_labelled):
+    def test_the_basis_left_the_reference_lists(self, adpf_labelled):
         body = _body(adpf_labelled)
-        body["settings"]["comparison_basis"] = "previous_period"
+        body["reference_lists"]["comparison_basis"] = "previous_period"
         with pytest.raises(ValidationError, match="moved to options.comparison_basis"):
             GenerateInquiriesReportRequest.model_validate(body)
 

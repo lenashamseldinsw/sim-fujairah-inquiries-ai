@@ -150,8 +150,10 @@ curl -s -X POST localhost:8000/v1/inquiries \
       "crm_service": "Add Previous Service Period-ضم مدة خدمة سابقة"
     }
   ],
-  "settings": {
-    "timeliness_target_working_days": 2,
+  "reference_lists": {
+    "deadline_registry": [
+      { "key": "all", "name_ar": "جميع الحالات", "name_en": "All cases", "target": 2, "unit": "working_days" }
+    ],
     "timeliness_framework": "entity_process_kpi",
     "case_type_scope": "inquiries_and_service_requests",
     "root_cause_extraction": true,
@@ -162,9 +164,7 @@ curl -s -X POST localhost:8000/v1/inquiries \
         { "name": "New Year's Day", "from": "2026-01-01", "to": "2026-01-01" },
         { "name": "Commemoration Day and National Day", "from": "2026-12-01", "to": "2026-12-03" }
       ]
-    }
-  },
-  "reference_lists": {
+    },
     "taxonomy": { "id": "adpf_codebook_v1", "version": "v1", "main_services": [ "…the tenant's codebook…" ] },
     "transactions": [{ "main_service": "إنهاء خدمة المؤمن عليه", "sub_service": "صرف المعاشات التقاعدية", "total_requests": 231 }],
     "faq_catalogue": [{ "question_ar": "كيف يمكنني ضم مدة خدمة سابقة؟", "main_service": "ضم الخدمة السابقة" }],
@@ -185,9 +185,9 @@ curl -s -X POST localhost:8000/v1/inquiries \
 ```
 
 **Required inputs** — the columns `case_id` (U1), `description` (U2), `resolution_text`
-(U3) and `opened_datetime` (U9), which classification cannot run without; the settings
-`timeliness_target_working_days` (X2), `timeliness_framework` (X3), `case_type_scope`
-(X4); and `reference_lists.taxonomy`. A column is present when any record carries it.
+(U3) and `opened_datetime` (U9), which classification cannot run without; and in
+`reference_lists`, `deadline_registry` (X2), `timeliness_framework` (X3), `case_type_scope`
+(X4) and `taxonomy`. A column is present when any record carries it.
 A blank cell in a present column is not a refusal: a blank `case_id` marks an export
 artefact row (dropped and counted in the parse log); a blank description or resolution
 degrades that case to «لم يُزوَّد». `case_type` (U4) was required until 2026-12-23;
@@ -219,8 +219,8 @@ change_pct}`, returned on `sections.executive_summary.changes` and quoted by the
 comparison paragraph. A baseline without a basis is a `422`; a basis without a baseline
 prints a note in the comparison's place («لا تتوفر بيانات الفترة السابقة للمقارنة.») with a
 `comparison_baseline_missing` warning; neither leaves the comparison out silently.
-`history` and `settings.comparison_basis` are refused with a `422` saying where each
-went.
+`history` and a `comparison_basis` in the reference lists are refused with a `422` saying
+where each went.
 
 **`entity` is required and has no tenant defaults.** Without `brand` the report uses the
 documented NoveAI palette. Send the logo as `logo_base64`.
@@ -259,6 +259,24 @@ Nothing else: where a name has none,
   [names]}`.
 
 The English report is always produced when `include_english` is true.
+
+**Arabic names for values recorded in English** (Lena, 2026-12-23 — the value-names
+screen's other direction). A recorded value in English prints in Arabic under, in order,
+the tenant's `entity.catalogue` `{"ar": …}`, its own Arabic half ("Information -
+معلومات"), or the platform's name for a channel it recognises. Nothing else — the engine
+never translates a tenant name. Where a value has none:
+
+- the Arabic report prints the table's heading and, in place of the table, the note
+  «يظهر هذا الجدول في التقرير الإنجليزي فقط، لعدم توفر أسماء باللغة العربية لبنوده.»; its
+  chart is not drawn. Only the recorded-value columns count (services, departments,
+  channels, statuses, severities, staff); the English report and the bundle's `outputs`
+  (which keep the recorded value in `categories_ar`) are unchanged;
+- a narrative field that describes a block carrying such a value (the channel paragraph,
+  …) is not written — so it is empty in English too; elsewhere the Arabic writer is given
+  a stand-in for the entry's type («قناة», «إدارة», «خدمة مسجلة», numbered when there are
+  several) instead of the English;
+- the response carries one `arabic_tables_withheld` warning, `detail` = `{family:
+  [values]}`. A section revision applies the same rule.
 
 **`sections`** says what each report section shows (Module 06's "which sections show";
 CDA's `SectionDisplay`), keyed by section — the key or its printed title in Arabic or
@@ -304,7 +322,7 @@ English; case, spacing, hyphens and Arabic diacritics do not matter, and ids suc
   when one is hidden or has no data, so the gap shows («القسم 01», «القسم 03» with
   Section 02 hidden). Without root-cause extraction the full report has no Sections
   02–03, and the others close up (01–03).
-- `service_focus` and `root_causes` also need `settings.root_cause_extraction`; named
+- `service_focus` and `root_causes` also need `reference_lists.root_cause_extraction`; named
   without it they are left out with a `section_omitted` warning.
 - **Refusals never echo what was sent.** An unknown section — including a retired one
   such as `customer_journey`, `digital_gaps` or `ai_use_cases` — or an unknown flag, a
@@ -473,7 +491,7 @@ the run back instead:
 | `narratives` | yes | The report as it stands, `{ ar, en? }` — the bundle's, or that with an earlier revision merged in. A proposal needs `ar`: the Arabic is revised and the changes translated for `en` when sent. A rebuild draws one document per language sent |
 | `section` | yes | `executive_summary`, `statistics`, `service_focus`, `root_causes`, `digital_content_opportunities`, `improvement_roadmap`, `conclusion` or `appendices`. Not `cover` (no prose), not a section hidden by `options.sections`, not one the run did not print — each a 422 `section_not_revisable` |
 | `instruction` | propose only | Plain Arabic or English, up to 4,000 characters — «ابدأ بنسبة القنوات الرقمية», "shorten the timeliness paragraph". Blank counts as absent (a rebuild) |
-| `settings`, `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `comparison` — the comparison is in `metrics`; `options.comparison_basis` alone still prints its note). `reference_lists.taxonomy` and the required settings are required, as for a run (`missing_required_columns`) |
+| `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `comparison` — the comparison is in `metrics`; `options.comparison_basis` alone still prints its note). The required reference lists are required, as for a run (`missing_required_columns`); `settings` is refused, as for a run |
 
 `scripts/revise_body.py` builds both bodies from the run's request and its job:
 
@@ -590,7 +608,7 @@ Branch on `code`, never on `message`.
 | 422 | `too_many_records` | The export exceeds `NOVEINQ_MAX_RECORDS` |
 | 422 | `invalid_request` | The body failed schema validation |
 | 422 | `section_not_revisable` | Revise: the cover, a hidden section, one the run did not print, or one none of whose fields the data can carry. `detail.section` |
-| 422 | `revision_basis_unusable` | Revise: the bundle parts sent back do not fit together, or not with the settings and reference lists. Send them unchanged |
+| 422 | `revision_basis_unusable` | Revise: the bundle parts sent back do not fit together, or not with the reference lists. Send them unchanged |
 | 404, 405 | `http_error` | No such route, or the wrong method for it. `message` is the framework's own — `Not Found`, `Method Not Allowed` |
 | 500 | `internal_error` | Unhandled. The message is deliberately generic — exception text can echo customer data |
 | 500 | `stage_failed` | Revise: the revision failed on our side; the log has the detail under `run_id` |
@@ -603,18 +621,18 @@ run happens inside the job and is reported on it, as `upstream_error`.
 
 ### `missing_required_columns`
 
-Every missing required input, in one answer — columns first, then settings, then the
+Every missing required input, in one answer — columns first, then the reference lists' context fields, then the
 taxonomy:
 
 ```json
 {
   "error": {
     "code": "missing_required_columns",
-    "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), settings.case_type_scope (Case-type scope / نطاق أنواع الحالات).",
+    "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), reference_lists.case_type_scope (Case-type scope / نطاق أنواع الحالات).",
     "detail": {
       "fields": [
         { "field": "resolution_text", "label": "الحل / Resolution" },
-        { "field": "settings.case_type_scope", "label": "Case-type scope / نطاق أنواع الحالات" }
+        { "field": "reference_lists.case_type_scope", "label": "Case-type scope / نطاق أنواع الحالات" }
       ]
     }
   }
@@ -647,13 +665,14 @@ something that went wrong without costing the run.
 | `document_storage_failed` | An artefact was built but could not be stored, and is absent from `documents`. The analysis is unaffected |
 | `english_export_unavailable` | No English report: the English translation did not complete. The Arabic report is unaffected; retrying is safe. Names without English never cause it (they withhold tables — next row). Not emitted when `include_english` was `false` |
 | `english_tables_withheld` | The English report was produced with the tables (their charts, and the narrative blocks describing them) that print a name with no English withheld, each replaced by a note. `detail` is `{family: [names]}`: a catalogue family (`services`, `departments`, `channels`, `statuses`, `severities`, `staff` — supply `entity.catalogue.<family>`), `main_services` / `sub_classifications` (supply the taxonomy's `name_en`), `umbrellas` / `root_causes` (the run's translation of AI labels failed — retry), `frictions`, `notifications`, `faqs`, `gaps` (an analysis item without its English), or `names` (a value no family covers). Once per run |
+| `arabic_tables_withheld` | The Arabic report was produced with the tables (their charts, and the narrative blocks describing them) that print a value recorded in English with no Arabic name withheld, each replaced by a note. `detail` = `{family: [values]}`; supply them as `entity.catalogue` entries `{"ar": …}` |
 | `pricing_not_configured` | Tokens counted but not priced. `usage.cost` is `null` |
 | `low_confidence_after_review` | Cases stayed below the review threshold (X6) even after the deep AI review. They are counted with their best labels; the methodology states how many; `classification.deep_review` and the labels document list them |
 | `umbrellas_pending_confirmation` | Umbrellas were proposed this run. Store the run's umbrella set and send it back as `reference_lists.umbrellas` next period; nothing needs an admin's entry (BO, 2026-12-18). The code keeps its name |
 | `narrative_unverified_figures` | After one corrective retry the prose still holds a figure not in the engine output (`detail.figures`) or a sentence that adds figures into a sum the engine did not return (`detail.combined`). **Blocking** — see *Publish gates* |
 | `narrative_banned_term` | A banned word survived the corrective retry. `detail.fields` names each field and the word as written. **Blocking** — see *Publish gates* |
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
-| `section_omitted` | An optional input was absent, so a section or table was left out with a data note. `detail` names the section by its key (`{ section: "digital_gaps", input }`), or lists the root-cause sections asked for while `settings.root_cause_extraction` is off (`{ sections, input }`) |
+| `section_omitted` | An optional input was absent, so a section or table was left out with a data note. `detail` names the section by its key (`{ section: "digital_gaps", input }`), or lists the root-cause sections asked for while `reference_lists.root_cause_extraction` is off (`{ sections, input }`) |
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
 | `comparison_baseline_missing` | `options.comparison_basis` was set but no `comparison` baseline was sent: the executive summary prints a note in the comparison's place. `detail: { comparison_basis }`. Also on a revision whose `metrics` carry no comparison |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
@@ -691,6 +710,8 @@ gives the same prompts and documents as before, except where a row below says ot
 
 | Input | Before | After |
 |---|---|---|
+| `settings` | the context fields X1–X11, beside `reference_lists` | **one object (2026-12-23)**: every context field moves into `reference_lists`, beside the taxonomy, as the platform's configuration lists them together (`ReferenceLists` extends `TenantSettings`). A `settings` object → 422 naming `reference_lists`, on a run and on a revision. Missing-field names read `reference_lists.<field>`. Complaints the same |
+| `settings.timeliness_target_working_days` | one number of working days, required | **`reference_lists.deadline_registry` (2026-12-23)**, complaints' deadline registry: `[{ key, name_ar, name_en?, severity_values[], target, unit, kpi_target_pct? }]`, required. A case's class is the one listing its severity, else the class listing none (every other case). The printed target and the indicators measured from timestamps read it; a framework's `timeliness_working_days` / `resolution_working_days` still sets one target for all. The old field → 422 naming the replacement. A one-row, 2-working-day registry gives byte-identical prompts and documents (stub run, before and after) |
 | `reference_lists.taxonomy` | the catalogue, or the preset `adpf_codebook_v1` | the tenant's own catalogue only (no client presets); a preset name → 422. ADPF sends its codebook as its taxonomy |
 | `reference_lists.taxonomy.recurring_situations` | — (taken from code for ADPF) | the codebook's recurring-situation wording |
 | `reference_lists.transaction_crosswalk` | — | volume service name → taxonomy main service |
@@ -699,10 +720,10 @@ gives the same prompts and documents as before, except where a row below says ot
 | `options.sections` | a list of section names | `{section: {show, show_table, show_chart}}` (CDA's `SectionDisplay`). The cover and the methodology cannot be hidden; at least one other section stays shown; unknown section or flag → 422. The list shape is refused |
 | `options.chart_kinds` | — | `{chart key: kind}`; unknown key or kind → 422; a kind the chart cannot take → its default + `chart_kind_not_supported` |
 | required columns | U1–U4, U9 | U1–U3, U9 (2026-12-23): `case_type` is optional. Every optional column is CDA's *not supplied* (key in no record) or *empty* (blank everywhere): a fixed note replaces each table standing on it, its paragraph is not written, its outputs are absent with the reason, `metrics.DATA_GAPS` names it. Before, a missing channel or service-tag column dropped its subsection silently |
-| `history`, `settings.comparison_basis` | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
-| `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
-| `settings.working_calendar`, `settings.public_holidays` | a string, `"Sun–Thu 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, where it was Sunday to Thursday), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the TAMM classification indicator counts working hours) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. It is used only for the framework indicators measured from timestamps (the headline timeliness reads `sla_status`), so a default request's prompts and documents are unchanged |
-| `POST /v1/inquiries/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
+| `history`, `comparison_basis` (in `settings`) | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
+| `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`); since 2026-12-23 an entry may also be `{en?, ar?}`: `ar` names a value recorded in English in the Arabic report, before the platform's channel names. A value recorded in English with no Arabic name now withholds its table, chart and narrative block from the Arabic report (`arabic_tables_withheld`); before, it printed in English inside the Arabic report |
+| `working_calendar`, `public_holidays` (in `settings`) | a string, `"Sun–Thu 07:30–15:30"` by default, and a list of dates | **one object (2026-12-23)**, the client profile's entity calendar: `weekend_days` (default `["sat", "sun"]`: Monday to Friday, where it was Sunday to Thursday), `working_hours` `{from, to}` (optional, default 07:30–15:30 — the profile screen has no hours, but the TAMM classification indicator counts working hours) and `holidays` `[{name, from, to}]`, both dates included. The string form and `public_holidays` → 422 naming the replacement. It is used only for the framework indicators measured from timestamps (the headline timeliness reads `sla_status`), so a default request's prompts and documents are unchanged |
+| `POST /v1/inquiries/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
 ### Response
 
@@ -739,6 +760,7 @@ Open questions:
 3. The guidebook's text: the sample carries only the document's details; how does the text reach the service?
 4. The classifier's root-cause rules still give ADPF-flavoured examples («الصندوق», «(جهة عمل)»). Keep them, or make them tenant data?
 5. The entity's closing statement is Arabic only and prints in the English conclusion.
+6. The service-name crosswalk: the Domain Configuration Journey has one table (TA-08, a name in the CRM *or* the transactions file → taxonomy main service). The service needs it configured as two fields, because the two names are matched at different steps: `reference_lists.taxonomy.crm_service_map` (CRM service tag → main service, read by the recorded-vs-true comparison) and `reference_lists.transaction_crosswalk` (transactions-file name → main service, read only by inquiries per 100 transactions).
 
 ---
 

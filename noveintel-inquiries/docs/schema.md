@@ -13,8 +13,7 @@ engine key is computed from, and what the model writes versus what the engine co
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `records` | `InquiryRecord[]` | yes, ≥ 1 | One per case. |
-| `settings` | `TenantSettings` | X2, X3, X4 | The Definition Sheet's context fields. |
-| `reference_lists` | `ReferenceLists` | `taxonomy` | The tenant's tables. |
+| `reference_lists` | `ReferenceLists` | X2, X3, X4, `taxonomy` | The tenant's configuration in one object: the Definition Sheet's context fields (`TenantSettings`, below) and its tables. A `settings` object is refused (422) naming `reference_lists` (2026-12-23). |
 | `comparison` | `ComparisonBaseline \| null` | no | The baseline the comparison reads (R9): a previous run's `snapshot`, sent back as it came. Needs `options.comparison_basis` — below. |
 | `options` | `AnalysisOptions` | no | `language`, `include_english`, `comparison_basis` (X12 — below), `granularity`, `sections` (`SectionDisplay` per section — below), `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
@@ -165,19 +164,22 @@ boolean in a text column is stringified; a dict or list is rejected.
   `status` is read for an unmistakable timeliness word only; "Closed" is not "on time".
 - **Recorded type** — `case_type` is read to `inquiry` · `service_request` · `complaint`
   · `incident` · `suggestion` · `compliment` (bilingual "Information - معلومات" works);
-  `settings.case_type_map` covers a tenant's own values.
+  `reference_lists.case_type_map` covers a tenant's own values.
 - **Bilingual labels** — "English - عربي" values are split; either half matches.
 - **Free text** is redacted before anything reads it: names → `[الاسم]`, Emirates ID →
   `[الهوية الإماراتية]`, case and tracking references → `[رقم التتبع]`, dates →
   `[تاريخ]`, amounts → `[مبلغ]`, employer names → `[جهة العمل]`, phone / e-mail →
   `[بيانات اتصال]`. Links are kept.
 
-### `TenantSettings` — X1–X12
+### `TenantSettings` — X1–X12, inside `reference_lists`
+
+The context fields are sent in `reference_lists`, beside the lists (`ReferenceLists`
+extends `TenantSettings`); there is no `settings` object (2026-12-23).
 
 | Id | Field | Default | Notes |
 |---|---|---|---|
 | X1 | `source_system` | — | Printed in the introduction and the sources table. |
-| X2 | `timeliness_target_working_days` | **required** | ADPF: 2. |
+| X2 | `deadline_registry` | **required** | The deadline classes, complaints' shape: `[{ key, name_ar, name_en?, severity_values[], target, unit, kpi_target_pct? }]`, `unit` one of `calendar_hours` · `working_hours` · `working_days`, `kpi_target_pct` default 100 (carried; not printed yet). A case's class is the one listing its `severity` (folded), else the one class with no `severity_values` (at most one — every other case), else none: no deadline. ADPF: `[{ "key": "all", "name_ar": "جميع الحالات", "target": 2, "unit": "working_days" }]`. The printed target, and the framework indicators measured from timestamps — a working day is the calendar's working hours. Replaced `timeliness_target_working_days` (2026-12-23), which is refused with a 422 naming it. |
 | X3 | `timeliness_framework` | **required** | `entity_process_kpi` · `tamm` · `gsr` · `other`. |
 | X4 | `case_type_scope` | **required** | `inquiries_and_service_requests` · `inquiries_only` · `all_recorded_types`. Applied after dedup; excluded types counted. |
 | X5 | `llm_threshold` | 0.75 | Rule-chain confidence below this → the model. |
@@ -188,7 +190,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
 | X10 | `focus_services_count` | 2 | Section 02 (1–5). |
 | X11 | `working_calendar` — `weekend_days`, `working_hours` `{from, to}`, `holidays` `[{name, from, to}]` | weekend `["sat", "sun"]` (Monday to Friday), 07:30–15:30, no holidays | The client profile's entity calendar. Working-time maths for the framework indicators measured from timestamps; the headline timeliness reads `sla_status`. A holiday's `from` and `to` are both included; a one-day holiday has the same date in each. The string form and `public_holidays` are refused with a 422 naming this field. |
-| X12 | — | — | Now `options.comparison_basis` (2026-12-23): `settings.comparison_basis` is refused with a 422 naming where it went. |
+| X12 | — | — | Now `options.comparison_basis` (2026-12-23): `comparison_basis` in the reference lists is refused with a 422 naming where it went. |
 | — | `frameworks` | the X3 framework | Registry selections with targets — see below. |
 | — | `deflectable_bundles` | procedures, eligibility, values, payment dates, locations | Umbrella names that count as self-serviceable. |
 | — | `event_threshold_pct` / `event_min_cases` | 50 / 30 | EVENTS. |
@@ -207,10 +209,10 @@ never as zero.
 
 | Framework `id` | Indicator | Needs | Default target |
 |---|---|---|---|
-| `entity_process_kpi` | Response-time compliance | `sla_status`, or resolved/closed timestamps | X2 working days |
+| `entity_process_kpi` | Response-time compliance | `sla_status`, or resolved/closed timestamps | each case's X2 class (`timeliness_working_days` sets one target for all) |
 | `tamm_contact_centre` | Acceptance | `accepted_datetime` | 120 working minutes (`acceptance_minutes`) |
 | | Classification | `classified_datetime` | 16 working hours (`classification_working_hours`) |
-| | Resolution | `sla_status`, or `resolved_datetime` | the agreed SLA |
+| | Resolution | `sla_status`, or `resolved_datetime` | the agreed SLA; from timestamps, each case's X2 class (`resolution_working_days`) |
 | | Accuracy | `customer_verdict` or `reopen_flag` | — |
 | | Pending cases | open cases + `escalation_datetime` | — |
 | | First-contact resolution | `fcr_flag` (+ `closure_reason` for the exclusions) | — |
@@ -218,6 +220,8 @@ never as zero.
 | `gsr` | GSR pillars | — | reference only |
 
 ### `ReferenceLists`
+
+Every `TenantSettings` field above, and:
 
 | Field | Required | Shape |
 |---|---|---|
@@ -279,8 +283,14 @@ words; the figure check grounds them like any other value.
 `closing_statement` (the vision statement the closing ties to), `catalogue`.
 
 `catalogue` (optional) — `TenantCatalogue`, CDA's shape: per family, recorded value →
-English. The only source of a recorded value's English name; matching ignores spacing,
-case and Unicode form; a blank English is ignored. The Arabic report needs none of it.
+its names — the platform's value-names screen. An entry is CDA's string, the English name,
+or `{ "en"?, "ar"? }` with either or both (2026-12-23; other keys → 422). Matching ignores
+spacing, case and Unicode form; a blank name is ignored. `en` is the only source of an
+Arabic value's English name. `ar` names a value recorded in English (TAMM's channels) in
+the Arabic report and the Arabic narrative, ahead of the value's own Arabic half and the
+platform's channel names — `{"Live Chat": {"ar": "الدردشة المباشرة"}}` prints the tenant's
+name where the platform's is «الدردشة الحية». An acronym the tenant keeps as it is takes
+itself as its Arabic name (`{"NCRM": {"ar": "NCRM"}}`).
 
 | Family | Values it names |
 |---|---|
@@ -292,8 +302,9 @@ case and Unicode form; a blank English is ignored. The Arabic report needs none 
 | `staff` | Owner names — printed only with agent-level reporting (X9); the spelling is the tenant's |
 
 A table printing a recorded value the catalogue does not cover (and that carries no English
-of its own) is withheld from the English report — see `docs/api.md`, *English names per
-table*.
+of its own) is withheld from the English report; one printing a value recorded in English
+with no Arabic name, from the Arabic report — see `docs/api.md`, *English names per table*
+and *Arabic names for values recorded in English*.
 
 **Colours (Prerequisites §5).** Without `brand`: NoveAI Navy `#201853` and Magenta
 `#7E2362`. With it: the tenant's colours on headings, banners, table headers, the cover,
@@ -581,7 +592,7 @@ them (≈ 10× their real rate); the per-stage tokens let a caller price them ap
 | `narratives` | `{ ar, en? }` — `ReportNarratives` as they stand. `ar` is required to propose. |
 | `section` | `ReportSection`; not `cover`, not hidden, and one of `revision_basis.sections`. |
 | `instruction` | `str` ≤ 4,000, or absent / blank for a rebuild. |
-| `settings`, `reference_lists`, `options`, `entity` | The run's, as sent. The taxonomy and the required settings are required. |
+| `reference_lists`, `options`, `entity` | The run's, as sent. The required reference lists are required; `settings` is refused, as for a run. |
 
 ### `RevisionBasis`
 

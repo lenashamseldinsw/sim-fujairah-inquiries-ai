@@ -32,7 +32,7 @@ from .models.narratives import ComplaintsReportNarratives, SectionNarratives
 __all__ = [
     "Section", "SECTIONS", "PARTS", "ANALYSIS_ITEMS", "EARLY_GROUPS", "LATE_GROUP",
     "section", "resolve", "numbers", "present", "items", "analysis_needed", "prune_context", "hidden_fields", "narrative_calls",
-    "english_withheld", "field_blocks", "gap_fields", "merge_fields", "COHERENCE_FIELDS", "NOT_REVISABLE", "part_of", "revision_scope",
+    "withheld_fields", "field_blocks", "gap_fields", "merge_fields", "COHERENCE_FIELDS", "NOT_REVISABLE", "part_of", "revision_scope",
 ]
 
 #: The narrative's two parts: the core report's fields, and the optional sections' prose.
@@ -80,11 +80,12 @@ class Section:
     #: key: it goes with the charts when ``show_chart`` is off. None does today — every
     #: paragraph states figures the tables carry too — so the map is empty.
     chart_text: dict[str, str] = field(default_factory=dict)
-    #: A narrative field that describes particular context blocks → those keys. In English
-    #: the field is not written when one of them carries a name with no English
-    #: (``english_withheld``) — decided from the inputs, never from the display flags. A
-    #: field not listed (a summary, an intro) is free prose: a name with no English inside
-    #: it reaches the translator as a stand-in for its type.
+    #: A narrative field that describes particular context blocks → those keys. The field
+    #: is not written in a language when one of them carries a name with none in it — in
+    #: English a name with no English, in Arabic a value recorded in English with no Arabic
+    #: name (``withheld_fields``) — decided from the inputs, never from the display flags.
+    #: A field not listed (a summary, an intro) is free prose: such a name inside it
+    #: reaches the writer or the translator as a stand-in for its type.
     blocks: dict[str, frozenset[str]] = field(default_factory=dict)
     #: A table an optional column can leave empty (``engine.gaps``) → the narrative fields
     #: that describe it. With the table's gap they are not written: a fixed note prints in
@@ -215,8 +216,8 @@ def resolve(options: Any, settings: Any, warnings: list[BundleWarning]) -> list[
         if dropped:
             warnings.append(BundleWarning(
                 code="section_omitted",
-                message="Root-cause sections were requested but root-cause extraction (settings.root_cause_extraction) is off, so they are left out.",
-                detail={"sections": dropped, "input": "settings.root_cause_extraction"},
+                message="Root-cause sections were requested but root-cause extraction (reference_lists.root_cause_extraction) is off, so they are left out.",
+                detail={"sections": dropped, "input": "reference_lists.root_cause_extraction"},
             ))
         wanted = [k for k in wanted if not SECTIONS[k].needs_bundles]
     return wanted
@@ -300,9 +301,9 @@ def field_blocks() -> dict[str, frozenset[str]]:
     return {name: keys for s in SECTIONS.values() for name, keys in s.blocks.items()}
 
 
-def english_withheld(unnamed_keys: Any) -> dict[str, set[str]]:
-    """Per part, the narrative fields the English report does not write: those that
-    describe a context block carrying a name with no English. From the inputs only —
+def withheld_fields(unnamed_keys: Any) -> dict[str, set[str]]:
+    """Per part, the narrative fields a language does not write: those that describe a
+    context block carrying a name with none in that language. From the inputs only —
     hiding a table's section does not make its names safe for a block elsewhere."""
     keys = set(unnamed_keys)
     out: dict[str, set[str]] = {part: set() for part in PARTS}

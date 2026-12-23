@@ -3,8 +3,8 @@
 Build the bodies for the two halves of a section revision.
 
 A revise body carries the run back — the bundle's ``period``, ``metrics``,
-``narratives`` and ``revision_basis`` and the run's ``settings``, ``reference_lists``,
-``options`` and ``entity`` — which is too much to assemble by hand. This does it.
+``narratives`` and ``revision_basis`` and the run's ``reference_lists``, ``options``
+and ``entity`` — which is too much to assemble by hand. This does it.
 
 **Step 1, propose.** From the request that started the run and the finished job (or
 its bundle):
@@ -51,7 +51,7 @@ for stream in (sys.stdout, sys.stderr):
         pass
 
 _BUNDLE_PARTS = ("period", "metrics", "narratives", "revision_basis")
-_RUN_INPUTS = ("settings", "reference_lists", "options", "entity")
+_RUN_INPUTS = ("reference_lists", "options", "entity")
 
 
 def _load(path: str) -> dict:

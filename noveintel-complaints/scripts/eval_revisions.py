@@ -87,7 +87,7 @@ def _body(run: dict, bundle: dict, drops: list[str], section: str, instruction: 
             metrics["KPI"][kpi] = None
     body = {"period": bundle["period"], "metrics": metrics, "revision_basis": bundle["revision_basis"],
             "narratives": {"ar": bundle["narratives"]["ar"]}, "section": section, "instruction": instruction}
-    body.update({k: run[k] for k in ("settings", "reference_lists", "options", "entity") if k in run})
+    body.update({k: run[k] for k in ("reference_lists", "options", "entity") if k in run})
     return body
 
 

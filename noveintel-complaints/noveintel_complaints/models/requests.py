@@ -2,14 +2,13 @@
 The input payload for a complaints analysis run.
 
 The request carries the data itself — mapping and file parsing happen upstream in the
-platform's data home — plus the tenant's settings, its reference lists, the
-baseline the comparison reads, and the identity pack.
+platform's data home — plus the tenant's reference lists (its context fields and its
+lists, in one object), the baseline the comparison reads, and the identity pack.
 
 ``missing_required_fields`` is the one place "required" is decided. For complaints the
 required set is the four columns classification cannot run without — case id,
 description, resolution and opened date-time; every other column is optional and
-degrades the report instead (``engine.gaps``), and every setting and reference list has
-a default. A missing column comes back as one ``missing_required_columns`` answer:
+degrades the report instead (``engine.gaps``), and every reference list has a default. A missing column comes back as one ``missing_required_columns`` answer:
 
     The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID),
     opened_datetime (تاريخ الإنشاء / Opened date-time).
@@ -32,7 +31,7 @@ from .display import DISPLAY_FLAGS, SectionDisplay
 from .enums import METHODOLOGY, METHODOLOGY_TITLES, OPTIONAL_SECTIONS, SECTION_TITLES, Language, PeriodGranularity, ReportSection
 from .records import ComplaintRecord
 from .reference import ComparisonBaseline, ReferenceLists
-from .settings import REQUIRED_SETTINGS, ComparisonBasis, TenantSettings
+from .settings import REQUIRED_SETTINGS, ComparisonBasis
 
 __all__ = [
     "AnalysisOptions",
@@ -40,6 +39,7 @@ __all__ = [
     "MissingField",
     "missing_required_fields",
     "missing_fields_message",
+    "settings_moved",
     "LARGE_RUN_RECORDS",
 ]
 
@@ -209,14 +209,11 @@ class GenerateComplaintsReportRequest(BaseModel):
         description="The period's cases, one object per row, keyed by the universal "
         "column names (or a recognised header spelling — see the schema docs).",
     )
-    settings: TenantSettings = Field(
-        default_factory=TenantSettings,
-        description="The tenant's context fields. Each has its documented default.",
-    )
     reference_lists: ReferenceLists = Field(
         default_factory=ReferenceLists,
-        description="The tenant's reference lists. Without ``taxonomy`` the run uses the "
-        "platform's neutral categories.",
+        description="The tenant's reference lists: its context fields and its lists, in one object. "
+        "Each has its documented default; without ``taxonomy`` the run uses the platform's "
+        "neutral categories.",
     )
     comparison: ComparisonBaseline | None = Field(
         default=None,
@@ -236,7 +233,7 @@ class GenerateComplaintsReportRequest(BaseModel):
         if isinstance(data, dict) and "history" in data:
             raise ValueError("history was replaced by comparison (a previous run's snapshot, sent back as it came) "
                              "and options.comparison_basis.")
-        return data
+        return settings_moved(data)
 
     @model_validator(mode="after")
     def _baseline_has_basis(self) -> "GenerateComplaintsReportRequest":
@@ -282,9 +279,18 @@ def missing_required_fields(request: GenerateComplaintsReportRequest) -> list[Mi
         if spec.name not in supplied
     ]
     for name, label in REQUIRED_SETTINGS.items():
-        if getattr(request.settings, name) is None:
-            missing.append(MissingField(f"settings.{name}", label))
+        if getattr(request.reference_lists, name) is None:
+            missing.append(MissingField(f"reference_lists.{name}", label))
     return missing
+
+
+def settings_moved(data):
+    """Refuse the old ``settings`` object, naming where its fields went — refused rather
+    than ignored, so a caller still sending it is not run on defaults."""
+    if isinstance(data, dict) and "settings" in data:
+        raise ValueError("settings moved into reference_lists: send its fields there, beside the "
+                         "taxonomy (e.g. reference_lists.root_cause_extraction).")
+    return data
 
 
 def missing_fields_message(missing: list[MissingField]) -> str:

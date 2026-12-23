@@ -23,11 +23,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from ..models.settings import FrameworkId, TenantSettings, WorkingCalendar
+from ..models.settings import FrameworkId, SlaClass, SlaUnit, TenantSettings, WorkingCalendar
 from .parse import Case
 from .text import fold_text
 
-__all__ = ["evaluate_frameworks", "working_seconds", "FRAMEWORK_NAMES"]
+__all__ = ["deadline_class_of", "evaluate_frameworks", "working_seconds", "FRAMEWORK_NAMES"]
 
 FRAMEWORK_NAMES: dict[str, dict[str, str]] = {
     FrameworkId.ENTITY_PROCESS_KPI: {
@@ -129,6 +129,17 @@ def _recommend(ind: Indicator, missing: list[str]) -> None:
     )
 
 
+def deadline_class_of(severity: str | None, registry: list[SlaClass]) -> SlaClass | None:
+    """The deadline-registry class a recorded severity belongs to: the class listing it,
+    else the class that lists no severity (every other case), else none — no deadline."""
+    folded = fold_text(severity)
+    if folded:
+        for cls in registry:
+            if any(fold_text(v) == folded for v in cls.severity_values):
+                return cls
+    return next((c for c in registry if not c.severity_values), None)
+
+
 def _is_resolved(case: Case) -> bool:
     if case.closed or case.resolved_at:
         return True
@@ -141,22 +152,29 @@ def evaluate_frameworks(cases: list[Case], settings: TenantSettings,
     """Every selected framework's indicators, computed or recommended."""
     calendar = settings.calendar()
     holidays = set(settings.working_calendar.holiday_dates())
-    target_days = settings.timeliness_target_working_days or 2
+    registry = settings.deadline_registry or []
     day_seconds = (
         datetime.combine(date.today(), calendar.end) - datetime.combine(date.today(), calendar.start)
     ).total_seconds()
     has_sla = "sla_status" in supplied and any(c.sla != "unspecified" for c in cases)
     out: list[Indicator] = []
 
-    def elapsed_ok(case: Case, end_attr: str, limit_seconds: float) -> bool | None:
+    def elapsed_ok(case: Case, end_attr: str, limit_seconds: float | None, unit: SlaUnit) -> bool | None:
         end = getattr(case, end_attr)
-        if not case.opened or not end:
+        if not case.opened or not end or limit_seconds is None:
             return None
+        if unit is SlaUnit.CALENDAR_HOURS:
+            return max((end - case.opened).total_seconds(), 0.0) <= limit_seconds
         return working_seconds(case.opened, end, calendar, holidays) <= limit_seconds
 
     def timestamp_indicator(ind: Indicator, end_attr: str, field_name: str,
-                            limit_seconds: float, population: Callable[[Case], bool]) -> None:
-        verdicts = [elapsed_ok(c, end_attr, limit_seconds) for c in cases if population(c)]
+                            limit: float | Callable[[Case], tuple[float | None, SlaUnit]],
+                            population: Callable[[Case], bool]) -> None:
+        def verdict(c: Case) -> bool | None:
+            seconds, unit = limit(c) if callable(limit) else (limit, SlaUnit.WORKING_HOURS)
+            return elapsed_ok(c, end_attr, seconds, unit)
+
+        verdicts = [verdict(c) for c in cases if population(c)]
         measured = [v for v in verdicts if v is not None]
         if field_name in supplied and measured:
             ind.status = "computed"
@@ -166,17 +184,39 @@ def evaluate_frameworks(cases: list[Case], settings: TenantSettings,
         else:
             _recommend(ind, [field_name])
 
+    def registry_limit(days_override: float | None) -> Callable[[Case], tuple[float | None, SlaUnit]]:
+        """Each case's deadline, in seconds of its class's unit: the framework's own target
+        in working days when the Client Admin set one, else the case's registry class."""
+        def limit(case: Case) -> tuple[float | None, SlaUnit]:
+            if days_override is not None:
+                return days_override * day_seconds, SlaUnit.WORKING_DAYS
+            cls = deadline_class_of(case.severity, registry)
+            if cls is None:
+                return None, SlaUnit.WORKING_DAYS
+            per_unit = day_seconds if cls.unit is SlaUnit.WORKING_DAYS else 3600
+            return cls.target * per_unit, cls.unit
+        return limit
+
+    def registry_target(days_override: float | None) -> tuple[str, str]:
+        if days_override is not None:
+            return f"{_fmt(days_override)} يوم عمل", f"{_fmt(days_override)} working days"
+        if len(registry) == 1 and registry[0].unit is SlaUnit.WORKING_DAYS:
+            # One working-day class: the wording the indicator has always printed.
+            return f"{_fmt(registry[0].target)} يوم عمل", f"{_fmt(registry[0].target)} working days"
+        return settings.deadline_label("ar"), settings.deadline_label("en")
+
     for selection in settings.selected_frameworks():
         targets = selection.targets
         fid = selection.id
         if fid is FrameworkId.ENTITY_PROCESS_KPI:
-            days = targets.get("timeliness_working_days", target_days)
+            override = targets.get("timeliness_working_days")
+            target_ar, target_en = registry_target(override)
             ind = Indicator(
                 fid.value, "timeliness",
                 "نسبة الالتزام بزمن الاستجابة", "Response-time compliance",
                 "الردود المنجزة ضمن المستهدف ÷ إجمالي الحالات الواردة × 100، تُقاس شهرياً.",
                 "Responses completed within the target ÷ total received × 100, measured monthly.",
-                target_ar=f"{_fmt(days)} يوم عمل", target_en=f"{_fmt(days)} working days",
+                target_ar=target_ar, target_en=target_en,
             )
             if has_sla:
                 within = sum(1 for c in cases if c.sla in ("within", "near"))
@@ -188,7 +228,7 @@ def evaluate_frameworks(cases: list[Case], settings: TenantSettings,
                     ("resolved_at", "resolved_datetime") if "resolved_datetime" in supplied
                     else ("closed", "closed_datetime")
                 )
-                timestamp_indicator(ind, attr, column, days * day_seconds, lambda c: True)
+                timestamp_indicator(ind, attr, column, registry_limit(override), lambda c: True)
                 if ind.status != "computed":
                     _recommend(ind, ["sla_status", "resolved_datetime"])
             out.append(ind)
@@ -226,8 +266,8 @@ def evaluate_frameworks(cases: list[Case], settings: TenantSettings,
                 res.denominator = len(resolved)
                 res.value_pct = _pct(res.numerator, res.denominator)
             else:
-                days = targets.get("resolution_working_days", target_days)
-                timestamp_indicator(res, "resolved_at", "resolved_datetime", days * day_seconds, _is_resolved)
+                limit = registry_limit(targets.get("resolution_working_days"))
+                timestamp_indicator(res, "resolved_at", "resolved_datetime", limit, _is_resolved)
                 if res.status != "computed":
                     _recommend(res, ["sla_status", "resolved_datetime"])
             out.append(res)

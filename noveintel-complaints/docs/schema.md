@@ -15,8 +15,7 @@ Implementation* v1.1.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `records` | `ComplaintRecord[]` | yes, ≥ 1 | One per case. |
-| `settings` | `TenantSettings` | no | X1–X16, each with its default. |
-| `reference_lists` | `ReferenceLists` | no | Without categories the run uses the platform's neutral set. |
+| `reference_lists` | `ReferenceLists` | no | The tenant's configuration in one object: the context fields X1–X16 (`TenantSettings`, below), each with its default, and the lists. Without categories the run uses the platform's neutral set. A `settings` object is refused (422) naming `reference_lists` (2026-12-23). |
 | `comparison` | `ComparisonBaseline \| null` | no | The baseline the comparison reads (R9): a previous run's `snapshot`, sent back as it came. Needs `options.comparison_basis` — below. |
 | `options` | `AnalysisOptions` | no | `language`, `include_english`, `comparison_basis` (X12 — below), `granularity`, `sections` (`SectionDisplay` per section — below), `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
@@ -176,7 +175,7 @@ boolean in a text column is stringified; a dict or list is rejected.
   booleans, SLA colours (green = on time). Anything else is "not flagged".
 - **Recorded type** — `case_type` is read to `complaint` · `incident` · `inquiry` ·
   `service_request` · `suggestion` · `compliment`; only recorded complaints — and rows
-  whose type is blank or unknown — are in scope (X4 is fixed). `settings.case_type_map`
+  whose type is blank or unknown — are in scope (X4 is fixed). `reference_lists.case_type_map`
   covers a tenant's own values.
 - **Invisible marks** — direction and zero-width marks a CRM leaves in a value
   («\u200fتم الموافقة على الحل») are removed before any comparison.
@@ -186,7 +185,10 @@ boolean in a text column is stringified; a dict or list is rejected.
   `[تاريخ]`, amounts → `[مبلغ]`, employer names → `[جهة العمل]`, phone / e-mail →
   `[بيانات اتصال]`. Links are kept.
 
-### `TenantSettings` — X1–X16
+### `TenantSettings` — X1–X16, inside `reference_lists`
+
+The context fields are sent in `reference_lists`, beside the lists (`ReferenceLists`
+extends `TenantSettings`); there is no `settings` object (2026-12-23).
 
 | Id | Field | Default | Notes |
 |---|---|---|---|
@@ -201,7 +203,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
 | X10 | `focus_categories_count` | 2 | Section 02 (1–5). |
 | X11 | `working_calendar` — `weekend_days`, `working_hours` `{from, to}`, `holidays` `[{name, from, to}]` | weekend `["sat", "sun"]` (Monday to Friday), 07:30–15:30, no holidays | The client profile's entity calendar: the working week and hours the working-day and working-hour classes are counted in, and the holidays the Client Admin maintains. A holiday's `from` and `to` are both included; a one-day holiday has the same date in each. Without holidays the methodology says so. The string form and `public_holidays` are refused with a 422 naming this field. |
-| X12 | — | — | Now `options.comparison_basis` (2026-12-23): `settings.comparison_basis` is refused with a 422 naming where it went. |
+| X12 | — | — | Now `options.comparison_basis` (2026-12-23): `comparison_basis` in the reference lists is refused with a 422 naming where it went. |
 | X14 | `duplicate_keywords` | `["مكرر"]` | The duplicate marker in the resolution (D12). |
 | X15 | `satisfaction_target_pct`, `satisfaction_result_pct` | — | O33: reported only with the survey result; otherwise "not measured this period". |
 | X16 | `acknowledgement_target_hours` | 24 | Computed only when the export carries `accepted_datetime` (U19). |
@@ -215,6 +217,8 @@ boolean in a text column is stringified; a dict or list is rejected.
 | — | `case_type_map` | — | Recorded value → canonical type. |
 
 ### `ReferenceLists`
+
+Every `TenantSettings` field above, and:
 
 | Field | Required | Shape |
 |---|---|---|
@@ -276,8 +280,14 @@ value.
 `closing_statement` (the vision statement the closing ties to), `catalogue`.
 
 `catalogue` (optional) — `TenantCatalogue`, CDA's shape: per family, recorded value →
-English. The only source of a recorded value's English name; matching ignores spacing,
-case and Unicode form; a blank English is ignored. The Arabic report needs none of it.
+its names — the platform's value-names screen. An entry is CDA's string, the English name,
+or `{ "en"?, "ar"? }` with either or both (2026-12-23; other keys → 422). Matching ignores
+spacing, case and Unicode form; a blank name is ignored. `en` is the only source of an
+Arabic value's English name. `ar` names a value recorded in English (TAMM's channels) in
+the Arabic report and the Arabic narrative, ahead of the value's own Arabic half and the
+platform's channel names — `{"Live Chat": {"ar": "الدردشة المباشرة"}}` prints the tenant's
+name where the platform's is «الدردشة الحية». An acronym the tenant keeps as it is takes
+itself as its Arabic name (`{"NCRM": {"ar": "NCRM"}}`).
 
 | Family | Values it names |
 |---|---|
@@ -289,8 +299,9 @@ case and Unicode form; a blank English is ignored. The Arabic report needs none 
 | `staff` | Owner names — printed only with agent-level reporting (X9); the spelling is the tenant's |
 
 A table printing a recorded value the catalogue does not cover (and that carries no English
-of its own) is withheld from the English report — see `docs/api.md`, *English names per
-table*.
+of its own) is withheld from the English report; one printing a value recorded in English
+with no Arabic name, from the Arabic report — see `docs/api.md`, *English names per table*
+and *Arabic names for values recorded in English*.
 
 **Colours (Prerequisites §5).** Without `brand`: NoveAI Navy `#201853` and Magenta
 `#7E2362`. The on time / open / late colours `#2E8B6B` / `#C68A2E` / `#B5393F` are
@@ -556,7 +567,7 @@ them (≈ 10× their real rate); the per-stage tokens let a caller price them ap
 | `narratives` | `{ ar, en? }` — `ReportNarratives` as they stand. `ar` is required to propose. |
 | `section` | `ReportSection`; not `cover`, not hidden (an optional section left off is hidden), and one of `revision_basis.sections`. |
 | `instruction` | `str` ≤ 4,000, or absent / blank for a rebuild. |
-| `settings`, `reference_lists`, `options`, `entity` | The run's, as sent. The categories are optional, as for a run. |
+| `reference_lists`, `options`, `entity` | The run's, as sent. The categories are optional, as for a run; `settings` is refused, as for a run. |
 
 ### `RevisionBasis`
 

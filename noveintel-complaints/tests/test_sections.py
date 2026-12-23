@@ -115,5 +115,5 @@ def test_blocks_name_the_sections_own_fields():
         for name, keys in s.blocks.items():
             assert any(name in s.fields(part) for part in sections.PARTS), (s.key, name)
             assert keys and all(k.isupper() or k == "previous_period" for k in keys), (s.key, name)
-    withheld = sections.english_withheld({"DEPARTMENT", "ROOT_CAUSE_TOP"})
+    withheld = sections.withheld_fields({"DEPARTMENT", "ROOT_CAUSE_TOP"})
     assert withheld["report"] == {"departments_narrative", "bundle_narratives", "top_root_causes_narrative"}

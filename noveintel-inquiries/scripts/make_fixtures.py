@@ -99,13 +99,14 @@ def to_records(frame: Any, key) -> list[dict[str, Any]]:
 def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any) -> dict[str, Any]:
     return {
         "records": records,
-        "settings": {
-            "timeliness_target_working_days": 2,
+        "reference_lists": {
+            "deadline_registry": [{"key": "all", "name_ar": "جميع الحالات", "name_en": "All cases",
+                                   "target": 2, "unit": "working_days"}],
             "timeliness_framework": "entity_process_kpi",
             "case_type_scope": args.scope,
             "root_cause_extraction": args.root_causes,
+            "taxonomy": args.taxonomy,
         },
-        "reference_lists": {"taxonomy": args.taxonomy},
         "entity": {"name_ar": args.entity_ar, "name_en": args.entity_en},
         "options": {"language": "ar", "include_english": False, **options},
     }

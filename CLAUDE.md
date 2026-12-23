@@ -86,9 +86,19 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   conditional fields emptied, initiative counts taken from their reference.
 - **Required inputs are decided in one place**, `models/requests.py::
   missing_required_fields`: columns U1–U3 + U9 (what classification cannot run
-  without — Lena, 2026-12-23; U4 was required before), settings X2–X4, the taxonomy. The
-  route and the library path both refuse with "The following input field(s) were
-  missing or unmapped: …".
+  without — Lena, 2026-12-23; U4 was required before), and in `reference_lists` X2 (the
+  deadline registry), X3, X4 and the taxonomy. The route and the library path both refuse
+  with "The following input field(s) were missing or unmapped: …".
+- **One `reference_lists` object, no `settings`** (Lena, 2026-12-23, both services):
+  `ReferenceLists` extends `TenantSettings`, so the context fields (X1–X11 here) sit beside
+  the taxonomy and the lists; `_Run.settings` and `_Run.refs` are that one object, and the
+  engine still takes it as `TenantSettings`. A `settings` key is refused with a 422 naming
+  `reference_lists` (`requests.settings_moved`, on a run and on a revision).
+- **The deadline registry is complaints' shape** (`SlaClass`, required here, 2026-12-23):
+  a case's class is the one listing its severity, else the one class listing none (every
+  other case). It replaced the single `timeliness_target_working_days`; the printed target
+  and the framework indicators measured from timestamps read it, a working day being the
+  calendar's working hours as before. `kpi_target_pct` is carried, not printed yet.
 - **Every other column is optional — CDA's method** (`engine/gaps.py`). The key is the
   column: in no record → *not supplied*, blank in every record → *empty*. A table whose
   every column (`TABLE_DEPENDENCIES`) is missing has a gap in `metrics.DATA_GAPS`; the
@@ -99,8 +109,8 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   section whose every table (`SECTION_TABLES`, core ones included) has one kind of gap
   prints as one note. Not a column (transactions, satisfaction) → `METRIC_GAPS` as before.
 - **The comparison is CDA's shape**: `comparison` (a previous `snapshot`, pre-aggregated)
-  + `options.comparison_basis` (no default; X12 left the settings). `history` and
-  `settings.comparison_basis` are refused with a 422 naming the replacement. The engine
+  + `options.comparison_basis` (no default; X12 left the context fields). `history` and
+  a `comparison_basis` in the reference lists are refused with a 422 naming the replacement. The engine
   computes `COMPARISON.changes` (`compute.comparison_changes`: `{current, baseline,
   change, change_pct}`, only what both periods measured); they ride on
   `sections.executive_summary.changes` and in `previous_period.changes` to the writer,
@@ -131,6 +141,13 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   (`localize.STAND_INS`), never the Arabic; an English field left with Arabic is retried
   once, then emptied. One `english_tables_withheld` warning, `{family: [names]}`;
   `english_export_unavailable` now means only that the translation failed.
+  **The other direction** (Lena, 2026-12-23): a catalogue entry may be `{en?, ar?}`;
+  `Localizer.arabic` names a value recorded in English from the tenant's `ar`, its own
+  Arabic half, or a recognised channel's platform name, in that order. One with none
+  withholds its table/chart from the Arabic report (recorded-value families only; the
+  `outputs` assembly withholds nothing), its narrative fields join the absent ones
+  (`_Run._absent`), the Arabic writer sees `STAND_INS_AR`, and `arabic_tables_withheld`
+  names it. Both services.
 - **Overlaps in `pipeline._run`**, which reads as the list of stages; each stage is a
   method of `pipeline._Run`, the run's state, and `_English` holds the translation
   side. The analysis runs in the background from stage 3, and FAQ detection beside it
@@ -238,8 +255,8 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   2026-12-22): propose with `instruction` (a before/after patch, no document), rebuild
   without (Word + report JSON under a fresh run id, no call). **Grounded in the run, never
   re-analysed**: the caller sends back the bundle's `period`, `metrics`, `narratives` and
-  `revision_basis` (`models/basis.py`, built by `_Run.basis`) with the run's settings,
-  reference lists, options and entity; `_Run.restore` rebuilds the finished run from them,
+  `revision_basis` (`models/basis.py`, built by `_Run.basis`) with the run's reference
+  lists, options and entity; `_Run.restore` rebuilds the finished run from them,
   and an unchanged report rebuilds to the identical report JSON (`tests/test_revision.py`
   pins it). **Answered on the POST** (`NOVEINQ_REVISE_BUDGET_SEC`, 200 s), not a job. The
   Arabic is revised (`narratives/revision.py`, one call + one corrective retry for figures
@@ -264,7 +281,7 @@ reviewed labels — re-measure before changing them, and keep any new example re
 
 ### Testing
 
-`cd noveintel-inquiries && uv run pytest` — 664 tests, no network. `tests/fakes.py`
+`cd noveintel-inquiries && uv run pytest` — 701 tests, no network. `tests/fakes.py`
 answers every model call by tool name; `tests/fixtures/adpf_q2_2026_labels.json.gz` is
 the labelled ADPF master (labels and structured columns only), against which
 `tests/test_engine.py` reproduces the Full Report Prompt's worked example exactly.
@@ -348,7 +365,7 @@ on the open points are in the code where they apply.
 
 ### Testing
 
-`cd noveintel-complaints && uv run pytest` — 625 tests, no network.
+`cd noveintel-complaints && uv run pytest` — 653 tests, no network.
 `tests/fixtures/reference_{2025,q1_2026}_labels.json.gz` are the BO's redacted exports
 joined to the delivered workbooks' categories — structured columns only, resolution
 reduced to its keywords (`scripts/make_reference_fixtures.py <3-References>` rebuilds
@@ -472,7 +489,7 @@ truncation — logged), `retry` (the only retry layer; 10 s floor for 429s),
   field mapping. Code, prompts, outputs, tests, scripts and fixtures name the thing
   instead ("root-cause extraction", not its code). `tests/test_package_ids.py` (identical
   in both services) scans every line, with no allow-list.
-- A contract change (records, settings, reference lists, bundle) → update
+- A contract change (records, reference lists, options, bundle) → update
   `docs/schema.md` and `docs/api.md` in the same change.
 - A change shared by both services (the Core42 layer, the job layer, storage) → change
   both in the same commit; the copies must not diverge.

@@ -44,8 +44,9 @@ def _records(adpf_labelled, n=60, labels=False):
 def _request(adpf_labelled, **overrides):
     body = {
         "records": _records(adpf_labelled),
-        "settings": {**SETTINGS, "root_cause_extraction": True, "frameworks": [{"id": "entity_process_kpi"}, {"id": "tamm_contact_centre"}]},
         "reference_lists": {
+            **SETTINGS, "root_cause_extraction": True,
+            "frameworks": [{"id": "entity_process_kpi"}, {"id": "tamm_contact_centre"}],
             "taxonomy": adpf_taxonomy(),
             "transactions": json.loads((FIXTURES / "adpf_q2_2026_transactions.json").read_text(encoding="utf-8")),
             "faq_catalogue": [{"question_ar": "كيف يمكنني ضم مدة خدمة سابقة", "main_service": "ضم الخدمة السابقة"}],
@@ -290,7 +291,7 @@ class TestWarningsAndRules:
 
     def test_root_cause_extraction_off_has_no_root_cause_sections(self, adpf_labelled, gateway, tmp_path):
         request = _request(adpf_labelled)
-        request.settings.root_cause_extraction = False
+        request.reference_lists.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
         keys = [s["key"] for s in bundle.report[Language.AR]["sections"]]
         assert "root_causes" not in keys and "BUNDLE" not in bundle.metrics
@@ -467,7 +468,7 @@ class TestSectionSelection:
 
     def test_root_cause_sections_without_root_cause_extraction_are_omitted_with_a_warning(self, adpf_labelled, gateway, tmp_path):
         request = _request(adpf_labelled, options={"sections": _only("executive_summary", "root_causes", "service_focus")})
-        request.settings.root_cause_extraction = False
+        request.reference_lists.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
         assert self._keys(bundle) == ["executive_summary", "methodology"]
         warning = next(w for w in bundle.warnings if w.code == "section_omitted" and "sections" in (w.detail or {}))
@@ -477,7 +478,7 @@ class TestSectionSelection:
     def test_without_root_cause_extraction_the_numbers_close_up(self, adpf_labelled, gateway, tmp_path):
         """Root-cause extraction off is the report's configuration, not a hidden section: no gap for 02–03."""
         request = _request(adpf_labelled, options={"include_english": False})
-        request.settings.root_cause_extraction = False
+        request.reference_lists.root_cause_extraction = False
         bundle, _ = _run(request, tmp_path)
         assert [s["id"] for s in bundle.report[Language.AR]["sections"] if s["id"].isdigit()] == ["01", "02", "03"]
 

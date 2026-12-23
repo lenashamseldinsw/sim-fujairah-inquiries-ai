@@ -165,9 +165,9 @@ class TestCreateRoute:
         assert "id" not in error["detail"]["fields"][0]
         assert client.runner.submitted == []
 
-    def test_settings_and_reference_lists_have_defaults(self, client, request_body):
+    def test_reference_lists_have_defaults(self, client, request_body):
         """Every X field and the categories default (BO v1.1): only columns are required."""
-        assert "settings" not in request_body and "reference_lists" not in request_body
+        assert "reference_lists" not in request_body
         response = client.post("/v1/complaints", json=request_body)
         assert response.status_code == 202
 

@@ -339,8 +339,8 @@ async def revise_report_section(
     changing it. It answers on the POST, not as a job.
 
     **Send back the run.** The bundle's ``period``, ``metrics``, ``narratives`` and
-    ``revision_basis``, unchanged, with the ``settings``, ``reference_lists``,
-    ``options`` and ``entity`` the run was made with — no records. The revision is held
+    ``revision_basis``, unchanged, with the ``reference_lists``, ``options`` and
+    ``entity`` the run was made with — no records. The revision is held
     to those figures, the ones the report printed: nothing is re-analysed.
 
     **Send ``instruction`` to get a proposal.** ``proposal`` carries, per language, each
@@ -460,7 +460,7 @@ def _estimate(request: GenerateComplaintsReportRequest) -> int | None:
     count = len(request.records)
     if not count:
         return None
-    per_case = 0.45 if request.settings.root_cause_extraction else 0.25
+    per_case = 0.45 if request.reference_lists.root_cause_extraction else 0.25
     seconds = _BASE_SECONDS + count * per_case
     if not request.options.include_english:
         seconds -= 30

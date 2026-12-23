@@ -66,9 +66,10 @@ uv run pytest                                                # 413 tests, no net
   "records":   [ { "case_id": "260630-7987523", "description": "…", "resolution_text": "…",
                    "case_type": "Information - معلومات", "opened_datetime": "2026-06-30T23:37:48",
                    "channel": "Phone", "sla_status": "🟢 Green", "crm_service": "…" } ],
-  "settings":  { "timeliness_target_working_days": 2, "timeliness_framework": "entity_process_kpi",
-                 "case_type_scope": "inquiries_and_service_requests", "root_cause_extraction": true },
-  "reference_lists": { "taxonomy": { "main_services": [ "…" ] } },
+  "reference_lists": { "deadline_registry": [ { "key": "all", "name_ar": "جميع الحالات", "target": 2, "unit": "working_days" } ],
+                       "timeliness_framework": "entity_process_kpi",
+                       "case_type_scope": "inquiries_and_service_requests", "root_cause_extraction": true,
+                       "taxonomy": { "main_services": [ "…" ] } },
   "comparison": { "label_ar": "الربع الأول 2026", "total_cases": 11799, "within_deadline_pct": 98.8 },
   "entity":    { "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund" },
   "options":   { "include_english": true, "comparison_basis": "previous_period",
@@ -83,10 +84,12 @@ uv run pytest                                                # 413 tests, no net
   *folded* spelling (ه/ة, hamza, spaces, underscores, case — R4). Records may also carry
   **frozen labels** (`label_main_service`, `label_root_cause`, …) settled by the review
   queue; the classifier never overwrites them.
-- **`settings`** — the context fields X1–X12 with the Prerequisites §2.3 defaults.
-- **`reference_lists`** — the tenant's own taxonomy (required; there are no built-in
-  presets), and optionally the FAQ catalogue,
-  transaction volumes and their crosswalk, the service guidebook and the confirmed umbrella set.
+- **`reference_lists`** — the tenant's whole configuration, in one object: the context
+  fields X1–X11 with the Prerequisites §2.3 defaults (the deadline registry, the
+  timeliness framework and the case-type scope required), the tenant's own taxonomy
+  (required; there are no built-in presets), and optionally the FAQ catalogue,
+  transaction volumes and their crosswalk, the service guidebook and the confirmed
+  umbrella set. There is no separate `settings` object.
 - **`comparison`** — the baseline for the comparison (R9), CDA's shape: the previous
   run's `snapshot`, sent back as it came, with `options.comparison_basis` saying what it
   is (`previous_period` or `same_period_last_year`). The engine works out every change;
@@ -96,13 +99,13 @@ uv run pytest                                                # 413 tests, no net
   locked.
 
 **Required inputs** — the columns classification cannot run without, U1 `case_id`, U2
-`description`, U3 `resolution_text`, U9 `opened_datetime`; the settings X2, X3, X4; and
-the taxonomy. A request
+`description`, U3 `resolution_text`, U9 `opened_datetime`; and in the reference lists
+X2, X3, X4 and the taxonomy. A request
 missing any of them is refused before a job starts:
 
 ```json
 { "error": { "code": "missing_required_columns",
-  "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), settings.case_type_scope (Case-type scope / …).",
+  "message": "The following input field(s) were missing or unmapped: resolution_text (الحل / Resolution), reference_lists.case_type_scope (Case-type scope / …).",
   "detail": { "fields": [ { "field": "resolution_text", "label": "الحل / Resolution" }, … ] } } }
 ```
 
@@ -156,7 +159,7 @@ code but never shown.
 noveintel_inquiries/
 ├── pipeline.py            entry points: validate_records, generate_report, revise_section; the run's stages
 ├── sections.py            the section registry: what each section needs, prints and reads
-├── models/                the contract: columns, records, settings, reference lists,
+├── models/                the contract: columns, records, reference lists (context fields + lists),
 │                          narratives, bundle. Every layer builds on it
 ├── api/                   app, routes, deps, errors — the HTTP layer
 ├── engine/                LAYER 1 — parse (ingest rules, redaction), compute (every key),

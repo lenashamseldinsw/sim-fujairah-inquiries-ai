@@ -3,7 +3,9 @@ Reference lists and the comparison baseline — what a run reads besides the cas
 
 The Domain Definition Sheet §7 routes these to Module 03's reference-list amendment
 (OCL). Until that store exists the platform sends them on the request, like the
-identity pack.
+identity pack. ``reference_lists`` is the tenant's whole configuration: the context
+fields (``TenantSettings`` — the deadline registry, the timeliness framework, the
+case-type scope, the thresholds, …), which it extends, and the lists below.
 
 * **taxonomy** — *required*, per tenant. The service catalogue: main services and the
   sub-classifications under each, with assignment signals, edge cases, worked
@@ -30,6 +32,8 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from .settings import TenantSettings
 
 __all__ = [
     "FaqEntry",
@@ -219,8 +223,9 @@ class UmbrellaSet(BaseModel):
     umbrellas: list[Umbrella] = Field(default_factory=list)
 
 
-class ReferenceLists(BaseModel):
-    """The tenant's reference lists for this run."""
+class ReferenceLists(TenantSettings):
+    """The tenant's reference lists for this run: the context fields (``TenantSettings``)
+    and the lists, in one object."""
 
     taxonomy: Taxonomy | None = Field(
         default=None,

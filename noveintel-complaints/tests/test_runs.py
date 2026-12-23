@@ -26,7 +26,7 @@ class TestLedgerPerRun:
     def test_overlapping_runs_count_only_their_own_calls(self, analysis_request, gateway):
         alone = asyncio.run(pipeline.generate_report(analysis_request)).usage.calls
         bigger = analysis_request.model_copy(deep=True)
-        bigger.settings.root_cause_extraction = True
+        bigger.reference_lists.root_cause_extraction = True
 
         alone_bigger = asyncio.run(pipeline.generate_report(bigger)).usage.calls
 

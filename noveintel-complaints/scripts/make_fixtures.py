@@ -107,8 +107,7 @@ def body(records: list[dict[str, Any]], args: argparse.Namespace, **options: Any
     sections = {k: {"show": True} for k in ("customer_journey", "digital_gaps", "ai_use_cases")} if args.optional else None
     return {
         "records": records,
-        "settings": {"root_cause_extraction": args.root_causes},
-        "reference_lists": references,
+        "reference_lists": {"root_cause_extraction": args.root_causes, **references},
         "entity": {"name_ar": args.entity_ar, "name_en": args.entity_en},
         "options": {"language": "ar", "include_english": False, **({"sections": sections} if sections else {}), **options},
     }

@@ -24,8 +24,10 @@ def adpf_taxonomy() -> dict[str, Any]:
     no built-in presets). Signals, edge cases, examples and recurring situations included."""
     return json.loads((FIXTURES / "taxonomy_adpf_codebook_v1.json").read_text(encoding="utf-8"))
 
+# The required context fields — sent inside reference_lists, beside the taxonomy.
 SETTINGS: dict[str, Any] = {
-    "timeliness_target_working_days": 2,
+    "deadline_registry": [{"key": "all", "name_ar": "جميع الحالات", "name_en": "All cases",
+                           "target": 2, "unit": "working_days"}],
     "timeliness_framework": "entity_process_kpi",
     "case_type_scope": "inquiries_and_service_requests",
 }
@@ -82,8 +84,7 @@ def request_body(record_dicts, entity) -> dict[str, Any]:
     """A ready-to-POST body."""
     return {
         "records": record_dicts,
-        "settings": dict(SETTINGS),
-        "reference_lists": {"taxonomy": adpf_taxonomy()},
+        "reference_lists": {**SETTINGS, "taxonomy": adpf_taxonomy()},
         "entity": entity.model_dump(exclude_none=True),
         "options": {"include_english": False},
     }

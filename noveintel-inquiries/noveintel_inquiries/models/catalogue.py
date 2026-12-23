@@ -1,5 +1,6 @@
 """
-The tenant's EN/AR value catalogue — CDA's ``TenantCatalogue``, with this module's families.
+The tenant's EN/AR value catalogue — CDA's ``TenantCatalogue``, with this module's families
+and the Arabic names the platform's value-names screen collects.
 
 The report prints two kinds of name. *Platform vocabulary* (contact types, timeliness
 and outcome labels, the channels the platform recognises, months) has a fixed English
@@ -15,6 +16,15 @@ that prints a name with no English is withheld from the English report with a no
 the Arabic report is unchanged — and the bundle's ``english_tables_withheld`` warning
 lists what to add, family by family.
 
+The other direction is the same rule. A recorded value in English (TAMM exports English
+channel values) prints in the Arabic report under the Arabic name the tenant gives here;
+without one it keeps its own Arabic half, or the platform's name for a channel it
+recognises, and otherwise has none: the Arabic report withholds the table that prints it
+with a note, and leaves out the narrative that describes it.
+
+An entry is CDA's string — the English name — or ``{"en": …, "ar": …}`` with either or
+both. A tenant's Arabic name comes before the platform's own channel names.
+
 Taxonomy names (``name_en`` on the taxonomy) and the SLA registry's ``name_en`` are not
 catalogue families: they travel with their own reference lists.
 """
@@ -22,9 +32,9 @@ from __future__ import annotations
 
 import unicodedata
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-__all__ = ["CATALOGUE_FAMILIES", "TenantCatalogue", "fold"]
+__all__ = ["CATALOGUE_FAMILIES", "TenantCatalogue", "ValueNames", "fold"]
 
 
 def fold(value: object) -> str:
@@ -45,47 +55,64 @@ CATALOGUE_FAMILIES: dict[str, tuple[str, ...]] = {
 }
 
 
+class ValueNames(BaseModel):
+    """A recorded value's names, in either language or both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    en: str | None = Field(default=None, description="The English name.")
+    ar: str | None = Field(default=None, description="The Arabic name — for a value recorded in English.")
+
+
+#: A catalogue entry: the English name (CDA's shape), or the names in either language.
+Entry = str | ValueNames
+
+
 class TenantCatalogue(BaseModel):
-    """English for each value the tenant records, by family.
+    """The names of each value the tenant records, by family.
 
     Keys are the values as they appear in the data; matching is whitespace-, case- and
-    NFC-insensitive. An entry with a blank English is ignored. A family left empty
-    withholds the tables that print its values from the English report.
+    NFC-insensitive. An entry is the English name, or ``{en, ar}``; a blank name is
+    ignored. A value with no English withholds the tables that print it from the English
+    report; a value recorded in English with no Arabic, from the Arabic report.
     """
 
-    services: dict[str, str] = Field(
+    services: dict[str, Entry] = Field(
         default_factory=dict,
         description="Recorded CRM service values (the service tag, ``crm_service``, and the CRM's main "
-        "service, ``crm_service_group``), mapped to English.",
+        "service, ``crm_service_group``), mapped to their names.",
     )
-    departments: dict[str, str] = Field(
-        default_factory=dict, description="Department values as recorded, mapped to English."
+    departments: dict[str, Entry] = Field(
+        default_factory=dict, description="Department values as recorded, mapped to their names."
     )
-    channels: dict[str, str] = Field(
+    channels: dict[str, Entry] = Field(
         default_factory=dict,
-        description="Channel values as recorded, mapped to English. Only needed for a channel "
-        "the platform does not recognise (phone, live chat, e-mail, … have fixed names).",
+        description="Channel values as recorded, mapped to their names. The platform names the channels it "
+        "recognises (phone, live chat, e-mail, …) in both languages; a name given here comes first.",
     )
-    statuses: dict[str, str] = Field(
+    statuses: dict[str, Entry] = Field(
         default_factory=dict,
-        description="Status values as recorded, mapped to English. Accepted for CDA's shape: "
+        description="Status values as recorded, mapped to their names. Accepted for CDA's shape: "
         "the report prints the platform's outcome names, never a recorded status.",
     )
-    severities: dict[str, str] = Field(
-        default_factory=dict, description="Severity values as recorded, mapped to English."
+    severities: dict[str, Entry] = Field(
+        default_factory=dict, description="Severity values as recorded, mapped to their names."
     )
-    staff: dict[str, str] = Field(
+    staff: dict[str, Entry] = Field(
         default_factory=dict,
-        description="Owner names as recorded, mapped to their English spelling — only "
+        description="Owner names as recorded, mapped to their spelling in the other language — only "
         "printed with agent-level reporting. Transliteration is the tenant's to give.",
     )
 
-    def lookup(self) -> dict[str, str]:
-        """Every mapping, flattened and keyed by folded value. Families say where a value
-        belongs for the caller and for the warning; a printed label carries no family."""
-        return {
-            fold(recorded): english.strip()
-            for family in CATALOGUE_FAMILIES
-            for recorded, english in getattr(self, family).items()
-            if str(english).strip()
-        }
+    def lookup(self, lang: str = "en") -> dict[str, str]:
+        """Every name in ``lang``, flattened and keyed by folded value. Families say where a
+        value belongs for the caller and for the warning; a printed label carries no family."""
+        out: dict[str, str] = {}
+        for family in CATALOGUE_FAMILIES:
+            for recorded, entry in getattr(self, family).items():
+                if isinstance(entry, str):   # CDA's shape: the English name
+                    entry = ValueNames(en=entry)
+                name = (getattr(entry, lang) or "").strip()
+                if name:
+                    out[fold(recorded)] = name
+        return out

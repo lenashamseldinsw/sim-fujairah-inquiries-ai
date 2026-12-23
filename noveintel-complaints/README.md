@@ -97,9 +97,9 @@ uv run pytest                                                # 414 tests, no net
                    "شدة الطلب": "طلب روتينى", "الحالة": "تم الموافقة على الحل", "نوع المكالمة": "شكاوى",
                    "تاريخ الإنشاء": "2025-04-21 10:22:23", "تاريخ إغلاق الطلب": "2025-04-25 08:10:35",
                    "إغلاق الطلب خلال الوقت المحدد": "نعم", "قناه تقديم الخدمة": "تطبيق الهاتف" } ],
-  "settings":  { "working_calendar": { "weekend_days": ["sat", "sun"],
-                                       "holidays": [{ "name": "National Day", "from": "2025-12-02", "to": "2025-12-03" }] } },
-  "reference_lists": { "taxonomy": { "categories": [ "…" ] },
+  "reference_lists": { "working_calendar": { "weekend_days": ["sat", "sun"],
+                                             "holidays": [{ "name": "National Day", "from": "2025-12-02", "to": "2025-12-03" }] },
+                       "taxonomy": { "categories": [ "…" ] },
                        "deadline_registry": [ { "key": "urgent", "name_ar": "عاجلة", "severity_values": ["طلب حرج"],
                                                 "target": 24, "unit": "calendar_hours", "kpi_target_pct": 100 } ],
                        "status_values": { "تم الموافقة على الحل": "approved", "طلب مرفوض": "rejected" },
@@ -117,8 +117,9 @@ uv run pytest                                                # 414 tests, no net
   labels** (`label_category`, `label_contact_type`, …); the classifier never overwrites
   them. Identity columns — and *resolved by*, which names staff — redact their own row's
   text and are dropped (R3).
-- **`settings`** — X1–X16, every one with its default (see `docs/schema.md`).
-- **`reference_lists`** — the tenant's complaint categories (none sent: the platform's
+- **`reference_lists`** — the tenant's whole configuration, in one object (there is no
+  separate `settings` object): the context fields X1–X16, every one with its default
+  (see `docs/schema.md`), the tenant's complaint categories (none sent: the platform's
   neutral set — there are no client presets), the deadline registry, the status values
   and the rejection keywords, and optionally the published FAQ catalogue, the service guidebook and the confirmed umbrellas. Without the registry
   timeliness reads "not available"; without the status values so do the handling outcome
@@ -186,8 +187,8 @@ deep-reviewed cases.
 noveintel_complaints/
 ├── pipeline.py            entry points: validate_records, generate_report, revise_section; the run's stages
 ├── sections.py            the section registry: core and optional sections, what each needs and prints
-├── models/                the contract: columns, records, settings (the SLA registry), reference
-│                          lists (the categories), narratives, bundle
+├── models/                the contract: columns, records, reference lists (context fields,
+│                          the categories and the SLA registry), narratives, bundle
 ├── api/                   app, routes, deps, errors — the HTTP layer
 ├── engine/                LAYER 1 — parse, handling (D9–D12, the working calendar), compute,
 │                          taxonomy (categories), wording, localize, redact
@@ -285,7 +286,7 @@ columns and the delivered category only — no free text.
 ## Known limitations
 
 - **No public holidays by default.** The default calendar is Monday to Friday with no
-  holidays; a tenant sends its own in `settings.working_calendar.holidays`, and the
+  holidays; a tenant sends its own in `reference_lists.working_calendar.holidays`, and the
   methodology notes when none were supplied. The BO is adding the reference tenant's
   2025–2026 list.
 - **The hand-over to Domain 03 is not built**: mis-routed contacts are counted and listed.

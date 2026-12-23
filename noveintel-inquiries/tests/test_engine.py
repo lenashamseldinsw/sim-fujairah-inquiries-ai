@@ -12,6 +12,7 @@ import json
 from collections import defaultdict
 
 import pytest
+from pydantic import ValidationError
 
 from noveintel_inquiries.models import InquiryRecord, ReferenceLists, Taxonomy, TenantSettings, TransactionRow
 from noveintel_inquiries.models.columns import COLUMNS, LABEL_COLUMNS, SENSITIVE_COLUMNS
@@ -288,6 +289,72 @@ class TestFrameworks:
         run = parse_records([InquiryRecord.model_validate(r) for r in rows], settings)
         acceptance = next(i for i in evaluate_frameworks(run.cases, settings, set(run.log.columns_mapped)) if i["key"] == "acceptance")
         assert acceptance["status"] == "computed" and acceptance["value_pct"] == 50.0
+
+
+class TestDeadlineRegistry:
+    """The deadline registry: a case's class from its severity, its deadline in the class's unit."""
+
+    _ROWS = [  # Monday 08:00 openings, closed Monday 10:00 (2 working hours) or Wednesday 10:00
+        {"case_id": "1", "case_type": "استفسار", "severity": "عاجل", "opened_datetime": "2026-06-08T08:00:00",
+         "closed_datetime": "2026-06-08T10:00:00"},
+        {"case_id": "2", "case_type": "استفسار", "severity": "عاجل", "opened_datetime": "2026-06-08T08:00:00",
+         "closed_datetime": "2026-06-10T10:00:00"},
+        {"case_id": "3", "case_type": "استفسار", "severity": "عادي", "opened_datetime": "2026-06-08T08:00:00",
+         "closed_datetime": "2026-06-10T10:00:00"},
+        {"case_id": "4", "case_type": "استفسار", "opened_datetime": "2026-06-08T08:00:00",
+         "closed_datetime": "2026-06-08T10:00:00"},
+    ]
+
+    def _timeliness(self, registry):
+        settings = _settings(deadline_registry=registry)
+        run = parse_records([InquiryRecord.model_validate(r) for r in self._ROWS], settings)
+        frameworks = evaluate_frameworks(run.cases, settings, set(run.log.columns_mapped))
+        return next(i for i in frameworks if i["key"] == "timeliness")
+
+    def test_each_severity_has_its_own_deadline(self):
+        ind = self._timeliness([
+            {"key": "urgent", "name_ar": "عاجل", "name_en": "Urgent", "severity_values": [" عاجل "],
+             "target": 4, "unit": "working_hours"},
+            {"key": "normal", "name_ar": "عادي", "name_en": "Normal", "severity_values": ["عادي"],
+             "target": 3, "unit": "working_days"},
+        ])
+        # Case 1 inside 4 working hours, case 2 past them, case 3 inside 3 days; case 4 has no class.
+        assert (ind["numerator"], ind["denominator"], ind["value_pct"]) == (2, 3, 66.7)
+        assert ind["target_en"] == "Urgent: 4 working hours, Normal: 3 working days"
+        assert ind["target_ar"] == "عاجل: 4 ساعة عمل، عادي: 3 أيام عمل"
+
+    def test_a_class_without_severities_takes_every_other_case(self):
+        ind = self._timeliness([
+            {"key": "urgent", "name_ar": "عاجل", "severity_values": ["عاجل"], "target": 1, "unit": "calendar_hours"},
+            {"key": "all", "name_ar": "جميع الحالات", "target": 2, "unit": "working_days"},
+        ])
+        # Urgent (1 calendar hour): cases 1 and 2 late. Cases 3 and 4 fall to the 2-day class (16
+        # working hours): case 3 took 18.5 — late; case 4 took 2 — on time.
+        assert (ind["numerator"], ind["denominator"]) == (1, 4)
+
+    def test_one_working_day_class_prints_as_before(self):
+        settings = _settings()
+        assert (settings.deadline_label("ar"), settings.deadline_label("en")) == ("يومان عمل", "2 working days")
+        ind = self._timeliness(SETTINGS["deadline_registry"])
+        assert (ind["target_ar"], ind["target_en"]) == ("2 يوم عمل", "2 working days")
+
+    def test_a_framework_target_overrides_the_registry(self):
+        settings = _settings(frameworks=[{"id": "entity_process_kpi", "targets": {"timeliness_working_days": 1}}])
+        run = parse_records([InquiryRecord.model_validate(r) for r in self._ROWS], settings)
+        ind = next(i for i in evaluate_frameworks(run.cases, settings, set(run.log.columns_mapped)) if i["key"] == "timeliness")
+        assert (ind["numerator"], ind["denominator"], ind["target_en"]) == (2, 4, "1 working days")
+
+    def test_the_registry_is_checked(self):
+        with pytest.raises(ValidationError, match="its own key"):
+            _settings(deadline_registry=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "working_days"},
+                                         {"key": "a", "name_ar": "ب", "target": 2, "unit": "working_days"}])
+        with pytest.raises(ValidationError, match="only one class may leave severity_values empty"):
+            _settings(deadline_registry=[{"key": "a", "name_ar": "أ", "target": 1, "unit": "working_days"},
+                                         {"key": "b", "name_ar": "ب", "target": 2, "unit": "working_days"}])
+
+    def test_the_old_target_is_refused_with_its_replacement(self):
+        with pytest.raises(ValidationError, match="replaced by reference_lists.deadline_registry"):
+            _settings(timeliness_target_working_days=2)
 
 
 class TestPct:

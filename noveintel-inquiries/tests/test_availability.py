@@ -180,6 +180,6 @@ def test_the_request_model_still_reads_a_record_without_optional_keys(record_dic
     from .conftest import SETTINGS, adpf_taxonomy
 
     rows = [{k: r[k] for k in ("case_id", "description", "resolution_text", "opened_datetime")} for r in record_dicts]
-    GenerateInquiriesReportRequest.model_validate({"records": rows, "settings": dict(SETTINGS),
-                                                   "reference_lists": {"taxonomy": adpf_taxonomy()},
+    GenerateInquiriesReportRequest.model_validate({"records": rows,
+                                                   "reference_lists": {**SETTINGS, "taxonomy": adpf_taxonomy()},
                                                    "entity": entity.model_dump(exclude_none=True)})

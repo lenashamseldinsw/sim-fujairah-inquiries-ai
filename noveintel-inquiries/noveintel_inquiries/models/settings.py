@@ -1,9 +1,11 @@
 """
-Tenant settings — the Domain Definition Sheet's context fields.
+The Domain Definition Sheet's context fields — the single-value part of the reference lists.
 
 The Domain Admin fills these in the Builder's data home; the platform sends them on
-every run. Three are **required** by the definition — the timeliness target, the
-timeliness framework and the case-type scope — and a request without them
+every run inside ``reference_lists``, beside the taxonomy and the other lists
+(``ReferenceLists`` extends ``TenantSettings``; there is no separate ``settings`` object).
+Four are **required** by the definition — the deadline registry, the timeliness
+framework and the case-type scope here, and the taxonomy — and a request without them
 is refused with ``missing_required_columns``, naming each one, exactly as a missing
 required column is. The schema marks them optional only so that one check can name
 every missing field in one answer rather than pydantic reporting them one by one.
@@ -37,6 +39,8 @@ __all__ = [
     "WorkingHours",
     "REQUIRED_SETTINGS",
     "DEFAULT_DEFLECTABLE_BUNDLES",
+    "SlaClass",
+    "SlaUnit",
 ]
 
 
@@ -96,7 +100,8 @@ class FrameworkSelection(BaseModel):
 
     Targets are tenant values — the brief fixes none. Omitted targets take the
     registry default the entity's process document states (acceptance 120 minutes,
-    classification 16 working hours, timeliness = the timeliness target in working days).
+    classification 16 working hours); timeliness and resolution default to the
+    deadline registry.
     """
 
     id: FrameworkId
@@ -108,6 +113,53 @@ class FrameworkSelection(BaseModel):
             "timeliness_working_days, pending_working_days."
         ),
     )
+
+
+class SlaUnit(StrEnum):
+    """How a deadline class's target is counted."""
+
+    CALENDAR_HOURS = "calendar_hours"
+    WORKING_HOURS = "working_hours"
+    WORKING_DAYS = "working_days"
+
+
+
+class SlaClass(BaseModel):
+    """One row of the deadline registry: a severity group and its target — the
+    complaints service's shape."""
+
+    key: str = Field(min_length=1, description="Stable id, e.g. 'all' or 'urgent'.")
+    name_ar: str
+    name_en: str | None = None
+    severity_values: list[str] = Field(
+        default_factory=list,
+        description="The recorded severity values (``severity``) that belong to this class, matched on the "
+        "folded spelling. Left empty, the class takes every case no other class lists — so a one-row "
+        "registry with none applies to every case (ADPF: one row, 2 working days). At most one class "
+        "may leave it empty; with none, a severity no class lists has no deadline.",
+    )
+    target: float = Field(gt=0, description="The resolution target, in ``unit``.")
+    unit: SlaUnit
+    kpi_target_pct: float = Field(
+        default=100.0, gt=0, le=100,
+        description="The share of cases that must close within the target. Carried with the registry; "
+        "the inquiries report prints no per-class compliance yet.",
+    )
+
+    def label(self, lang: str) -> str:
+        """The target as the report prints it: «يومان عمل», «4 ساعة عمل», "2 working days"."""
+        whole = int(self.target) if float(self.target).is_integer() else self.target
+        if lang == "en":
+            noun = {SlaUnit.CALENDAR_HOURS: "hour", SlaUnit.WORKING_HOURS: "working hour",
+                    SlaUnit.WORKING_DAYS: "working day"}[self.unit]
+            return f"{whole} {noun}{'s' if whole != 1 else ''}"
+        if self.unit is SlaUnit.WORKING_DAYS:
+            if whole == 1:
+                return "يوم عمل واحد"
+            if whole == 2:
+                return "يومان عمل"
+            return f"{whole} أيام عمل" if isinstance(whole, int) and whole <= 10 else f"{whole} يوم عمل"
+        return f"{whole} {'ساعة عمل' if self.unit is SlaUnit.WORKING_HOURS else 'ساعة'}"
 
 
 # Prerequisites §2.3: Procedures · Eligibility · Values · Payment dates · Locations.
@@ -265,11 +317,11 @@ class TenantSettings(BaseModel):
         description="Source system / نظام المصدر, e.g. 'TAMM CRM'. Printed in the "
         "introduction and the methodology sources table.",
     )
-    timeliness_target_working_days: float | None = Field(
-        default=None,
-        gt=0,
-        description="**Required.** Timeliness target in working days "
-        "(ADPF: 2). Used for the SLA labels and timestamp-based timeliness.",
+    deadline_registry: list[SlaClass] | None = Field(
+        default=None, min_length=1,
+        description="**Required.** The deadline classes: one per severity group, each with its target, "
+        "unit and KPI target (ADPF: one row for every case, 2 working days). The printed timeliness "
+        "target, and the framework indicators measured from timestamps.",
     )
     timeliness_framework: TimelinessFramework | None = Field(
         default=None,
@@ -375,15 +427,30 @@ class TenantSettings(BaseModel):
     def _basis_moved(cls, data: Any) -> Any:
         # Refused rather than ignored, so a caller still sending it learns where it went.
         if isinstance(data, dict) and "comparison_basis" in data:
-            raise ValueError("settings.comparison_basis moved to options.comparison_basis, beside the "
+            raise ValueError("comparison_basis moved to options.comparison_basis, beside the "
                              "comparison baseline it describes.")
         if isinstance(data, dict) and "public_holidays" in data:
-            raise ValueError("settings.public_holidays moved to settings.working_calendar.holidays, as "
+            raise ValueError("public_holidays moved to reference_lists.working_calendar.holidays, as "
                              "{name, from, to} entries.")
         if isinstance(data, dict) and isinstance(data.get("working_calendar"), str):
-            raise ValueError("settings.working_calendar is an object: {weekend_days, working_hours, holidays} "
+            raise ValueError("reference_lists.working_calendar is an object: {weekend_days, working_hours, holidays} "
                              "— e.g. {\"weekend_days\": [\"sat\", \"sun\"]} for a Monday-to-Friday week.")
+        if isinstance(data, dict) and "timeliness_target_working_days" in data:
+            raise ValueError("timeliness_target_working_days was replaced by reference_lists.deadline_registry: "
+                             "[{\"key\": \"all\", \"name_ar\": \"جميع الحالات\", \"target\": 2, "
+                             "\"unit\": \"working_days\"}] is the same 2-working-day target for every case.")
         return data
+
+    @field_validator("deadline_registry")
+    @classmethod
+    def _registry(cls, value: list[SlaClass] | None) -> list[SlaClass] | None:
+        keys = [c.key for c in value or []]
+        if len(set(keys)) != len(keys):
+            raise ValueError("deadline_registry: each class needs its own key.")
+        if sum(1 for c in value or [] if not c.severity_values) > 1:
+            raise ValueError("deadline_registry: only one class may leave severity_values empty "
+                             "(it takes every case no other class lists).")
+        return value
 
     @field_validator("umbrella_count_range")
     @classmethod
@@ -431,6 +498,14 @@ class TenantSettings(BaseModel):
         chosen = mapping.get(self.timeliness_framework or TimelinessFramework.OTHER)
         return [FrameworkSelection(id=chosen)] if chosen else []
 
+    def deadline_label(self, lang: str) -> str:
+        """The registry's targets as the report prints them: one class alone, several by name."""
+        registry = self.deadline_registry or []
+        if len(registry) == 1:
+            return registry[0].label(lang)
+        sep = ", " if lang == "en" else "، "
+        return sep.join(f"{(c.name_en or c.key) if lang == 'en' else c.name_ar}: {c.label(lang)}" for c in registry)
+
     def deflectable(self) -> list[str]:
         if self.deflectable_bundles is not None:
             return list(self.deflectable_bundles)
@@ -439,7 +514,7 @@ class TenantSettings(BaseModel):
 
 # The required context fields, by field name → label.
 REQUIRED_SETTINGS: dict[str, str] = {
-    "timeliness_target_working_days": "Timeliness target (working days) / مستهدف زمن الاستجابة",
+    "deadline_registry": "Deadline registry / سجل المهل",
     "timeliness_framework": "Timeliness framework / إطار الالتزام الزمني",
     "case_type_scope": "Case-type scope / نطاق أنواع الحالات",
 }

@@ -159,8 +159,9 @@ T: dict[str, dict[str, str]] = {
     "ap_registry": {"ar": "سجل مستويات الخدمة المعتمد", "en": "The SLA registry used"},
     "ap_fields": {"ar": "الحقول المُحلَّلة", "en": "Analysed fields"},
     "data_note": {"ar": "ملاحظة البيانات", "en": "Data note"},
-    # A table withheld from the English report: a name it prints has no English (platform ruling, 2026-11-24).
-    "note_names_withheld": {"ar": "يظهر هذا الجدول في التقرير العربي فقط، لعدم توفر أسماء باللغة الإنجليزية لبنوده.",
+    # A table withheld from one report: a name it prints has no name in that language (platform ruling,
+    # 2026-11-24; the Arabic side, 2026-12-23).
+    "note_names_withheld": {"ar": "يظهر هذا الجدول في التقرير الإنجليزي فقط، لعدم توفر أسماء باللغة العربية لبنوده.",
                             "en": "This table appears in the Arabic report only, because English names have not been "
                                   "provided for its entries."},
     # A table (or a whole section) an optional column left empty: in place of the table

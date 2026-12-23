@@ -3,7 +3,9 @@ Reference lists and the comparison baseline — what a run reads besides the cas
 
 The Domain Definition Sheet §7 routes these to Module 03's reference-list amendment
 (OCL). Until that store exists the platform sends them on the request, like the
-identity pack.
+identity pack. ``reference_lists`` is the tenant's whole configuration: the context
+fields (``TenantSettings`` — the framework, the thresholds, the working calendar, …),
+which it extends, and the lists below.
 
 * **taxonomy** — the complaint categories, the tenant's own. There are no client
   presets (BO, 2026-12-18): a request that sends none is classified into the platform's
@@ -34,7 +36,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .settings import SlaClass, StatusVocabulary
+from .settings import SlaClass, StatusVocabulary, TenantSettings
 
 __all__ = [
     "ComplaintCategory",
@@ -196,8 +198,9 @@ class UmbrellaSet(BaseModel):
     umbrellas: list[Umbrella] = Field(default_factory=list)
 
 
-class ReferenceLists(BaseModel):
-    """The tenant's reference lists for this run."""
+class ReferenceLists(TenantSettings):
+    """The tenant's reference lists for this run: the context fields (``TenantSettings``)
+    and the lists, in one object."""
 
     taxonomy: ComplaintTaxonomy | None = Field(
         default=None,

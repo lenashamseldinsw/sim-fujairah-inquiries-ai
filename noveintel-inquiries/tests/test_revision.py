@@ -31,7 +31,7 @@ from .conftest import FIXTURES
 from .test_pipeline import _request
 
 _BUNDLE_PARTS = ("period", "metrics", "narratives", "revision_basis")
-_RUN_INPUTS = {"settings", "reference_lists", "options", "entity"}
+_RUN_INPUTS = {"reference_lists", "options", "entity"}
 
 
 def _labelled():

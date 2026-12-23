@@ -308,7 +308,7 @@ def validate_records(request: GenerateInquiriesReportRequest) -> dict[str, Any]:
     _tolerate_arabic_output()
     check_inputs(request)
     period = resolve_period(request)
-    parsed = parse_records(request.records, request.settings,
+    parsed = parse_records(request.records, request.reference_lists,
                            (request.entity.name_ar, request.entity.name_en, request.entity.name_short or ""))
     return {
         "total_cases": parsed.log.in_scope_total,
@@ -316,7 +316,7 @@ def validate_records(request: GenerateInquiriesReportRequest) -> dict[str, Any]:
         "parse_log": parsed.log.as_dict(),
         "taxonomy": request.reference_lists.taxonomy if isinstance(request.reference_lists.taxonomy, str)
         else (request.reference_lists.taxonomy.id or "tenant catalogue"),
-        "root_cause_extraction": request.settings.root_cause_extraction,
+        "root_cause_extraction": request.reference_lists.root_cause_extraction,
     }
 
 
@@ -358,7 +358,7 @@ async def generate_report(
     language = request.options.language
     logger.info("[%s] Starting an inquiries run: %d records, %s, english=%s, root causes=%s.",
                 run_id, len(request.records), period.label_en, request.options.include_english,
-                request.settings.root_cause_extraction)
+                request.reference_lists.root_cause_extraction)
 
     with tempfile.TemporaryDirectory(prefix=f"inquiries-{run_id}-") as tmp:
         workdir = Path(tmp)
@@ -504,8 +504,10 @@ class _Run:
     def __init__(self, request: GenerateInquiriesReportRequest, run_id: str, period: Period, workdir: Path,
                  branding: dict[str, Any], progress: Callable[..., None] | None) -> None:
         self.request, self.run_id, self.period, self.workdir, self.branding = request, run_id, period, workdir, branding
-        self.settings = request.settings
-        self.refs = request.reference_lists
+        # One object: the context fields are the single-value part of the reference lists.
+        self.settings = self.refs = request.reference_lists
+        #: Per metrics dict (the early and the full figures): ``_arabic_unnamed``'s answer.
+        self._ar_unnamed: dict[int, dict[str, dict[str, set[str]]]] = {}
         self.entity = request.entity
         self.warnings: list[BundleWarning] = []
         self._progress = progress
@@ -685,7 +687,7 @@ class _Run:
         body = [k for k in self.shown if k != ReportSection.COVER]
         self.titles = {lang: [sections.section(k).title[lang] for k in body] for lang in ("ar", "en")}
         self.root_causes = bool(metrics.get("BUNDLE")) and any(sections.section(k).needs_bundles for k in self.shown)
-        self.ar_loc = Localizer("ar", self.tax, self.umbrellas, {})
+        self.ar_loc = Localizer("ar", self.tax, self.umbrellas, {}, catalogue=self.entity.catalogue)
 
     # ── Layer 3: the Arabic narrative ─────────────────────────────────────────
 
@@ -699,7 +701,7 @@ class _Run:
         from .narratives.translate import translate_labels
         from .narratives.writer import combine, write_narratives
 
-        calls = sections.narrative_calls(self.shown, sections.gap_fields(self.metrics_early))
+        calls = sections.narrative_calls(self.shown, self._absent(self.metrics_early))
         english = _English(self, translation_pool)
         english.add_stage("early", self.metrics_early, [])
 
@@ -761,12 +763,48 @@ class _Run:
             return FaqResult(warnings=[f"FAQ detection failed ({type(exc).__name__}); Section 04 has no FAQ figures."])
 
     def arabic_context(self, metrics: dict[str, Any], sources: list[dict[str, Any]]) -> dict[str, Any]:
+        """The Arabic narrative's data: a value recorded in English with no Arabic name is a
+        stand-in for its type (``STAND_INS_AR``), never the English."""
         from .narratives.context import build_context
 
-        return sections.prune_context(build_context(
+        context = build_context(
             metrics, "ar", self.ar_loc, entity_name=self.entity.name_ar, vision=self.entity.closing_statement,
             sections=self.titles["ar"], initiative_sources=sources,
-        ), self.shown)
+        )
+        stand_ins = _arabic_stand_ins(self._arabic_unnamed(metrics))
+        return sections.prune_context(_replace_names(context, stand_ins) if stand_ins else context, self.shown)
+
+    def _arabic_unnamed(self, metrics: dict[str, Any]) -> dict[str, dict[str, set[str]]]:
+        """Per context block, the values recorded in English with no Arabic name, by family."""
+        from .engine.localize import RECORDED_BLOCKS
+        from .narratives.context import build_context
+
+        key = id(metrics)
+        if key not in self._ar_unnamed:
+            full = build_context(
+                metrics, "ar", self.ar_loc.marked(), entity_name=self.entity.name_ar,
+                vision=self.entity.closing_statement, sections=self.titles["ar"], initiative_sources=[],
+            )
+            self._ar_unnamed[key] = _unnamed_gaps(full, self.ar_loc, RECORDED_BLOCKS)
+        return self._ar_unnamed[key]
+
+    def _absent(self, metrics: dict[str, Any]) -> dict[str, set[str]]:
+        """Per part, the narrative fields not written from this data: a table an optional
+        column left empty, or a block carrying a value with no Arabic name."""
+        return sections.merge_fields(sections.gap_fields(metrics),
+                                     sections.withheld_fields(self._arabic_unnamed(metrics)))
+
+    def _arabic_withheld(self, tables: dict[str, set[str]]) -> dict[str, set[str]]:
+        """The values with no Arabic name behind what the Arabic report left out: the
+        tables and charts withheld, and the blocks whose fields were not written."""
+        out = {family: set(names) for family, names in tables.items()}
+        hidden = sections.hidden_fields(self.shown)
+        for key, families in self._arabic_unnamed(self.metrics).items():
+            fields = sections.withheld_fields([key])
+            if any(fields[part] - hidden[part] for part in fields):
+                for family, names in families.items():
+                    out.setdefault(family, set()).update(names)
+        return out
 
     # ── Assemble and render — the Arabic side while the translation runs ──────
 
@@ -805,7 +843,7 @@ class _Run:
                 for i, u in enumerate(umbrellas)
             ]
 
-            self._render(Language.AR, outcome_ar.narratives, self.ar_loc)
+            self._render_arabic(outcome_ar.narratives)
             names = {u.id: u.name_ar for u in umbrellas}
             workbook_path = self.workdir / "cases.xlsx"
             # Owner names are staff names: carried only when agent-level reporting is on.
@@ -852,6 +890,14 @@ class _Run:
             branding=self.branding, chart_kinds=self.request.options.chart_kinds, numbers=self.numbers,
             comparison_basis=self.request.options.comparison_basis, **options,
         )
+
+    def _render_arabic(self, narr: ReportNarratives) -> None:
+        """The Arabic documents, and the warning naming the values they could not name."""
+        tables: dict[str, set[str]] = {}
+        self._render(Language.AR, narr, self.ar_loc, tables)
+        withheld = self._arabic_withheld(tables)
+        if withheld:
+            self.warnings.append(_withheld_warning(self.run_id, withheld, arabic=True))
 
     def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
         from .report.word import build_document
@@ -1017,7 +1063,7 @@ class _Run:
             if Language.AR in narratives:
                 from .report.outputs import collect_charts
 
-                self._render(Language.AR, narratives[Language.AR], self.ar_loc)
+                self._render_arabic(narratives[Language.AR])
                 self.warnings += _chart_kind_warnings(set(collect_charts(self.reports[Language.AR])),
                                                       self.request.options.chart_kinds)
             if Language.EN in narratives:
@@ -1025,7 +1071,7 @@ class _Run:
                 self._render(Language.EN, narratives[Language.EN], self.en_loc, withheld)
                 if withheld:
                     self.warnings.append(_withheld_warning(self.run_id, withheld))
-        hidden = sections.merge_fields(sections.hidden_fields(self.shown), sections.gap_fields(self.metrics))
+        hidden = sections.merge_fields(sections.hidden_fields(self.shown), self._absent(self.metrics))
         for lang, narr in narratives.items():
             printed = {f: v for part in sections.PARTS for f, v in getattr(narr, part).model_dump(mode="json").items()
                        if f not in hidden[part]}
@@ -1067,7 +1113,7 @@ class _Run:
 
         request, key = self.request, self.request.section.value
         context = self._context(Language.AR)
-        gaps = sections.gap_fields(self.metrics)
+        gaps = self._absent(self.metrics)
         hidden = sections.merge_fields(sections.hidden_fields(self.shown), gaps)
         direct, pool = sections.revision_scope(key, self.shown)
         absent = sections.merge_fields(
@@ -1336,7 +1382,7 @@ class _English:
                                           run.ar_loc, en_loc),
                     "sources": [{**x, "name": _source_name_en(x)} for x in src],
                     "gaps": gaps,
-                    "withheld": sections.english_withheld(gaps),
+                    "withheld": sections.withheld_fields(gaps),
                     "stand_ins": stand_ins,
                 }
             return self._side
@@ -1370,6 +1416,7 @@ class _English:
 
 
 ENGLISH_TABLES_WITHHELD = "english_tables_withheld"
+ARABIC_TABLES_WITHHELD = "arabic_tables_withheld"
 
 # Families whose English comes from somewhere other than ``entity.catalogue``.
 _NOT_CATALOGUE = {
@@ -1381,19 +1428,55 @@ _NOT_CATALOGUE = {
 }
 
 
+def _unnamed_gaps(full: dict[str, Any], loc, hints: dict[str, str]) -> dict[str, dict[str, set[str]]]:
+    """From a marked context: each block's names with no name in the language, by family."""
+    from .engine.localize import unnamed_in
+
+    gaps: dict[str, dict[str, set[str]]] = {}
+    for key, value in full.items():
+        for name in unnamed_in(value):
+            gaps.setdefault(key, {}).setdefault(loc.family(name, hints.get(key)), set()).add(name)
+    return gaps
+
+
+def _arabic_stand_ins(gaps: dict[str, dict[str, set[str]]]) -> dict[str, str]:
+    """Each value with no Arabic name → the stand-in the Arabic narrative sees: its type,
+    numbered when a type has several. A value's most specific family wins."""
+    from .engine.localize import STAND_INS_AR
+
+    family_of: dict[str, str] = {}
+    for families in gaps.values():
+        for family, names in families.items():
+            for name in names:
+                if family_of.get(name, "names") == "names":
+                    family_of[name] = family if family in STAND_INS_AR else "names"
+    out: dict[str, str] = {}
+    for family in sorted(set(family_of.values())):
+        names = sorted(n for n, f in family_of.items() if f == family)
+        for i, name in enumerate(names, 1):
+            out[name] = STAND_INS_AR[family] if len(names) == 1 else f"{STAND_INS_AR[family]} {i}"
+    return out
+
+
+def _replace_names(node: Any, names: dict[str, str]) -> Any:
+    """``node`` with every string equal to a key of ``names`` replaced by its value."""
+    if isinstance(node, str):
+        return names.get(node, node)
+    if isinstance(node, dict):
+        return {_replace_names(k, names): _replace_names(v, names) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_replace_names(v, names) for v in node]
+    return node
+
+
 def _english_gaps(full: dict[str, Any], loc) -> tuple[dict[str, dict[str, set[str]]], dict[str, str]]:
     """From the marked English context: each block's names with no English, by family,
     and the stand-in the translator sees for each such name inside free prose."""
-    from .engine.localize import RECORDED_BLOCKS, STAND_INS, unnamed_in
+    from .engine.localize import RECORDED_BLOCKS, STAND_INS
 
-    gaps: dict[str, dict[str, set[str]]] = {}
-    stand_ins: dict[str, str] = {}
-    for key, value in full.items():
-        for name in unnamed_in(value):
-            family = loc.family(name, RECORDED_BLOCKS.get(key))
-            gaps.setdefault(key, {}).setdefault(family, set()).add(name)
-            if family != "names" and name.strip():
-                stand_ins[name] = STAND_INS[family]
+    gaps = _unnamed_gaps(full, loc, RECORDED_BLOCKS)
+    stand_ins = {name: STAND_INS[family] for families in gaps.values() for family, names in families.items()
+                 for name in names if family != "names" and name.strip()}
     return gaps, stand_ins
 
 
@@ -1409,8 +1492,23 @@ def _source_name_en(source: dict[str, Any]) -> str:
     return STAND_INS[family]
 
 
-def _withheld_warning(run_id: str, withheld: dict[str, set[str]]) -> BundleWarning:
-    """CDA's ``english_tables_withheld``: the names with no English, by family."""
+def _withheld_warning(run_id: str, withheld: dict[str, set[str]], arabic: bool = False) -> BundleWarning:
+    """CDA's ``english_tables_withheld``: the names with no English, by family — or, with
+    ``arabic``, ``arabic_tables_withheld``: the values recorded in English with no Arabic name."""
+    if arabic:
+        families = ", ".join(f"catalogue.{family} ({len(names)})" for family, names in sorted(withheld.items()))
+        logger.warning("[%s] The Arabic report withholds what prints %d value(s) with no Arabic name — %s.",
+                       run_id, sum(len(v) for v in withheld.values()), families)
+        return BundleWarning(
+            code=ARABIC_TABLES_WITHHELD,
+            message=(
+                "The Arabic report was produced with the tables (and their charts and narrative blocks) that print "
+                "the values below withheld: they were recorded in English and have no Arabic name, and the engine "
+                "never translates a tenant name. Supply them as entity.catalogue entries {\"ar\": …} and run "
+                f"again. Missing — {families}."
+            ),
+            detail={family: sorted(names) for family, names in sorted(withheld.items())},
+        )
     families = ", ".join(
         f"{'catalogue.' if family not in _NOT_CATALOGUE else ''}{family} ({len(names)})"
         for family, names in sorted(withheld.items())

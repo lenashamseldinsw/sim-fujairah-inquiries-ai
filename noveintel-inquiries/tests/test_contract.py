@@ -124,22 +124,32 @@ class TestRequiredInputs:
             record.pop("resolution_text")
         assert missing_required_fields(GenerateInquiriesReportRequest.model_validate(request_body)) == []
 
-    def test_required_settings_and_taxonomy_are_named(self, request_body):
-        request_body.pop("settings")
+    def test_required_reference_lists_are_named(self, request_body):
         request_body.pop("reference_lists")
         missing = [m.field for m in missing_required_fields(GenerateInquiriesReportRequest.model_validate(request_body))]
         assert missing == [
-            "settings.timeliness_target_working_days", "settings.timeliness_framework",
-            "settings.case_type_scope", "reference_lists.taxonomy",
+            "reference_lists.deadline_registry", "reference_lists.timeliness_framework",
+            "reference_lists.case_type_scope", "reference_lists.taxonomy",
         ]
+
+    def test_the_settings_object_is_refused_with_where_it_went(self, request_body):
+        request_body["settings"] = {"case_type_scope": request_body["reference_lists"].pop("case_type_scope")}
+        with pytest.raises(ValidationError, match="settings moved into reference_lists"):
+            GenerateInquiriesReportRequest.model_validate(request_body)
+
+    def test_a_revision_refuses_the_settings_object_too(self):
+        from noveintel_inquiries.models import ReviseSectionRequest
+
+        with pytest.raises(ValidationError, match="settings moved into reference_lists"):
+            ReviseSectionRequest.model_validate({"settings": {}})
 
     def test_every_missing_field_is_named_in_one_message(self, request_body):
         for record in request_body["records"]:
             record.pop("case_id")
             record.pop("opened_datetime")
-        request_body["settings"].pop("case_type_scope")
+        request_body["reference_lists"].pop("case_type_scope")
         message = missing_fields_message(missing_required_fields(GenerateInquiriesReportRequest.model_validate(request_body)))
-        for name in ("case_id", "opened_datetime", "settings.case_type_scope"):
+        for name in ("case_id", "opened_datetime", "reference_lists.case_type_scope"):
             assert name in message
 
 

@@ -21,7 +21,7 @@ the Full Report Prompt §6 checklist, applied rather than hoped for:
 * the KPI tile's short name is cut to 14 Arabic / 16 English characters.
 
 The English narrative is a translation of the finished Arabic. A field that describes a
-block carrying a name with no English is not sent (``sections.english_withheld``); a
+block carrying a name with no English is not sent (``sections.withheld_fields``); a
 name with no English inside free prose reaches the translator as a stand-in for its
 type, never as the Arabic (the printed Arabic is untouched). An English field that
 still carries Arabic letters is sent back once; a survivor is emptied and reported.
