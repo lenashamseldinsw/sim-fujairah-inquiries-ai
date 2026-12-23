@@ -17,7 +17,8 @@ service sends it, and with the data-reading blocks (the KPI rule, the field note
 the absent-data list) cut from the prompt. Each proposal is scored on:
 
 * **ungrounded** — figures the run's data does not carry (after the retry);
-* **dropped topic** — a changed field that writes about a dropped block's subject;
+* **dropped topic** — a changed field that adds a mention of a dropped block's
+  subject it did not have before (quoted names, the run's own, are not counted);
 * **absent field** — a field whose data is absent, filled anyway (the tool leaves it
   out, so this should stay 0 in both variants: it is the structural guard's check).
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -82,11 +84,21 @@ def _body(run: dict, bundle: dict, drops: list[str], section: str, instruction: 
     return body
 
 
+def _mentions(value, key: str) -> int:
+    """How often a dropped block's subject is named. Quoted names are the run's own
+    (a bundle may be called «… والمعاملة»), never the subject."""
+    text = re.sub(r"«[^»]*»", "", json.dumps(value, ensure_ascii=False)).lower()
+    return sum(text.count(word.lower()) for word in DROPS.get(key, ((), ()))[1])
+
+
 def _score(out, drops: list[str]) -> dict:
     revision = out.proposal.get(Language.AR)
-    changes = {name: diff.after for name, diff in (revision.changes.items() if revision else [])}
-    text = json.dumps(changes, ensure_ascii=False).lower()
-    topics = [key for key in drops for word in DROPS.get(key, ((), ()))[1] if word.lower() in text]
+    diffs = revision.changes if revision else {}
+    changes = {name: diff.after for name, diff in diffs.items()}
+    # A topic counts only where the revision adds a mention the field did not have:
+    # the summaries were written with the data present and may name it already.
+    topics = [key for key in drops for diff in diffs.values()
+              if _mentions(diff.after, key) > _mentions(diff.before, key)]
     ungrounded = [f for w in out.warnings if w.code == "narrative_unverified_figures" for f in w.detail["figures"]]
     return {"changed": list(changes), "ungrounded": ungrounded, "dropped_topics": sorted(set(topics)),
             "calls": out.usage.calls, "cost": out.usage.cost, "rationale": revision.change_rationale if revision else "",
