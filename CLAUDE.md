@@ -85,9 +85,34 @@ everything into the report's sections (`assemble`), renders Word (`word`) and th
   `narrative_banned_term`, a publish gate), fixed terms applied, lists cleaned,
   conditional fields emptied, initiative counts taken from their reference.
 - **Required inputs are decided in one place**, `models/requests.py::
-  missing_required_fields`: columns U1–U4 + U9, settings X2–X4, the taxonomy. The
+  missing_required_fields`: columns U1–U3 + U9 (what classification cannot run
+  without — Lena, 2026-12-23; U4 was required before), settings X2–X4, the taxonomy. The
   route and the library path both refuse with "The following input field(s) were
   missing or unmapped: …".
+- **Every other column is optional — CDA's method** (`engine/gaps.py`). The key is the
+  column: in no record → *not supplied*, blank in every record → *empty*. A table whose
+  every column (`TABLE_DEPENDENCIES`) is missing has a gap in `metrics.DATA_GAPS`; the
+  assembler prints a fixed note (`labels.gap_note`) in place of its table, paragraph and
+  chart; the field that describes it (`Section.gap_fields`) joins the hidden fields, so
+  it is neither asked for nor revisable; the writer gets `OMITTED_TOPICS` and its rule
+  only when something is missing (a full-column run's prompts are byte-identical). A
+  section whose every table (`SECTION_TABLES`, core ones included) has one kind of gap
+  prints as one note. Not a column (transactions, satisfaction) → `METRIC_GAPS` as before.
+- **The comparison is CDA's shape**: `comparison` (a previous `snapshot`, pre-aggregated)
+  + `options.comparison_basis` (no default; X12 left the settings). `history` and
+  `settings.comparison_basis` are refused with a 422 naming the replacement. The engine
+  computes `COMPARISON.changes` (`compute.comparison_changes`: `{current, baseline,
+  change, change_pct}`, only what both periods measured); they ride on
+  `sections.executive_summary.changes` and in `previous_period.changes` to the writer,
+  whose extra comparison rule is added only with a baseline. Basis without baseline →
+  note + `comparison_baseline_missing`.
+- **`outputs` replaces `charts`** (CDA's outputs layer, `models/outputs.py`,
+  `report/outputs.py`): every `OutputKey` always present, absent ones with a reason;
+  a chart is `outputs[key].chart`, its key the chart's. Charts come from a second Arabic
+  assembly of every producible section (`_Run.outputs`, `keep_gaps=True` so a missing
+  value is null), so `options.sections` never changes `outputs`; the stored report JSON
+  and Word documents are untouched by it. A new chart in an enabled section needs an
+  `OutputKey` and its `SECTION_OUTPUTS` entry.
 - **The narrative is written once, in Arabic.** There is no English writing prompt:
   `writer.translate_narratives` translates the finished Arabic (two calls, one per
   part) in the background while the Arabic documents are built, with a glossary of the
@@ -239,7 +264,7 @@ reviewed labels — re-measure before changing them, and keep any new example re
 
 ### Testing
 
-`cd noveintel-inquiries && uv run pytest` — 630 tests, no network. `tests/fakes.py`
+`cd noveintel-inquiries && uv run pytest` — 664 tests, no network. `tests/fakes.py`
 answers every model call by tool name; `tests/fixtures/adpf_q2_2026_labels.json.gz` is
 the labelled ADPF master (labels and structured columns only), against which
 `tests/test_engine.py` reproduces the Full Report Prompt's worked example exactly.

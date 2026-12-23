@@ -558,7 +558,8 @@ def write_narratives(
     # with no department column), is left out of the tool: it is neither written nor
     # paid for, and its absence from the answer is not a reason to retry.
     required = {part: [f for f in must_write(context, model) if f not in hidden[part]] for part, model in _EMPTY.items()}
-    system = narrative_system_prompt("ar", root_causes=root_causes,                                      section_fields=bool(required["sections"]))
+    system = narrative_system_prompt("ar", root_causes=root_causes, section_fields=bool(required["sections"]),
+                                     omitted="OMITTED_TOPICS" in context, comparison="previous_period" in context)
     units: list[tuple[str, str, list[str]]] = []
     for part in _EMPTY:
         if part == "report" and groups:

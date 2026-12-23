@@ -15,8 +15,8 @@ engine key is computed from, and what the model writes versus what the engine co
 | `records` | `InquiryRecord[]` | yes, ≥ 1 | One per case. |
 | `settings` | `TenantSettings` | X2, X3, X4 | The Definition Sheet's context fields. |
 | `reference_lists` | `ReferenceLists` | `taxonomy` | The tenant's tables. |
-| `history` | `History \| null` | no | Stored snapshots for the comparison (R9). |
-| `options` | `AnalysisOptions` | no | `language`, `include_english`, `granularity`, `sections` (`SectionDisplay` per section — below), `chart_kinds` (the kind per chart key). |
+| `comparison` | `ComparisonBaseline \| null` | no | The baseline the comparison reads (R9): a previous run's `snapshot`, sent back as it came. Needs `options.comparison_basis` — below. |
+| `options` | `AnalysisOptions` | no | `language`, `include_english`, `comparison_basis` (X12 — below), `granularity`, `sections` (`SectionDisplay` per section — below), `chart_kinds` (the kind per chart key). |
 | `entity` | `EntityInfo` | yes | Identity and branding. |
 
 #### `SectionDisplay` — one entry of `options.sections`
@@ -39,16 +39,55 @@ forms of alef, ى/ي, diacritics, tatweel, spaces/underscores/hyphens and case (
 `(Do Not Modify) …` system columns are dropped and listed in the parse log. Unknown keys
 are kept as unmapped pass-throughs and never read by a section.
 
-**Required means the column, not the value.** A required column is present when any
-record carries it. A blank `case_id` marks an export artefact row — dropped and counted.
-A blank description or resolution is kept and degrades to «لم يُزوَّد».
+**Four columns are required** — U1 `case_id`, U2 `description`, U3 `resolution_text`
+and U9 `opened_datetime`, which classification cannot run without (Lena, 2026-12-23;
+U4 `case_type` was required until then). **Required means the column, not the value.**
+A required column is present when any record carries it. A blank `case_id` marks an
+export artefact row — dropped and counted. A blank description or resolution is kept
+and degrades to «لم يُزوَّد».
+
+#### Columns and absence (the CDA domain's method)
+
+Every other column is optional, and **the key is the column, the value is the cell**:
+
+| Sent as | Means | The report |
+|---|---|---|
+| Key in no record | **not supplied** — the export does not have the column | Each table standing on it is replaced by a fixed note under its heading, with its paragraph and chart; the paragraph is never asked of the writer; its outputs are `absent` / `not_supplied`; `metrics.DATA_GAPS` carries `table_not_supplied` |
+| Key sent, blank in every record | **empty** | The same, with the "holds no values" note, `no_data` and `table_empty`; the methodology also lists the column as «لم يُزوَّد — » |
+| Key blank in some records | blank cells | Counted under «لم يُزوَّد» / "—" in the splits, left out of rates |
+
+A table has a gap only when **every** column it can draw on is missing:
+
+| Table id | Section | Columns | Note in place of | Paragraph not written |
+|---|---|---|---|---|
+| `channels` | 01 | U8 `channel` | the channels subsection (table, mix and comparison charts) | `channel_narrative` |
+| `recorded_vs_true` | 01 | U5 `crm_service` | the recorded-vs-true subsection (its table and chart; the service-tag chart goes too) | `recorded_vs_true_narrative` |
+| `timeliness`, `near_over_by_service` | 01 | U11 `sla_status` and U12 `status` | the timeliness subsection; the framework table still prints | `timeliness_narrative` |
+| `near_over_by_bundle` | 03 | U11 and U12 | the timeliness-by-bundle subsection | `timeliness_by_bundle_narrative` |
+
+The note reads «لم يُزوَّد حقل «…»؛ وعليه لا يحتوي هذا الجدول على بيانات.» / "The '…' column
+was not supplied, so the table has no rows." (empty: «أُرسل حقل «…» دون أي قيمة مسجّلة…» /
+"…was supplied but holds no values…"; several columns: «لم تُزوَّد الحقول: …» / "The … columns
+were …"). When every table of a section has a gap of one kind, the section prints as that
+one note («…؛ وعليه هذا القسم فارغ.» / "…so this section is empty.") and none of its
+paragraphs is written; a section holding a table that stands on no optional column
+(Section 01's monthly and service tables) never does. The writer is given
+`OMITTED_TOPICS` — per section title, the headings of what is left out — and told not to
+write about them anywhere. The SLA columns sent with values none of which reads as
+within / near / over is not a gap: the timeliness subsection prints «لم يُحتسب الالتزام
+بزمن الاستجابة: لا تحمل الحالات حالة مستوى خدمة قابلة للقراءة.»
+
+Without U4 `case_type` every case is in scope (counted as an unspecified type kept) and
+the reclassification rate is not measured (`outputs.reclassification_rate` absent).
+An optional input that is not a column — the transactions list, U25c satisfaction — is a
+recommendation in `METRIC_GAPS`, not a note; its subsection is left out.
 
 | Id | Field | Arabic / English | Kind | Required | Also recognised as | Role |
 |---|---|---|---|---|---|---|
 | U1 | `case_id` | رقم الطلب / Case ID | text | **yes** | `Case Number`, `case_number`, `رقم الحالة` | Dedup key; evidence ids. A row without one is an export artefact: dropped and counted. |
 | U2 | `description` | تفاصيل الطلب / Description | long_text | **yes** | `case_details`, `وصف الحالة` | What the customer asked. Classification input H; redacted before any model sees it. |
 | U3 | `resolution_text` | الحل / Resolution | long_text | **yes** | `Resolution Response`, `resolution`, `رد المعالجة` | What the agent did. Classification input I — outranks the description. |
-| U4 | `case_type` | نوع المكالمة / Recorded type | text | **yes** | `Case Type`, `contact_type`, `نوع الحالة` | The CRM's own type label. Scope filter and the recorded side of recorded-vs-actual. |
+| U4 | `case_type` | نوع المكالمة / Recorded type | text |  | `Case Type`, `contact_type`, `نوع الحالة` | The CRM's own type label. Scope filter and the recorded side of recorded-vs-actual. |
 | U5 | `crm_service` | الخدمة / Recorded service | text |  | `Service Name`, `service` | The CRM's service tag. Context only — the recorded side of RECORDED_VS_TRUE. |
 | U6 | `crm_service_group` | الخدمة الرئيسية / Recorded main service | text |  | `Service Category`, `main_service` | The CRM's service grouping. Classifier context only. |
 | U7 | `severity` | شدة الطلب / Severity | text |  | `Priority`, `شدة الشكوى` | Severity distribution; labels as recorded. |
@@ -149,7 +188,7 @@ boolean in a text column is stringified; a dict or list is rejected.
 | X9 | `agent_level_reporting` | `false` | Per-owner figures, queues excluded, never ranked. Owner names reach the workbook only when on. |
 | X10 | `focus_services_count` | 2 | Section 02 (1–5). |
 | X11 | `working_calendar` | `"Sun–Thu 07:30–15:30"` | Working-time maths; `public_holidays` adds dates. |
-| X12 | `comparison_basis` | `previous_period` | Or `same_period_last_year` — which `history` snapshot is read. |
+| X12 | — | — | Now `options.comparison_basis` (2026-12-23): `settings.comparison_basis` is refused with a 422 naming where it went. |
 | — | `frameworks` | the X3 framework | Registry selections with targets — see below. |
 | — | `deflectable_bundles` | procedures, eligibility, values, payment dates, locations | Umbrella names that count as self-serviceable. |
 | — | `event_threshold_pct` / `event_min_cases` | 50 / 30 | EVENTS. |
@@ -201,13 +240,37 @@ names alone; its accuracy has not been measured.
 `taxonomy.examples` is how a tenant teaches the classifier its reviewers' practice:
 `[{ description, resolution, main_service, sub_classification, root_cause? }]`, redacted.
 
-### `History`
+### `ComparisonBaseline` and `options.comparison_basis` (R9, X12)
 
-`{ previous_period?: PeriodSnapshot, same_period_last_year?: PeriodSnapshot }`. A
-`PeriodSnapshot` is what every bundle returns as `snapshot`: `label_ar`, `label_en`,
-`total_cases`, `classified`, `within_deadline_pct`, `digital_share_pct`,
-`reclassification_rate`, `channel_pct`, `bundle_counts`, `contact_type_counts`,
-`main_service_counts`.
+The CDA domain's shape (2026-12-23, replacing `history`). `comparison` is the period this
+run is measured against, **pre-aggregated**: a previous run's `snapshot` (a
+`PeriodSnapshot`: `label_ar`, `label_en`, `total_cases`, `classified`,
+`within_deadline_pct`, `digital_share_pct`, `reclassification_rate`, `channel_pct`,
+`bundle_counts`, `contact_type_counts`, `main_service_counts`), sent back as it came.
+`label_ar` and `total_cases` are required; unknown keys are accepted and ignored. The
+service keeps no history and never recomputes a baseline.
+
+`options.comparison_basis` — `previous_period` or `same_period_last_year`, default `null`
+— says what the baseline is. It names it («الربع السابق» / "the previous quarter", by the
+report's granularity) and tells the writer what it means; it changes no figure.
+
+| Sent | Result |
+|---|---|
+| `comparison` + `comparison_basis` | `metrics.COMPARISON`; the executive summary's comparison subsection, its table and `comparative_analysis`; `sections.executive_summary.changes`; `channel_comparison_bar` |
+| `comparison` alone | `422 invalid_request` — "A comparison baseline needs options.comparison_basis" |
+| `comparison_basis` alone | The executive summary prints the comparison heading with «لا تتوفر بيانات الفترة السابقة للمقارنة.» / "No prior-period data was available for comparison."; `comparative_analysis` is `""`; warning `comparison_baseline_missing` `{comparison_basis}` |
+| neither | No comparison, no note, no warning |
+
+`history` (the old field) is refused with a 422 naming its replacement.
+
+**The changes are the engine's.** For each of `total_cases`, `within_deadline_pct`,
+`digital_share_pct`, `reclassification_rate` that **both** periods measured:
+`{current, baseline, change, change_pct}` — `change` the difference (cases, or
+percentage points), `change_pct` the change relative to the baseline, one decimal,
+half-up, `null` on a zero baseline. A figure either period did not measure is left out.
+The writer is given them in `previous_period.changes` (with `basis`, `name`, `label`
+and the baseline values) and told to quote them as given, unsigned, the direction in
+words; the figure check grounds them like any other value.
 
 ### `EntityInfo`
 
@@ -251,12 +314,12 @@ the contents and chart accents. The within / near / over colours `#2E8B6B` / `#C
 | `metrics` | The engine output — below. |
 | `narratives` | `{ ar, en? }` — `ReportNarratives`: `report` (29 fields) and `sections`. |
 | `classification` | `ClassificationSummary` — below. |
-| `charts` | `ChartSpec[]` — select by `key`. |
+| `outputs` | `{ OutputKey: ReportOutput }` — every figure and chart, always every key — below. Replaces `charts` (2026-12-23). |
 | `report` | `{ ar, en? }` — the report's sections as data. |
 | `sections` | `{ ReportSection: ReportSectionItems }` — every section, printed or not — below. |
 | `revision_basis` | `RevisionBasis` — what a section revision needs from this run besides `metrics` and `narratives`; send it back unchanged — *Section revision*, below. |
 | `documents` | `RunDocuments`. |
-| `snapshot` | `PeriodSnapshot` — store it; send it back as `history`. |
+| `snapshot` | `PeriodSnapshot` — store it; send it back as `comparison` next period, with `options.comparison_basis`. |
 | `usage` | `RunUsage`. |
 | `warnings` | `BundleWarning[]` — [`api.md`](api.md) lists the codes. |
 | `primary_language` | As requested. |
@@ -298,7 +361,7 @@ request.
 | `FAQ_COVERAGE` (catalogue) | per main service: the coverage cases (the procedures umbrella with X8, else inquiry-type cases), those `covered` and `partial`, and their % — a sum of each case's `faq_status`; a case whose question group was not judged counts as not covered |
 | `FAQ_CATALOGUE_VOLUME` (catalogue) | every catalogue (and guidebook) FAQ: `cases` it covers, and `partial_cases` it touches without fully answering, listed beside and never added in — sums of `faq_match`; entries nobody asked about are listed at zero. Partial is the less certain verdict: on the Q2 master, partial and not covered swapped for about one group in eight between two judging configurations, while covered held |
 | `AGENT` (X9) | per non-queue owner: count, %, within-deadline %; alphabetical, never ranked |
-| `COMPARISON` | deltas against the `history` snapshot X12 selects |
+| `COMPARISON` | with a `comparison` baseline: `basis`, `label`, `label_en`, `changes` (per figure `{current, baseline, change, change_pct}` — above), `channels` (`{label, baseline_pct, current_pct}`), `bundles` (`{label, baseline, current}`) |
 | `JOURNEY_MAP` | frictions: name AR/EN, root-cause category, remedy, case count = Σ of the case groups assigned to it |
 | `NOTIFICATION_OPPORTUNITIES` | type, trigger, sample message, eliminable cases = Σ of their groups |
 | `VALIDATED_FAQS` | the priority FAQs: the largest question groups, as customer questions (AR/EN) — **no answer**; `frequency` = cases carrying its `faq_id`; `validation_status` (`new` · `partial` · `in_catalogue` · `in_guidebook` · `not_checked`); `matched_faqs`, the catalogue questions that answer it; dominant `main_service` and `bundle`; `root_causes`, its three commonest phrasings with counts; `evidence_case_ids` (first 20) |
@@ -307,6 +370,7 @@ request.
 | `FRAMEWORKS` | every registry indicator: status, value, numerator / denominator, target, recommendation |
 | `PARSE_LOG` | records received, artefact rows, duplicates, entity rows, scope exclusions, mapped / unmapped / present-but-empty / label / system / sensitive columns, unreadable dates |
 | `METRIC_GAPS`, `DATA_NOTES` | fixed-wording recommendations for missing optional inputs; notes for present-but-empty columns |
+| `DATA_GAPS` | the tables (or whole sections) an optional column left empty: `{code, scope, columns}` — `code` `table_not_supplied` · `table_empty` · `section_not_supplied` · `section_empty`; `scope` a table id or a section key (*Columns and absence*, above) |
 
 **What the model decides, and what it never does.** It writes labels (contact type,
 main service, sub-classification, root cause, an FAQ verdict per question group),
@@ -373,7 +437,7 @@ top-service tile is left out of the English cover when that service has no Engli
 
 | Id | `key` | Title (AR · EN) | Present |
 |---|---|---|---|
-| `executive_summary` | `executive_summary` | الملخص التنفيذي · Executive summary | always; the comparison with `history` as a subsection |
+| `executive_summary` | `executive_summary` | الملخص التنفيذي · Executive summary | always; the comparison as a subsection with a `comparison` baseline, or its note with `options.comparison_basis` alone |
 | `01` | `statistics` | الإحصاءات العامة ولوحة المؤشرات · General statistics and indicator dashboard | always — monthly, main services, inquiries vs transactions, channels, recorded vs true, timeliness with the framework table |
 | `02` | `service_focus` | تركيز الخدمات ذات الأولوية · Priority service focus | X8 on |
 | `03` | `root_causes` | الأسباب الجذرية وارتباطها بالخدمات · Root causes and their link to services | X8 on |
@@ -402,11 +466,12 @@ fields, plus the titles:
 | `status` | `available` (printed) or `absent`. |
 | `absence_reason` | `null` when available; else `hidden` (`options.sections` hid it), `root_cause_extraction_off` (`service_focus`, `root_causes` with X8 off) or `no_data` (the run had nothing for it, e.g. no bundles). |
 | `narrative_fields` | The `narratives.*.report` / `.sections` fields it prints, in order — empty in `narratives` when hidden. The appendices list `methodology_note`, which is written even when they are hidden. |
-| `outputs` | Always `[]` — this module has no outputs layer. |
+| `outputs` | The `OutputKey`s it displays, in order, whatever it printed (`SECTION_OUTPUTS`): the cover's are the headline figures. |
 | `tables` | The table ids it printed, in order (below). `[]` when absent or `show_table` is off. |
-| `charts` | The `ChartKey`s it drew, in order — each in `charts`. `[]` when absent or `show_chart` is off. |
+| `charts` | The `ChartKey`s it drew, in order — each is `outputs[key].chart`. `[]` when absent or `show_chart` is off. |
 | `display` | The `SectionDisplay` the request gave it, or the default. |
-| `data_notes` | `{ ar, en? }` — the data notes it printed, in order: under a table, a subsection or the section. |
+| `data_notes` | `{ ar, en? }` — the data notes it printed, in order: under a table, a subsection or the section — the absent-column notes among them. |
+| `changes` | `executive_summary` only, with a baseline: `metrics.COMPARISON.changes`. `null` otherwise. |
 
 With `appendices` hidden, what the methodology printed alone is listed on `appendices`
 (absent, `hidden`).
@@ -420,22 +485,56 @@ Table ids: `cover_indicators` (cover); `comparison` (executive summary); `monthl
 `sources`, `parse_log`, `fields`, `friction_points`
 (appendices).
 
-### `charts` — `ChartSpec[]`
+### `outputs` — `{ OutputKey: ReportOutput }` (the CDA domain's outputs layer)
+
+Every key is always present, in key order. An output the data cannot support is
+`"status": "absent"` with an `absence_reason` and its `data_notes`, never a missing key;
+its `value`, `breakdown` and `chart` are null. There is **no separate chart list**: a
+chart is `outputs[key].chart`, and a chart output's key is the chart's own `ChartKey`.
+Outputs do not follow `options.sections`: a hidden section's figures and charts are
+returned for the dashboard (its charts drawn as they would print), except those only the
+qualitative analysis produces, which does not run for a hidden section.
+
+| Field | Notes |
+|---|---|
+| `key` | The `OutputKey`. |
+| `status` | `available` or `absent`. |
+| `absence_reason` | `null`, or `not_supplied` (a column it needs is in no record, or the reference list was not sent), `no_data` (the column was sent empty, or the data holds nothing — e.g. a third focus service when there are two), `not_configured` (X8 off), `not_computed` (its section was hidden, so the analysis behind it did not run), `no_baseline` (`channel_comparison_bar` with no `comparison`). |
+| `value` | A headline figure: `{value, unit, denominator}` — `unit` `count` · `pct` · `label` · `per_100`; `denominator` `{value, basis: cases \| classified}` on every percentage. `null` for a chart output. |
+| `figures` | Supporting figures, e.g. `classified` beside `classified_pct`, `pct` and `count` beside `top_service`. |
+| `breakdown` | The split a chart draws, in full (the chart may draw only the first entries): `items[]` `{label_ar, label_en (null where no English is known), value, pct}` and `denominator`. On the month, main-service, sub-classification, service-tag, channel, timeliness, umbrella and top-root-cause outputs; `null` on multi-series charts, whose series are in the chart. |
+| `data_notes` | `table_not_supplied` / `table_empty` (or the section-wide form) when a column it stands on is missing. |
+| `source` | Where in `metrics` it is read from, e.g. `KPI.within_deadline_pct`, `CHANNEL`. |
+| `chart` | `ChartSpec` or `null`. |
+
+Headline figures (the cover): `total_cases`, `classified_pct`, `main_services`,
+`sub_classes`, `closed_cases` (U10), `reclassification_rate` (U4), `within_deadline_pct`
+(U11/U12), `digital_share_pct` (U8), `top_service`, `inq_per_100_tx` (the transactions
+list), `bundles` (X8). Chart outputs: Section 01 `monthly_bar`, `main_service_bar`,
+`sub_service_bar`, `service_distribution`, `inq_per_100_bar`, `channel_donut`,
+`channel_comparison_bar`, `recorded_vs_true_stacked`, `timeliness_donut`; Section 02
+`focus_{1–5}_monthly_bar`, `focus_{1–5}_subclass_donut`, `focus_{1–5}_bundle_bar`;
+Section 03 `bundle_bar`, `bundle_service_heatmap`, `top_root_causes_bar`,
+`near_over_by_bundle_bar`; Section 04 `faq_coverage_bar`, `howto_by_service_bar`. The
+retired sections' charts are not outputs.
+
+#### `ChartSpec`
 
 CDA's shape, field for field: `key`, `kind`, `title_ar/en`, `categories_ar/en`,
-`series[]` (`name_ar`, `name_en`, `values` — a `null` is a gap, not a zero — and
-`colors`: empty, one for the whole series, or one per value), `value_suffix`,
-`highlight_index`, `center_value` (all three `null` from this module). `kind` is the kind
-drawn in both Word documents — `options.chart_kinds`' pick when the chart's data can take
-it, else the chart's default (`docs/api.md` lists both per chart): `bar` (vertical
-columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap` (data only);
-`gauge` is in the shared enum and never drawn here. A pie's or donut's one series carries
-a colour per slice; a bar or line series its one colour. No requirement code (O1–O33)
+`series[]` (`name_ar`, `name_en`, `values` — a `null` is a gap, not a zero, and stays
+null here though Word draws it as 0 — and `colors`: empty, one for the whole series, or
+one per value), `value_suffix` (`%` on the share charts), `highlight_index`,
+`center_value` (both `null` from this module). `kind` is the kind drawn in both Word
+documents — `options.chart_kinds`' pick when the chart's data can take it, else the
+chart's default (`docs/api.md` lists both per chart): `bar` (vertical columns),
+`horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap` (data only); `gauge`
+is in the shared enum and never drawn here. A pie's or donut's one series carries a
+colour per slice; a bar or line series its one colour. No requirement code (O1–O33)
 travels on a chart. `categories_en` is `null` for a category with no English name (never
-the Arabic): the English report does not draw that chart. The report JSON's chart dicts carry the same `type`, titles,
-categories and series (`data` for `values`).
+the Arabic): the English report does not draw that chart. The report JSON's chart dicts
+carry the same `type`, titles, categories and series (`data` for `values`, a gap as 0).
 
-Keys: `classification_mix` (O7), `actual_type_mix` (O8), `service_distribution` (O9),
+Chart keys (`options.chart_kinds` accepts all of them; the retired sections' are never drawn): `classification_mix` (O7), `actual_type_mix` (O8), `service_distribution` (O9),
 `timeliness_donut` (O10, locked colours), `severity_mix` (O11), `channel_donut` (O12),
 `sub_class_by_type` (O13), `department_distribution` (O14), `monthly_bar` (O19),
 `period_comparison` / `channel_comparison_bar` (O20),

@@ -104,8 +104,8 @@ def build_context(
         }
         if m.get("COMPARISON"):
             ctx["CHANNEL"]["previous"] = {
-                "labels": [L(c["label"]) for c in m["COMPARISON"]["channels"] if c["previous_pct"] is not None],
-                "pct": [c["previous_pct"] for c in m["COMPARISON"]["channels"] if c["previous_pct"] is not None],
+                "labels": [L(c["label"]) for c in m["COMPARISON"]["channels"] if c["baseline_pct"] is not None],
+                "pct": [c["baseline_pct"] for c in m["COMPARISON"]["channels"] if c["baseline_pct"] is not None],
             }
 
     timeliness = {k: v for k, v in m["TIMELINESS"].items() if k not in ("framework_id", "available")}
@@ -181,15 +181,19 @@ def build_context(
         fc = m["FAQ_COVERAGE"]
         ctx["FAQ_COVERAGE"] = {**fc, "labels": loc.names(fc["labels"])}
     if m.get("COMPARISON"):
+        from ..report.labels import comparison_name
+
         comp = m["COMPARISON"]
+        changes = comp.get("changes") or {}
+        # The CDA domain's block: what the baseline is, its figures for what this period
+        # measured too, and each change worked out by the engine — never by the writer.
         ctx["previous_period"] = {
+            "basis": comp.get("basis") or "previous_period",
+            "name": comparison_name(lang, comp.get("basis"), m["KPI"].get("granularity") or ""),
             "label": comp["label_en"] if lang == "en" else comp["label"],
-            "total_cases": comp["total_cases"]["previous"],
-            "within_deadline_pct": comp["within_deadline_pct"]["previous"],
-            "digital_share_pct": comp["digital_share_pct"]["previous"],
-            "reclassification_rate": comp["reclassification_rate"]["previous"],
-            "total_cases_change_pct": comp["total_cases"].get("change_pct"),
-            "bundles": {L(b["label"]): b["previous"] for b in comp["bundles"]},
+            **{key: change["baseline"] for key, change in changes.items()},
+            "changes": changes,
+            "bundles": {L(b["label"]): b["baseline"] for b in comp["bundles"]},
         }
 
     if m.get("JOURNEY_MAP"):
@@ -241,4 +245,31 @@ def build_context(
              "target": i[f"target_{lang}"], "recommendation": i[f"recommendation_{lang}"]}
             for i in m["FRAMEWORKS"]
         ]
+    omitted = _omitted_topics(m.get("DATA_GAPS") or [], lang)
+    if omitted:
+        ctx["OMITTED_TOPICS"] = omitted
     return {k: v for k, v in ctx.items() if v not in (None, {}, [])}
+
+
+def _omitted_topics(data_gaps: list[dict[str, Any]], lang: str) -> dict[str, list[str]]:
+    """Per section title, the topics the report leaves out for want of their data: each
+    table an optional column left empty, by its subsection's heading; a whole section
+    left empty, by the section's title."""
+    from .. import sections
+    from ..engine.gaps import SECTION_TABLES
+    from ..report.labels import GAP_TOPICS, t
+
+    out: dict[str, list[str]] = {}
+    for gap in data_gaps:
+        scope = gap.get("scope")
+        if scope in sections.SECTIONS:
+            title = sections.SECTIONS[scope].title[lang]
+            out.setdefault(title, []).append(title)
+            continue
+        section = next((s for s, tables in SECTION_TABLES.items() if scope in tables), None)
+        topic = GAP_TOPICS.get(scope)
+        if section and topic:
+            names = out.setdefault(sections.SECTIONS[section].title[lang], [])
+            if t(topic, lang) not in names:
+                names.append(t(topic, lang))
+    return out

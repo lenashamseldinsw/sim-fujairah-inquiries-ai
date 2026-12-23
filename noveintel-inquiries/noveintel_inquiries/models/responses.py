@@ -22,12 +22,12 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .basis import RevisionBasis
-from .charts import ChartSpec
 from .display import ReportSectionItems
 from .documents import DocumentRef
 from .enums import Language, ReportSection
 from .narratives import ReportNarratives
 from .period import Period
+from .outputs import OutputKey, ReportOutput
 from .reference import PeriodSnapshot
 from .usage import RunUsage
 
@@ -171,7 +171,13 @@ class InquiriesBundle(BaseModel):
         default_factory=dict, description="The narrative layer's output, per language."
     )
     classification: ClassificationSummary
-    charts: list[ChartSpec] = Field(default_factory=list)
+    outputs: dict[OutputKey, ReportOutput] = Field(
+        default_factory=dict,
+        description="Every figure and chart of the report by stable key — always all of them: status, "
+        "absence reason, the figure or the split with its denominator, data notes, and its chart "
+        "(``outputs[key].chart``, null when absent). There is no separate chart list. Not changed by "
+        "``options.sections``: a hidden section's outputs are returned for the dashboard.",
+    )
     report: dict[Language, dict[str, Any]] = Field(default_factory=dict)
     sections: dict[ReportSection, ReportSectionItems] = Field(
         default_factory=dict,
@@ -189,7 +195,7 @@ class InquiriesBundle(BaseModel):
     )
     snapshot: PeriodSnapshot = Field(
         description="This run's comparable figures. Store it and send it back as "
-        "``history`` next period, for the comparison."
+        "``comparison`` next period, with ``options.comparison_basis``."
     )
     usage: RunUsage
     warnings: list[BundleWarning] = Field(default_factory=list)

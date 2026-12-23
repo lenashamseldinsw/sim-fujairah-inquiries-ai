@@ -41,8 +41,6 @@ from .models import (
     BundleWarning,
     ChartKey,
     ChartKind,
-    ChartSeries,
-    ChartSpec,
     ClassificationSummary,
     DeepReview,
     EntityInfo,
@@ -82,6 +80,11 @@ logger = logging.getLogger(__name__)
 
 _ARTEFACT_TYPES = {".docx": DOCX_CONTENT_TYPE, ".xlsx": XLSX_CONTENT_TYPE, ".json": JSON_CONTENT_TYPE}
 _REVIEW_IDS_INLINE = 500
+
+
+def _value(member: Any) -> Any:
+    """An enum member's value; anything else as it is."""
+    return getattr(member, "value", member)
 
 
 def new_run_id() -> str:
@@ -197,46 +200,11 @@ def _summarise_usage(ledger: dict[str, Any]) -> tuple[RunUsage, list[BundleWarni
 CHART_KIND_NOT_SUPPORTED = "chart_kind_not_supported"
 
 
-def _collect_charts(report: dict[str, Any]) -> list[ChartSpec]:
-    """Every chart the report places, as renderer-agnostic specs, by key — drawn as the
-    report draws it, so ``charts`` and the Word document agree."""
-    known = {k.value for k in ChartKey}
-    specs: list[ChartSpec] = []
-    seen: set[str] = set()
-
-    def visit(node: Any) -> None:
-        if isinstance(node, dict):
-            for chart in node.get("charts") or []:
-                key = chart.get("key")
-                if key in known and key not in seen:
-                    seen.add(key)
-                    specs.append(ChartSpec(
-                        key=key,
-                        kind=chart["type"],
-                        title_ar=chart.get("title_ar", ""),
-                        title_en=chart.get("title_en", ""),
-                        categories_ar=chart.get("categories_ar", []),
-                        categories_en=chart.get("categories_en", []),
-                        series=[ChartSeries(name_ar=s.get("name_ar", ""), name_en=s.get("name_en", ""),
-                                            values=[float(v or 0) for v in s.get("data", [])],
-                                            colors=s.get("colors", []))
-                                for s in chart.get("series", [])],
-                    ))
-            for value in node.values():
-                visit(value)
-        elif isinstance(node, list):
-            for item in node:
-                visit(item)
-
-    visit(report)
-    return specs
-
-
-def _chart_kind_warnings(report: dict[str, Any], requested: dict[ChartKey, ChartKind]) -> list[BundleWarning]:
+def _chart_kind_warnings(drawn: set[str], requested: dict[ChartKey, ChartKind]) -> list[BundleWarning]:
     """CDA's ``chart_kind_not_supported``: a kind asked for in ``options.chart_kinds`` that
     the chart's data cannot take, so the chart was drawn as its default. A chart this run
-    does not draw gets no warning — its absence is the data's, not the request's."""
-    drawn = {spec.key for spec in _collect_charts(report)}
+    does not draw (``drawn``: chart keys) gets no warning — its absence is the data's, not
+    the request's."""
     warnings: list[BundleWarning] = []
     for key, wanted in requested.items():
         key, wanted = ChartKey(key), ChartKind(wanted)
@@ -252,6 +220,28 @@ def _chart_kind_warnings(report: dict[str, Any], requested: dict[ChartKey, Chart
                     "allowed": [k.value for k in allowed]},
         ))
     return warnings
+
+
+# ── Comparison ────────────────────────────────────────────────────────────────
+
+COMPARISON_BASELINE_MISSING = "comparison_baseline_missing"
+
+
+def _comparison_warnings(request: Any) -> list[BundleWarning]:
+    """CDA's ``comparison_baseline_missing``: ``options.comparison_basis`` with no baseline,
+    so the executive summary prints a note in place of the comparison. A revision reads
+    the baseline from the run's ``metrics``."""
+    basis = request.options.comparison_basis
+    has_baseline = (request.comparison is not None if hasattr(request, "comparison")
+                    else bool((getattr(request, "metrics", None) or {}).get("COMPARISON")))
+    if basis is None or has_baseline:
+        return []
+    return [BundleWarning(
+        code=COMPARISON_BASELINE_MISSING,
+        message="options.comparison_basis was set but no comparison baseline was sent, so the report leaves the "
+                "comparison out and says so in a note.",
+        detail={"comparison_basis": _value(basis)},
+    )]
 
 
 # ── Storage ───────────────────────────────────────────────────────────────────
@@ -345,6 +335,7 @@ class _RunOutput:
     total_cases: int = 0
     sections: dict[ReportSection, ReportSectionItems] = field(default_factory=dict)
     basis: RevisionBasis | None = None
+    outputs: dict[Any, Any] = field(default_factory=dict)
 
 
 async def generate_report(
@@ -375,14 +366,13 @@ async def generate_report(
         output, ledger = await asyncio.to_thread(_run_scoped, request, run_id, period, workdir, branding, progress)
         documents, store_warnings = await _store_artefacts(run_id, request.entity, period, output.files, store)
 
-    warnings = output.warnings + store_warnings
+    warnings = output.warnings + store_warnings + _comparison_warnings(request)
     usage, usage_warnings = _summarise_usage(ledger)
     warnings += usage_warnings
-    charts = _collect_charts(output.reports.get(Language.AR) or {})
     from .models import PeriodSnapshot
 
-    logger.info("[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s).",
-                run_id, output.total_cases, len(charts), usage.tokens, usage.calls)
+    logger.info("[%s] Finished: %d cases, %d chart(s), %d token(s) over %d call(s).", run_id, output.total_cases,
+                sum(1 for o in output.outputs.values() if o.chart), usage.tokens, usage.calls)
     return InquiriesBundle(
         run_id=run_id,
         period=period,
@@ -390,7 +380,7 @@ async def generate_report(
         metrics=output.metrics,
         narratives=output.narratives,
         classification=output.classification,
-        charts=charts,
+        outputs=output.outputs,
         report=output.reports,
         sections=output.sections,
         revision_basis=output.basis,
@@ -659,7 +649,8 @@ class _Run:
             self.frameworks = evaluate_frameworks(self.cases, self.settings, set(log.columns_mapped) - set(log.columns_present_but_empty))
             metrics = compute(ComputeInputs(
                 cases=self.cases, settings=self.settings, taxonomy=self.tax, period=self.period, parse_log=log,
-                reference=refs, history=self.request.history, umbrellas=self.umbrellas,
+                reference=refs, comparison=self.request.comparison,
+                comparison_basis=_value(self.request.options.comparison_basis), umbrellas=self.umbrellas,
                 umbrella_set_version=(refs.umbrellas.version if refs.umbrellas else None),
                 frameworks=self.frameworks, entity_name_ar=self.entity.name_ar, entity_name_en=self.entity.name_en,
             ))
@@ -708,7 +699,7 @@ class _Run:
         from .narratives.translate import translate_labels
         from .narratives.writer import combine, write_narratives
 
-        calls = sections.narrative_calls(self.shown)
+        calls = sections.narrative_calls(self.shown, sections.gap_fields(self.metrics_early))
         english = _English(self, translation_pool)
         english.add_stage("early", self.metrics_early, [])
 
@@ -848,21 +839,25 @@ class _Run:
                     if withheld:
                         self.warnings.append(_withheld_warning(self.run_id, withheld))
 
-    def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
+    def _assemble(self, lang: Language, narr: ReportNarratives, loc, **options: Any) -> dict[str, Any]:
+        """The report data in one language, from this run — ``options`` as
+        ``report.assemble.assemble_report`` takes them."""
         from .report.assemble import assemble_report
-        from .report.word import build_document
 
-        data = assemble_report(
+        return assemble_report(
             lang=lang.value, metrics=self.metrics, narratives=narr, loc=loc, en_loc=self.en_loc,
             entity=self.entity, period=self.period, settings=self.settings, method=self.method,
             sources_meta=self.sources_meta, initiative_sources=self.sources, umbrella_meta=self.umbrella_meta,
             primary=self.entity.brand.primary, secondary=self.entity.brand.secondary,
-            branding=self.branding, shown=self.shown, chart_kinds=self.request.options.chart_kinds,
-            display=self.request.options.sections, numbers=self.numbers, contents=self.contents.setdefault(lang, {}),
-            withheld=withheld,
+            branding=self.branding, chart_kinds=self.request.options.chart_kinds, numbers=self.numbers,
+            comparison_basis=self.request.options.comparison_basis, **options,
         )
-        if lang is Language.AR:   # each chart once, whichever languages are drawn
-            self.warnings += _chart_kind_warnings(data, self.request.options.chart_kinds)
+
+    def _render(self, lang: Language, narr: ReportNarratives, loc, withheld: dict[str, set[str]] | None = None) -> None:
+        from .report.word import build_document
+
+        data = self._assemble(lang, narr, loc, shown=self.shown, display=self.request.options.sections,
+                              contents=self.contents.setdefault(lang, {}), withheld=withheld)
         self.reports[lang] = data
         json_path = self.workdir / f"report_{lang.value}_data.json"
         json_path.write_text(json.dumps({k: v for k, v in data.items() if k != "branding"}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
@@ -939,11 +934,30 @@ class _Run:
                 for u in umbrellas
             ] if metrics.get("BUNDLE") else [],
         )
+        outputs = self.outputs()
         self.report(1.0, "اكتمل التحليل", "Stage 6: Analysis complete")
-        return _RunOutput(metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
+        return _RunOutput(outputs=outputs, metrics=metrics, narratives=self.narratives, reports=self.reports, classification=classification,
                           snapshot=self.snapshot, files=self.files, warnings=warnings, total_cases=len(cases),
-                          sections=sections.items(self.request.options, settings, self.contents),
+                          sections=sections.items(self.request.options, settings, self.contents, metrics),
                           basis=self.basis())
+
+    def outputs(self) -> dict[Any, Any]:
+        """The bundle's ``outputs``: every figure and chart, whatever ``options.sections``
+        shows — the charts from an assembly of every section this run can produce, with
+        missing values kept null — and the chart-kind warnings for the charts drawn."""
+        from .report.outputs import build_outputs, collect_charts
+
+        every = sections.present(
+            [k for k, s in sections.SECTIONS.items() if s.enabled and (self.settings.root_cause_extraction or not s.needs_bundles)],
+            self.metrics)
+        data = self._assemble(Language.AR, self.narratives[Language.AR], self.ar_loc, shown=every, keep_gaps=True)
+        charts = collect_charts(data)
+        self.warnings += _chart_kind_warnings(set(charts), self.request.options.chart_kinds)
+        return build_outputs(
+            self.metrics, charts, english=self.en_loc.name, root_causes=bool(self.settings.root_cause_extraction),
+            computed_faqs=bool(self.needs["faqs"]),
+            transactions_sent=bool(self.refs.transactions),
+        )
 
     def basis(self) -> RevisionBasis:
         """What a section revision needs from this run besides its figures and prose."""
@@ -1001,13 +1015,17 @@ class _Run:
         self.report(0.5, "إعداد التقارير", "Rebuilding the documents")
         with _step(self.run_id, "Rebuilding the documents"):
             if Language.AR in narratives:
+                from .report.outputs import collect_charts
+
                 self._render(Language.AR, narratives[Language.AR], self.ar_loc)
+                self.warnings += _chart_kind_warnings(set(collect_charts(self.reports[Language.AR])),
+                                                      self.request.options.chart_kinds)
             if Language.EN in narratives:
                 withheld: dict[str, set[str]] = {}
                 self._render(Language.EN, narratives[Language.EN], self.en_loc, withheld)
                 if withheld:
                     self.warnings.append(_withheld_warning(self.run_id, withheld))
-        hidden = sections.hidden_fields(self.shown)
+        hidden = sections.merge_fields(sections.hidden_fields(self.shown), sections.gap_fields(self.metrics))
         for lang, narr in narratives.items():
             printed = {f: v for part in sections.PARTS for f, v in getattr(narr, part).model_dump(mode="json").items()
                        if f not in hidden[part]}
@@ -1049,9 +1067,11 @@ class _Run:
 
         request, key = self.request, self.request.section.value
         context = self._context(Language.AR)
-        hidden = sections.hidden_fields(self.shown)
+        gaps = sections.gap_fields(self.metrics)
+        hidden = sections.merge_fields(sections.hidden_fields(self.shown), gaps)
         direct, pool = sections.revision_scope(key, self.shown)
-        absent = {part: set(model.model_fields) - set(must_write(context, model)) for part, model in sections.PARTS.items()}
+        absent = sections.merge_fields(
+            {part: set(model.model_fields) - set(must_write(context, model)) for part, model in sections.PARTS.items()}, gaps)
         fields = scope_fields(direct, pool, absent)
         if not fields:
             raise SectionNotRevisable(
@@ -1065,6 +1085,7 @@ class _Run:
         system = build_edit_system_prompt(
             key, direct=[f for f in direct if f in in_scope], pool=[f for f in pool if f in in_scope],
             absent=[f for f in direct if f not in in_scope], root_causes=self.root_causes,
+            omitted="OMITTED_TOPICS" in context, comparison="previous_period" in context,
         )
         content = build_edit_context(context, printed, key, request.instruction or "")
         self.report(0.2, "مراجعة القسم", "Revising the section")
@@ -1212,7 +1233,7 @@ async def revise_section(request: ReviseSectionRequest, *, store: DocumentStore 
         if not proposing:
             documents, store_warnings = await _store_artefacts(run_id, request.entity, request.period, output.files, store)
 
-    warnings = output.warnings + store_warnings
+    warnings = output.warnings + store_warnings + _comparison_warnings(request)
     usage, usage_warnings = _summarise_usage(ledger)
     warnings += usage_warnings
     if not usage.calls:

@@ -19,7 +19,7 @@ from noveintel_inquiries.models import AnalysisOptions, Language, ReportSection
 from noveintel_inquiries.models.narratives import InquiriesReportNarratives, SectionNarratives
 from noveintel_inquiries.report import assemble
 
-from .test_pipeline import _only, _request, _run
+from .test_pipeline import charts_of, _only, _request, _run
 
 BODY = [s.value for s in ReportSection if s is not ReportSection.COVER]
 
@@ -123,15 +123,16 @@ class TestReport:
         assert assemble._contents(node, names) == {"tables": [], "charts": [], "notes": ["ملاحظة القسم"]}
         assert node["content"] == "نص"
 
-    def test_show_chart_false_leaves_out_the_charts_in_the_data_the_bundle_and_word(self, adpf_labelled, gateway, tmp_path):
+    def test_show_chart_false_leaves_out_the_charts_in_the_data_and_word_not_the_outputs(self, adpf_labelled, gateway, tmp_path):
         bundle, store = _run(_request(adpf_labelled), tmp_path)
         bundle2, store2 = _run(_request(adpf_labelled, options={"sections": {"statistics": {"show_chart": False}}}),
                                tmp_path / "b")
         stats = _section(bundle2, "statistics")
         assert not any(n.get("charts") for n in _walk(stats))
         drawn = set(bundle.sections[ReportSection.STATISTICS].charts)
-        assert drawn and not drawn & {c.key for c in bundle2.charts}
-        assert {c.key for c in bundle2.charts} == {c.key for c in bundle.charts} - drawn
+        # Display only, as in CDA: the dashboard still gets every chart.
+        assert drawn and drawn <= {c.key for c in charts_of(bundle2)}
+        assert {c.key for c in charts_of(bundle2)} == {c.key for c in charts_of(bundle)}
         for lang in (Language.AR, Language.EN):
             assert len(_charts(_docx(store2, bundle2, lang))) == len(_charts(_docx(store, bundle, lang))) - len(drawn)
         assert bundle2.sections[ReportSection.STATISTICS].tables == bundle.sections[ReportSection.STATISTICS].tables
@@ -217,7 +218,9 @@ class TestBundleSections:
         assert stats.status == "available" and stats.absence_reason is None
         assert stats.display.model_dump() == {"show": True, "show_table": True, "show_chart": False}
         assert stats.tables[:3] == ["monthly", "main_services", "sub_classifications"] and stats.charts == []
-        assert stats.title_ar == "الإحصاءات العامة ولوحة المؤشرات" and stats.outputs == []
+        assert stats.title_ar == "الإحصاءات العامة ولوحة المؤشرات"
+        assert stats.outputs[:3] == ["monthly_bar", "main_service_bar", "sub_service_bar"]
+        assert set(stats.outputs) <= {k.value for k in bundle.outputs}
         assert bundle.sections[ReportSection.CONCLUSION].display.show_table is False
         cover = bundle.sections[ReportSection.COVER]
         assert cover.status == "available" and cover.tables == ["cover_indicators"]

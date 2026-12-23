@@ -3,11 +3,14 @@ The input payload for an inquiries analysis run.
 
 The request carries the data itself — mapping and file parsing happen upstream in the
 platform's data home — plus the tenant's settings, its reference lists, the
-stored history the comparison reads, and the identity pack.
+baseline the comparison reads, and the identity pack.
 
-``missing_required_fields`` is the one place "required" is decided. A required column
-absent from every record, a required setting not sent, and the required taxonomy all
-come back in one ``missing_required_columns`` answer:
+``missing_required_fields`` is the one place "required" is decided. Four columns are
+required — the case id, the description, the resolution and the opening date, which
+classification cannot run without; every other column is optional and degrades the
+report instead (``engine.gaps``). A required column absent from every record, a
+required setting not sent, and the required taxonomy all come back in one
+``missing_required_columns`` answer:
 
     The following input field(s) were missing or unmapped: case_id (رقم الطلب / Case ID),
     settings.case_type_scope (Case-type scope / نطاق أنواع الحالات).
@@ -25,8 +28,8 @@ from .entity import EntityInfo
 from .display import DISPLAY_FLAGS, SectionDisplay
 from .enums import METHODOLOGY, METHODOLOGY_TITLES, SECTION_TITLES, Language, PeriodGranularity, ReportSection
 from .records import InquiryRecord
-from .reference import History, ReferenceLists
-from .settings import REQUIRED_SETTINGS, TenantSettings
+from .reference import ComparisonBaseline, ReferenceLists
+from .settings import REQUIRED_SETTINGS, ComparisonBasis, TenantSettings
 
 __all__ = [
     "AnalysisOptions",
@@ -74,6 +77,14 @@ class AnalysisOptions(BaseModel):
         "section or flag is refused.",
     )
 
+    comparison_basis: ComparisonBasis | None = Field(
+        default=None,
+        description="What ``comparison`` is: 'previous_period' (the period just before) or "
+        "'same_period_last_year'. It names the baseline and tells the writer what it means; "
+        "it changes no figure. Required with ``comparison``. Sent without a baseline, the "
+        "executive summary prints a note that no prior-period data was available and a "
+        "'comparison_baseline_missing' warning says so. Omit both to leave the comparison out.",
+    )
     granularity: PeriodGranularity | None = Field(
         default=None,
         description="Granularity to label the period at. Omit to derive it from the "
@@ -200,15 +211,37 @@ class GenerateInquiriesReportRequest(BaseModel):
         default_factory=ReferenceLists,
         description="The tenant's reference lists. ``taxonomy`` is required.",
     )
-    history: History | None = Field(
+    comparison: ComparisonBaseline | None = Field(
         default=None,
-        description="Stored snapshots of earlier runs, for the period comparison.",
+        description="The period to compare against: a previous run's ``snapshot``, sent back "
+        "as it came, with ``options.comparison_basis`` saying what it is.",
     )
     options: AnalysisOptions = Field(default_factory=AnalysisOptions)
     entity: EntityInfo = Field(
         description="Identity and branding of the organisation the report is for. "
         "Required, with no tenant defaults."
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _history_replaced(cls, data):
+        # Refused rather than ignored: an old caller would otherwise lose its comparison silently.
+        if isinstance(data, dict) and "history" in data:
+            raise ValueError("history was replaced by comparison (a previous run's snapshot, sent back as it came) "
+                             "and options.comparison_basis.")
+        return data
+
+    @model_validator(mode="after")
+    def _baseline_has_basis(self) -> "GenerateInquiriesReportRequest":
+        if self.comparison is not None and self.options.comparison_basis is None:
+            raise ValueError("A comparison baseline needs options.comparison_basis: 'previous_period' or "
+                             "'same_period_last_year'.")
+        return self
+
+    @property
+    def comparison_unavailable(self) -> bool:
+        """A comparison asked for (``options.comparison_basis``) with no baseline to make it."""
+        return self.comparison is None and self.options.comparison_basis is not None
 
     @property
     def is_large(self) -> bool:

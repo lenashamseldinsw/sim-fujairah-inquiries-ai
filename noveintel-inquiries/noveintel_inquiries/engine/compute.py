@@ -25,8 +25,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable
 
 from ..models.period import Period
-from ..models.reference import History, PeriodSnapshot, ReferenceLists
-from ..models.settings import ComparisonBasis, DigitalChannelDefinition, TenantSettings
+from ..models.reference import ComparisonBaseline, PeriodSnapshot, ReferenceLists
+from ..models.settings import DigitalChannelDefinition, TenantSettings
 from .parse import Case, ParseLog
 from .taxonomy import TaxonomyIndex
 from .text import clean_label, fold_text
@@ -43,7 +43,7 @@ from .wording import (
 )
 
 __all__ = [
-    "Umbrella", "compute", "pct", "snapshot_of", "IN_SCOPE_TYPES",
+    "Umbrella", "compute", "pct", "snapshot_of", "comparison_changes", "COMPARED", "IN_SCOPE_TYPES",
     "FaqPopulation", "faq_population", "faq_coverage", "faq_catalogue_volume",
 ]
 
@@ -93,7 +93,8 @@ class ComputeInputs:
     period: Period
     parse_log: ParseLog
     reference: ReferenceLists
-    history: History | None = None
+    comparison: ComparisonBaseline | None = None
+    comparison_basis: str | None = None
     umbrellas: list[Umbrella] = field(default_factory=list)
     umbrella_set_version: str | None = None
     frameworks: list[dict[str, Any]] = field(default_factory=list)
@@ -516,15 +517,15 @@ def compute(inputs: ComputeInputs) -> dict[str, Any]:
         "entity_en": inputs.entity_name_en,
     }
 
-    # ── Comparison (against history) ───────────────────────────────────────────
+    # ── Comparison (against the baseline sent) ─────────────────────────────────
     snap = snapshot_of(out, inputs.period)
-    previous = _previous(inputs.history, settings)
-    if previous:
-        out["COMPARISON"] = _comparison(previous, snap, settings)
+    if inputs.comparison is not None:
+        out["COMPARISON"] = _comparison(inputs.comparison, inputs.comparison_basis, snap)
 
     out["FRAMEWORKS"] = inputs.frameworks
     out["PARSE_LOG"] = inputs.parse_log.as_dict()
     out["METRIC_GAPS"], out["DATA_NOTES"] = _gaps(inputs, out, has)
+    out["DATA_GAPS"] = _data_gaps(inputs.parse_log)
     out["_SNAPSHOT"] = snap.model_dump()
     return out
 
@@ -783,43 +784,47 @@ def snapshot_of(out: dict[str, Any], period: Period) -> PeriodSnapshot:
     )
 
 
-def _previous(history: History | None, settings: TenantSettings) -> tuple[str, PeriodSnapshot] | None:
-    if not history:
-        return None
-    if settings.comparison_basis is ComparisonBasis.SAME_PERIOD_LAST_YEAR:
-        return ("same_period_last_year", history.same_period_last_year) if history.same_period_last_year else None
-    return ("previous_period", history.previous_period) if history.previous_period else None
+#: The figures a comparison measures, in order — those both periods measured.
+COMPARED: tuple[str, ...] = ("total_cases", "within_deadline_pct", "digital_share_pct", "reclassification_rate")
 
 
-def _delta(previous: float | None, current: float | None) -> dict[str, Any]:
-    return {
-        "previous": previous,
-        "current": current,
-        "change": round(current - previous, 1) if previous is not None and current is not None else None,
-    }
+def _round1(value: float) -> float:
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
-def _comparison(previous: tuple[str, PeriodSnapshot], current: PeriodSnapshot, settings) -> dict[str, Any]:
-    basis, prev = previous
+def comparison_changes(current: PeriodSnapshot, baseline: PeriodSnapshot) -> dict[str, dict[str, Any]]:
+    """Each compared figure: ``{current, baseline, change, change_pct}``.
+
+    A figure either period did not measure is left out, never compared with nothing.
+    ``change`` is the difference (cases, or percentage points for a ``_pct`` or rate
+    figure); ``change_pct`` is the change relative to the baseline, null when the
+    baseline is zero. Both are computed here, so no writer works one out.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for key in COMPARED:
+        now, before = getattr(current, key, None), getattr(baseline, key, None)
+        if now is None or before is None:
+            continue
+        change = int(now) - int(before) if key == "total_cases" else _round1(float(now) - float(before))
+        out[key] = {"current": now, "baseline": before, "change": change,
+                    "change_pct": pct(float(now) - float(before), float(before)) if before else None}
+    return out
+
+
+def _comparison(baseline: ComparisonBaseline, basis: str | None, current: PeriodSnapshot) -> dict[str, Any]:
     channels = [
-        {"label": label, "previous_pct": prev.channel_pct.get(label), "current_pct": current.channel_pct.get(label)}
-        for label in dict.fromkeys([*current.channel_pct, *prev.channel_pct])
+        {"label": label, "baseline_pct": baseline.channel_pct.get(label), "current_pct": current.channel_pct.get(label)}
+        for label in dict.fromkeys([*current.channel_pct, *baseline.channel_pct])
     ]
     bundles = [
-        {"label": label, "previous": prev.bundle_counts.get(label, 0), "current": current.bundle_counts.get(label, 0)}
-        for label in dict.fromkeys([*current.bundle_counts, *prev.bundle_counts])
+        {"label": label, "baseline": baseline.bundle_counts.get(label, 0), "current": current.bundle_counts.get(label, 0)}
+        for label in dict.fromkeys([*current.bundle_counts, *baseline.bundle_counts])
     ]
     return {
         "basis": basis,
-        "label": prev.label_ar,
-        "label_en": prev.label_en or prev.label_ar,
-        "total_cases": {
-            **_delta(prev.total_cases, current.total_cases),
-            "change_pct": pct(current.total_cases - prev.total_cases, prev.total_cases),
-        },
-        "within_deadline_pct": _delta(prev.within_deadline_pct, current.within_deadline_pct),
-        "digital_share_pct": _delta(prev.digital_share_pct, current.digital_share_pct),
-        "reclassification_rate": _delta(prev.reclassification_rate, current.reclassification_rate),
+        "label": baseline.label_ar,
+        "label_en": baseline.label_en or baseline.label_ar,
+        "changes": comparison_changes(current, baseline),
         "channels": channels,
         "bundles": bundles,
     }
@@ -843,6 +848,16 @@ _GAP_TEXT = {
         "Enable the customer-satisfaction field in the export to tie the analysis to customer experience.",
     ),
 }
+
+
+def _data_gaps(log: ParseLog) -> list[dict[str, Any]]:
+    """The tables (or whole sections) an optional column left with nothing to show."""
+    from ..models.columns import COLUMNS
+    from .gaps import missing_columns, structural_gaps
+
+    optional = [c.name for c in COLUMNS if not c.required]
+    absent, empty = missing_columns(log.columns_mapped, log.columns_present_but_empty, optional)
+    return [g.as_dict() for g in structural_gaps(absent, empty)]
 
 
 def _gaps(inputs: ComputeInputs, out: dict[str, Any], has) -> tuple[list[dict[str, str]], list[dict[str, str]]]:

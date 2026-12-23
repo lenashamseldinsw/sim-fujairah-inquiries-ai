@@ -112,9 +112,10 @@ COLUMNS: tuple[ColumnSpec, ...] = (
         role="What the agent did. Classification input I — outranks the description.",
     ),
     _spec(
-        "case_type", "نوع المكالمة", "Recorded type", required=True,
+        "case_type", "نوع المكالمة", "Recorded type",
         aliases=("Case Type", "contact_type", "نوع الحالة"),
-        role="The CRM's own type label. Scope filter and the recorded side of recorded-vs-actual.",
+        role="The CRM's own type label. Scope filter and the recorded side of recorded-vs-actual. "
+             "Optional: without it every case is in scope and the reclassification rate is not measured.",
     ),
     _spec(
         "crm_service", "الخدمة", "Recorded service",

@@ -164,12 +164,10 @@ curl -s -X POST localhost:8000/v1/inquiries \
     "guidebook": { "title": "دليل الخدمات", "pages": 160, "year": "2025", "entries": [{ "title": "…", "text": "…" }] },
     "umbrellas": { "version": "2026-Q1", "umbrellas": [{ "id": "u1", "name_ar": "طلب إجراءات ومتطلبات الخدمة", "name_en": "Procedures & requirements" }] }
   },
-  "history": {
-    "previous_period": { "label_ar": "الربع الأول 2026", "label_en": "Q1 2026", "total_cases": 11799,
-                         "within_deadline_pct": 98.8, "digital_share_pct": 16.3 }
-  },
-  "options": { "language": "ar", "include_english": true, "granularity": null,
-               "sections": {}, "chart_kinds": {} },
+  "comparison": { "label_ar": "الربع الأول 2026", "label_en": "Q1 2026", "total_cases": 11799,
+                  "within_deadline_pct": 98.8, "digital_share_pct": 16.3 },
+  "options": { "language": "ar", "include_english": true, "comparison_basis": "previous_period",
+               "granularity": null, "sections": {}, "chart_kinds": {} },
   "entity": {
     "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund",
     "logo_base64": "data:image/png;base64,...",
@@ -180,17 +178,42 @@ curl -s -X POST localhost:8000/v1/inquiries \
 ```
 
 **Required inputs** — the columns `case_id` (U1), `description` (U2), `resolution_text`
-(U3), `case_type` (U4), `opened_datetime` (U9); the settings
+(U3) and `opened_datetime` (U9), which classification cannot run without; the settings
 `timeliness_target_working_days` (X2), `timeliness_framework` (X3), `case_type_scope`
 (X4); and `reference_lists.taxonomy`. A column is present when any record carries it.
 A blank cell in a present column is not a refusal: a blank `case_id` marks an export
 artefact row (dropped and counted in the parse log); a blank description or resolution
-degrades that case to «لم يُزوَّد».
+degrades that case to «لم يُزوَّد». `case_type` (U4) was required until 2026-12-23;
+without it every case is in scope and the reclassification rate is not measured.
 
-**Optional inputs are graceful.** Without the guidebook the digital-gap table (S5) is omitted
-with a data note; without transactions the inquiries-per-100 ratio is omitted; without
-an SLA field timeliness is reported as not computable; each becomes a fixed-wording
-recommendation in the report, never a zero.
+**Send what the export has; leave out what it does not** (the CDA domain's method). The
+key is the column, the value is the cell:
+
+- **Leave a key out of every record** when the export does not have the column. Each
+  table standing on it — channels (U8), recorded vs true (U5), timeliness (U11 and U12
+  both), timeliness by bundle — prints a fixed note in its place: «لم يُزوَّد حقل «…»؛
+  وعليه لا يحتوي هذا الجدول على بيانات.» / "The '…' column was not supplied, so the table
+  has no rows." Its paragraph is not written (nor paid for), its chart goes, its outputs
+  are `absent` / `not_supplied`, and `metrics.DATA_GAPS` names it.
+- **Send `null`** for a blank cell. A column blank in every record gets the "holds no
+  values" note, `no_data`, and the methodology's «لم يُزوَّد —» field row.
+- A section all of whose tables have a gap of one kind prints as one note. The writer is
+  told what the report leaves out (`OMITTED_TOPICS`) so no other paragraph mentions it.
+
+[`schema.md`](schema.md#columns-and-absence-the-cda-domains-method) has every table and
+its columns. Optional inputs that are not a column stay graceful as before: without the
+transactions list the inquiries-per-100 ratio is left out; an indicator the export lacks
+becomes a fixed-wording recommendation, never a zero.
+
+**The comparison** (the CDA domain's shape). Send `comparison` — the previous run's
+`snapshot`, as it came — with `options.comparison_basis` (`previous_period` or
+`same_period_last_year`). The engine works out each change, `{current, baseline, change,
+change_pct}`, returned on `sections.executive_summary.changes` and quoted by the
+comparison paragraph. A baseline without a basis is a `422`; a basis without a baseline
+prints a note in the comparison's place («لا تتوفر بيانات الفترة السابقة للمقارنة.») with a
+`comparison_baseline_missing` warning; neither leaves the comparison out silently.
+`history` and `settings.comparison_basis` are refused with a `422` saying where each
+went.
 
 **`entity` is required and has no tenant defaults.** Without `brand` the report uses the
 documented NoveAI palette. Send the logo as `logo_base64`.
@@ -214,8 +237,8 @@ Nothing else: where a name has none,
   "This table appears in the Arabic report only, because English names have not been
   provided for its entries." Its chart is not drawn; in the response's English `report`
   the table is `{ "withheld": true, "note": … }` and the chart `{ "key", "withheld": true,
-  "render_in_document": false }`; the bundle's `charts` carry `categories_en: null` for
-  each unnamed category. The Arabic report is unchanged;
+  "render_in_document": false }`; the bundle's `outputs[key].chart` carries
+  `categories_en: null` for each unnamed category. The Arabic report is unchanged;
 - a narrative field that describes a block carrying such a name (Section 01's paragraph
   on departments, the per-bundle narratives, …) is not written in English — decided from
   the inputs, never from `options.sections`; inside free prose (the executive summary, the
@@ -260,9 +283,10 @@ English; case, spacing, hyphens and Arabic diacritics do not matter, and ids suc
   and returns its narrative fields empty. Its figures are still computed and stay in
   `metrics`, because the sections that remain draw on them.
 - **`show_table: false`** leaves out the section's tables with the notes printed under
-  them; **`show_chart: false`** its charts (titles included), which then leave the
-  bundle's `charts` too — it lists what the documents draw. Paragraphs and data notes
-  stay; a sub-heading left with nothing under it goes. Neither flag changes the prompts.
+  them; **`show_chart: false`** its charts (titles included). Display only, as in CDA:
+  `outputs` is not changed — `outputs[key].chart` is still returned for the dashboard.
+  Paragraphs and data notes stay; a sub-heading left with nothing under it goes. Neither
+  flag changes the prompts.
 - **Any section may be hidden but the cover and the methodology**, which always print
   in full: `{"cover": {"show": false}}`, or any flag `false` on the cover or the
   methodology (by `methodology` or its title), is a `422`. With `appendices` hidden the
@@ -308,11 +332,11 @@ The guidebook gap analysis is retired with the digital-gap section; a guidebook,
 sent, adds its FAQs to the entries FAQ detection judges against and is listed in the
 methodology.
 
-**`chart_kinds`** picks the kind each chart is drawn as, keyed by chart key (the
-`charts[].key` values): `{ "monthly_bar": "line", "channel_donut": "donut" }`. The kinds
+**`chart_kinds`** picks the kind each chart is drawn as, keyed by chart key (the chart
+outputs' keys): `{ "monthly_bar": "line", "channel_donut": "donut" }`. The kinds
 are CDA's — `bar` (vertical columns), `horizontal_bar`, `donut`, `gauge`, `line` — and
 this module's `pie`, `stacked_bar`, `heatmap`. A kind the chart's data can take is drawn
-in both Word documents and echoed in `charts[].kind`; any other kind returns the chart's
+in both Word documents and echoed in `outputs[key].chart.kind`; any other kind returns the chart's
 default kind with a `chart_kind_not_supported` warning whose `detail` is `{ output,
 requested, returned, allowed }` (`output` is the chart key). A chart the run does not
 draw is not warned about. An unknown key or kind is a `422` that does not echo it.
@@ -442,7 +466,7 @@ the run back instead:
 | `narratives` | yes | The report as it stands, `{ ar, en? }` — the bundle's, or that with an earlier revision merged in. A proposal needs `ar`: the Arabic is revised and the changes translated for `en` when sent. A rebuild draws one document per language sent |
 | `section` | yes | `executive_summary`, `statistics`, `service_focus`, `root_causes`, `digital_content_opportunities`, `improvement_roadmap`, `conclusion` or `appendices`. Not `cover` (no prose), not a section hidden by `options.sections`, not one the run did not print — each a 422 `section_not_revisable` |
 | `instruction` | propose only | Plain Arabic or English, up to 4,000 characters — «ابدأ بنسبة القنوات الرقمية», "shorten the timeliness paragraph". Blank counts as absent (a rebuild) |
-| `settings`, `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `history`). `reference_lists.taxonomy` and the required settings are required, as for a run (`missing_required_columns`) |
+| `settings`, `reference_lists`, `options`, `entity` | yes | The run's, as sent (no `records`, no `comparison` — the comparison is in `metrics`; `options.comparison_basis` alone still prints its note). `reference_lists.taxonomy` and the required settings are required, as for a run (`missing_required_columns`) |
 
 `scripts/revise_body.py` builds both bodies from the run's request and its job:
 
@@ -624,6 +648,7 @@ something that went wrong without costing the run.
 | `narrative_incomplete` | The model left out narrative fields even after a retry; they are empty in the report. `detail.fields` names them; in English, `detail.language_check` names those emptied because Arabic text survived the corrective retry |
 | `section_omitted` | An optional input was absent, so a section or table was left out with a data note. `detail` names the section by its key (`{ section: "digital_gaps", input }`), or lists the root-cause sections asked for while `settings.root_cause_extraction` is off (`{ sections, input }`) |
 | `metric_gap` | Framework indicators cannot be computed from this export; the report recommends enabling the field |
+| `comparison_baseline_missing` | `options.comparison_basis` was set but no `comparison` baseline was sent: the executive summary prints a note in the comparison's place. `detail: { comparison_basis }`. Also on a revision whose `metrics` carry no comparison |
 | `chart_kind_not_supported` | A kind asked for in `options.chart_kinds` that the chart's data cannot take; the chart is drawn as its default. `detail: { output, requested, returned, allowed }` — `output` is the chart key. Once per chart, never for a chart the run does not draw |
 | `partial_analysis` | A qualitative step (journey, FAQs, gaps, umbrellas) produced less than usual; the affected tables are thinner |
 | `no_changes_proposed` | Revise: the model changed nothing. `detail` is `{language: change_rationale}` — why |
@@ -666,6 +691,8 @@ gives the same prompts and documents as before, except where a row below says ot
 | `reference_lists.guidebook` | its text | also `file`, `document_type`, `edition`, `document_date`, `language`; details without text → the gap table is omitted with a note |
 | `options.sections` | a list of section names | `{section: {show, show_table, show_chart}}` (CDA's `SectionDisplay`). The cover and the methodology cannot be hidden; at least one other section stays shown; unknown section or flag → 422. The list shape is refused |
 | `options.chart_kinds` | — | `{chart key: kind}`; unknown key or kind → 422; a kind the chart cannot take → its default + `chart_kind_not_supported` |
+| required columns | U1–U4, U9 | U1–U3, U9 (2026-12-23): `case_type` is optional. Every optional column is CDA's *not supplied* (key in no record) or *empty* (blank everywhere): a fixed note replaces each table standing on it, its paragraph is not written, its outputs are absent with the reason, `metrics.DATA_GAPS` names it. Before, a missing channel or service-tag column dropped its subsection silently |
+| `history`, `settings.comparison_basis` | stored snapshots, the basis a setting defaulting to `previous_period` | **refused (2026-12-23)** with a 422 naming the replacement: `comparison` (the previous `snapshot`, sent back as it came) and `options.comparison_basis` (no default). A baseline without a basis → 422; a basis without a baseline → a note and `comparison_baseline_missing`. The changes are computed by the engine (`{current, baseline, change, change_pct}`) and quoted, not worked out by the writer; the comparison table prints whenever there is a baseline (before: only when the paragraph was written) |
 | `entity.catalogue` | — | English names for recorded values, per family (CDA's `TenantCatalogue`) |
 | `POST /v1/inquiries/sections/revise` | — | CDA's section revision, adapted: propose with `instruction`, rebuild without. The body carries the run back (the bundle's `period`, `metrics`, `narratives`, `revision_basis` and the run's `settings`, `reference_lists`, `options`, `entity`) instead of the records, because this service cannot re-analyse cheaply or reproducibly. Answered on the POST, not as a job. The Arabic is revised and the English translated from it, where CDA revises each language |
 
@@ -673,8 +700,9 @@ gives the same prompts and documents as before, except where a row below says ot
 
 | Output | Before | After |
 |---|---|---|
-| `charts[]` | own kind names, `output_id`, spec-level `colors` | CDA's `ChartSpec`: kinds `bar` (columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap`, echoing what is drawn; colours per series; `values` may hold null; `categories_en` may hold null (a name with no English); only charts the documents draw |
-| `sections` | — | every section: `status`, `absence_reason`, `display` echo, `narrative_fields`, `tables`, `charts`, `data_notes`, `title_ar` / `title_en` (`outputs` is always `[]`) |
+| `charts[]` | own kind names, `output_id`, spec-level `colors` | **gone (2026-12-23)** — each chart is `outputs[key].chart`, CDA's `ChartSpec`: kinds `bar` (columns), `horizontal_bar`, `pie`, `donut`, `line`, `stacked_bar`, `heatmap`, echoing what is drawn; colours per series; `values` hold null for a gap (they were 0); `categories_en` may hold null (a name with no English) |
+| `outputs` | — | **new (2026-12-23)**, CDA's outputs layer: every figure and chart by key, always every key, `status`, `absence_reason`, `value` / `breakdown` with denominators, `data_notes`, `source`, `chart`. Not changed by `options.sections` |
+| `sections` | — | every section: `status`, `absence_reason`, `display` echo, `narrative_fields`, `outputs` (its output keys), `tables`, `charts`, `data_notes`, `title_ar` / `title_en`; `executive_summary` also `changes` with a baseline |
 | English report | withheld whole when a taxonomy name lacked English (`english_export_unavailable`) | always produced; a table or chart printing a name with no English is replaced by a note (`english_tables_withheld`, `detail: {family: [names]}`); `english_export_unavailable` now means only that the translation did not complete |
 | new warnings | — | `narrative_banned_term` (blocking), `chart_kind_not_supported`, `english_tables_withheld`; `narrative_unverified_figures` gains `detail.combined` (blocking) and `narrative_incomplete` `detail.language_check` |
 | warning details | requirement codes (`outputs: ["O4", …]`, `section: "S5.1"`) | metric keys, section keys and field names |
@@ -697,6 +725,7 @@ Rulings this migration superseded (Lena, 2026-12-18):
 3. Arabic documents: bold Arabic text (table headers) now prints bold; sizes are pinned to what Word drew before.
 
 Open questions:
+0. Required columns (2026-12-23): the Prerequisites list U4 `case_type` as required; it is now optional (every case in scope, the reclassification rate not measured), so that only what classification cannot run without is required. Confirm.
 1. ADPF's measured accuracy (main service 76.6%) comes from its full codebook — signals, 111 examples, the crosswalk. The BO's sample taxonomy is names only, which has not been measured.
 2. ADPF transactions: the rows sum to 55,492 and the file's total says 141,506, so inquiries per 100 transactions is 19.2 from the rows (the BO is checking with ADPF).
 3. The guidebook's text: the sample carries only the document's details; how does the text reach the service?

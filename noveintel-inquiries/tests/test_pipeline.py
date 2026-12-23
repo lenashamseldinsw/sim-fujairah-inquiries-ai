@@ -52,14 +52,21 @@ def _request(adpf_labelled, **overrides):
             "guidebook": {"title": "دليل الخدمات", "pages": 40, "year": "2026",
                           "entries": [{"title": "ضم مدة خدمة سابقة", "text": "يمكن تقديم طلب ضم مدة الخدمة السابقة"}]},
         },
-        "history": {"previous_period": {"label_ar": "الربع الأول 2026", "label_en": "Q1 2026", "total_cases": 50,
-                                        "within_deadline_pct": 98.8, "digital_share_pct": 16.3, "channel_pct": {"Phone": 83.7}}},
+        "comparison": {"label_ar": "الربع الأول 2026", "label_en": "Q1 2026", "total_cases": 50,
+                       "within_deadline_pct": 98.8, "digital_share_pct": 16.3, "channel_pct": {"Phone": 83.7}},
         "entity": {"name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund", "closing_statement": "رؤية الصندوق"},
-        "options": {"include_english": True},
+        "options": {"include_english": True, "comparison_basis": "previous_period"},
     }
     for key, value in overrides.items():
         body[key] = value
+    if body.get("comparison"):   # the baseline needs its basis, whatever options a test sends
+        body["options"] = {"comparison_basis": "previous_period", **(body.get("options") or {})}
     return GenerateInquiriesReportRequest.model_validate(body)
+
+
+def charts_of(bundle):
+    """The charts the bundle returns: ``outputs[key].chart`` of every output that has one."""
+    return [o.chart for o in bundle.outputs.values() if o.chart is not None]
 
 
 def _run(request, tmp_path):
@@ -110,7 +117,7 @@ class TestRun:
         assert appendices["subsections"][-1]["title"] == "نقاط الاحتكاك في رحلة المتعامل"
 
     def test_charts_carry_their_kinds_and_locked_colours(self, run):
-        charts = {c.key.value: c for c in run[0].charts}
+        charts = {c.key.value: c for c in charts_of(run[0])}
         assert charts["recorded_vs_true_stacked"].kind.value == "bar"
         assert charts["timeliness_donut"].kind.value == "pie"
         assert charts["bundle_bar"].kind.value == "horizontal_bar"
@@ -214,7 +221,7 @@ class TestPlatformisation:
 
     def test_comparison_from_history(self, run):
         bundle = run[0]
-        assert bundle.metrics["COMPARISON"]["total_cases"]["previous"] == 50
+        assert bundle.metrics["COMPARISON"]["changes"]["total_cases"]["baseline"] == 50
         assert bundle.snapshot.total_cases == bundle.total_cases
 
     def test_thresholds_and_provenance(self, run):
@@ -224,9 +231,9 @@ class TestPlatformisation:
         assert all(c["label_provenance"] for c in labels)
 
     def test_recorded_vs_true(self, run):
-        assert any(c.key.value == "recorded_vs_true_stacked" for c in run[0].charts)
+        assert any(c.key.value == "recorded_vs_true_stacked" for c in charts_of(run[0]))
         # The Fujairah contact-type chart went with the retired subsection.
-        assert not any(c.key.value == "classification_mix" for c in run[0].charts)
+        assert not any(c.key.value == "classification_mix" for c in charts_of(run[0]))
 
 
 class TestWarningsAndRules:

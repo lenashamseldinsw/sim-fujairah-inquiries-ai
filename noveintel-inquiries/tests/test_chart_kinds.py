@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from noveintel_inquiries.models import AnalysisOptions, ChartKey, ChartKind, ChartSeries, ChartSpec, Language
 from noveintel_inquiries.models.charts import ALLOWED_KINDS, DEFAULT_KINDS
 
-from .test_pipeline import _request, _run
+from .test_pipeline import charts_of, _request, _run
 
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -133,17 +133,17 @@ def test_chart_kinds_refuses_an_unknown_key_or_kind():
 def test_default_kinds_are_drawn_and_echoed(runs):
     default = runs[0]
     assert not [w for w in default.warnings if w.code == "chart_kind_not_supported"]
-    assert default.charts
-    for spec in default.charts:
+    assert charts_of(default)
+    for spec in charts_of(default):
         assert spec.kind is DEFAULT_KINDS[spec.key], spec.key
-    charts = {c.key.value: c for c in default.charts}
+    charts = {c.key.value: c for c in charts_of(default)}
     assert charts["timeliness_donut"].series[0].colors == ["#2E8B6B", "#C68A2E", "#B5393F"]
     assert charts["recorded_vs_true_stacked"].series[0].colors == [charts["monthly_bar"].series[0].colors[0]]
 
 
 def test_no_requirement_code_reaches_a_chart(runs):
     for bundle in runs:
-        assert all("output_id" not in spec.model_dump() for spec in bundle.charts)
+        assert all("output_id" not in spec.model_dump() for spec in charts_of(bundle))
         for lang in (Language.AR, Language.EN):
             charts = list(_chart_dicts(bundle.report[lang]))
             assert charts and all("output_id" not in c and "colors" not in c for c in charts)
@@ -170,7 +170,7 @@ def test_charts_and_both_word_documents_agree(runs, which):
         kinds = {c["key"]: c.get("type") for c in charts}
         # A chart plotting a name with no English is withheld from the English report.
         withheld = {c["key"] for c in charts if c.get("withheld")}
-        for spec in bundle.charts:
+        for spec in charts_of(bundle):
             if spec.key.value in withheld:
                 assert lang is Language.EN and spec.title(lang.value) not in drawn
                 continue
@@ -182,7 +182,7 @@ def test_charts_and_both_word_documents_agree(runs, which):
 
 
 def test_a_requested_kind_is_drawn_and_echoed(runs):
-    charts = {c.key.value: c for c in runs[1].charts}
+    charts = {c.key.value: c for c in charts_of(runs[1])}
     assert charts["monthly_bar"].kind is ChartKind.LINE
     assert charts["channel_donut"].kind is ChartKind.DONUT
     assert charts["recorded_vs_true_stacked"].kind is ChartKind.STACKED_BAR
@@ -201,7 +201,7 @@ def test_a_requested_kind_is_drawn_and_echoed(runs):
 
 
 def test_a_kind_the_chart_cannot_take_returns_the_default_with_a_warning(runs):
-    charts = {c.key.value: c for c in runs[1].charts}
+    charts = {c.key.value: c for c in charts_of(runs[1])}
     assert charts["near_over_by_bundle_bar"].kind is ChartKind.HORIZONTAL_BAR
     assert charts["bundle_service_heatmap"].kind is ChartKind.HEATMAP
     refused = [w for w in runs[1].warnings if w.code == "chart_kind_not_supported"]

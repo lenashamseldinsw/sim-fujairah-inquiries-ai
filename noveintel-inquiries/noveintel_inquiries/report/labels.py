@@ -10,7 +10,7 @@ from __future__ import annotations
 from ..models.enums import METHODOLOGY_TITLES, SECTION_TITLES as _SECTION_TITLES
 
 __all__ = ["SECTION_TITLES", "SECTION_NUMBER", "T", "CATEGORY", "GAP_TYPE", "GUIDEBOOK_STATUS", "PRIORITY",
-           "HORIZON", "EFFORT", "FAQ_STATUS", "t"]
+           "HORIZON", "EFFORT", "FAQ_STATUS", "COMPARISON_NAMES", "GAP_TOPICS", "comparison_name", "gap_note", "t"]
 
 # The section titles are part of the contract (a request names sections by them).
 SECTION_TITLES = _SECTION_TITLES
@@ -176,7 +176,51 @@ T: dict[str, dict[str, str]] = {
                             "en": "This table appears in the Arabic report only, because English names have not been "
                                   "provided for its entries."},
     "omitted": {"ar": "لم يُدرج هذا القسم لعدم تزويد مدخله", "en": "This section is omitted because its input was not provided"},
+    # A table (or a whole section) an optional column left empty: in place of the table
+    # and its paragraph. ``{columns}`` is the column names, quoted and joined.
+    "note_table_not_supplied_one": {"ar": "لم يُزوَّد حقل {columns}؛ وعليه لا يحتوي هذا الجدول على بيانات.",
+                                    "en": "The {columns} column was not supplied, so the table has no rows."},
+    "note_table_not_supplied_many": {"ar": "لم تُزوَّد الحقول: {columns}؛ وعليه لا يحتوي هذا الجدول على بيانات.",
+                                     "en": "The {columns} columns were not supplied, so the table has no rows."},
+    "note_section_not_supplied_one": {"ar": "لم يُزوَّد حقل {columns}؛ وعليه هذا القسم فارغ.",
+                                      "en": "The {columns} column was not supplied, so this section is empty."},
+    "note_section_not_supplied_many": {"ar": "لم تُزوَّد الحقول: {columns}؛ وعليه هذا القسم فارغ.",
+                                       "en": "The {columns} columns were not supplied, so this section is empty."},
+    "note_table_empty_one": {"ar": "أُرسل حقل {columns} دون أي قيمة مسجّلة؛ وعليه لا يحتوي هذا الجدول على بيانات.",
+                             "en": "The {columns} column was supplied but holds no values, so the table has no rows."},
+    "note_table_empty_many": {"ar": "أُرسلت الحقول: {columns} دون أي قيمة مسجّلة؛ وعليه لا يحتوي هذا الجدول على بيانات.",
+                              "en": "The {columns} columns were supplied but hold no values, so the table has no rows."},
+    "note_section_empty_one": {"ar": "أُرسل حقل {columns} دون أي قيمة مسجّلة؛ وعليه هذا القسم فارغ.",
+                               "en": "The {columns} column was supplied but holds no values, so this section is empty."},
+    "note_section_empty_many": {"ar": "أُرسلت الحقول: {columns} دون أي قيمة مسجّلة؛ وعليه هذا القسم فارغ.",
+                                "en": "The {columns} columns were supplied but hold no values, so this section is empty."},
+    # The comparison asked for (``options.comparison_basis``) with no baseline sent.
+    "note_no_baseline": {"ar": "لا تتوفر بيانات الفترة السابقة للمقارنة.",
+                         "en": "No prior-period data was available for comparison."},
 }
+
+# The baseline a comparison is measured against, by comparison basis and then the
+# report's granularity. A year's "same period last year" is the previous year.
+COMPARISON_NAMES: dict[str, dict[str, dict[str, str]]] = {
+    "ar": {
+        "previous_period": {"monthly": "الشهر السابق", "quarterly": "الربع السابق",
+                            "semi_annual": "النصف السابق", "annual": "العام السابق"},
+        "same_period_last_year": {"monthly": "الشهر نفسه من العام الماضي", "quarterly": "الربع نفسه من العام الماضي",
+                                  "semi_annual": "النصف نفسه من العام الماضي", "annual": "العام السابق"},
+    },
+    "en": {
+        "previous_period": {"monthly": "the previous month", "quarterly": "the previous quarter",
+                            "semi_annual": "the previous half-year", "annual": "the previous year"},
+        "same_period_last_year": {"monthly": "the same month last year", "quarterly": "the same quarter last year",
+                                  "semi_annual": "the same half-year last year", "annual": "the previous year"},
+    },
+}
+
+
+def comparison_name(lang: str, basis: str | None, granularity: str) -> str:
+    """The baseline's name: «الربع السابق» / "the previous quarter"."""
+    names = COMPARISON_NAMES[lang][basis or "previous_period"]
+    return names.get(granularity) or names["quarterly"]
 
 CATEGORY = {
     "missing_info": {"ar": "معلومات غير متوفرة", "en": "Missing information"},
@@ -227,3 +271,24 @@ FAQ_CASE_STATUS = {
 
 def t(key: str, lang: str) -> str:
     return T[key][lang]
+
+
+#: The subsection heading that names each table an optional column can leave empty —
+#: how the narrative is told what the report leaves out (``OMITTED_TOPICS``). The
+#: timeliness by service is part of the timeliness subsection.
+GAP_TOPICS: dict[str, str | None] = {
+    "channels": "st_channels", "recorded_vs_true": "st_recorded_true", "timeliness": "st_timeliness",
+    "near_over_by_service": None, "near_over_by_bundle": "rc_timeliness",
+}
+
+
+def gap_note(gap: dict, lang: str) -> str:
+    """The fixed note printed in place of a table or section a column left empty."""
+    from ..models.columns import COLUMN_BY_NAME
+
+    names = [COLUMN_BY_NAME[c].label_ar if lang == "ar" else COLUMN_BY_NAME[c].label_en
+             for c in gap["columns"] if c in COLUMN_BY_NAME]
+    columns = ("، " if lang == "ar" else ", ").join(f"«{n}»" if lang == "ar" else f"'{n}'" for n in names)
+    kind = "section" if gap["code"].startswith("section") else "table"
+    state = "not_supplied" if gap["code"].endswith("not_supplied") else "empty"
+    return t(f"note_{kind}_{state}_{'one' if len(names) == 1 else 'many'}", lang).format(columns=columns)

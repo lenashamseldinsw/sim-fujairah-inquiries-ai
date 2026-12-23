@@ -22,7 +22,7 @@ from noveintel_inquiries.narratives.writer import arabic_fields, with_stand_ins
 
 from .conftest import adpf_taxonomy
 from .fakes import FakeGateway, install
-from .test_pipeline import _request, _run
+from .test_pipeline import charts_of, _request, _run
 
 CHANNEL = "قناة المجلس الخاصة"          # a recorded channel the platform does not recognise
 NOTE_EN = "This table appears in the Arabic report only, because English names have not been provided for its entries."
@@ -128,7 +128,7 @@ class TestTheDocuments:
         assert not any(t.get("withheld") for t in channels["tables"])
 
     def test_categories_en_is_null_for_an_unnamed_category(self, run):
-        donut = next(c for c in run[0].charts if c.key.value == "channel_donut")
+        donut = next(c for c in charts_of(run[0]) if c.key.value == "channel_donut")
         named = dict(zip(donut.categories_ar, donut.categories_en))
         assert named[CHANNEL] is None and named["الهاتف"] == "Phone"
 
@@ -160,7 +160,7 @@ def test_a_catalogue_entry_restores_the_table(adpf_labelled, monkeypatch, tmp_pa
     bundle, _ = _run(request, tmp_path)
     warning = next((w for w in bundle.warnings if w.code == "english_tables_withheld"), None)
     assert warning is None or "channels" not in warning.detail
-    donut = next(c for c in bundle.charts if c.key.value == "channel_donut")
+    donut = next(c for c in charts_of(bundle) if c.key.value == "channel_donut")
     assert "Council channel" in donut.categories_en
     channels = next(n for n in _nodes(bundle.report[Language.EN]) if n.get("title") == "Channel distribution")
     assert not any(t.get("withheld") for t in channels["tables"])

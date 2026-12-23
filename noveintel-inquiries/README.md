@@ -69,9 +69,9 @@ uv run pytest                                                # 413 tests, no net
   "settings":  { "timeliness_target_working_days": 2, "timeliness_framework": "entity_process_kpi",
                  "case_type_scope": "inquiries_and_service_requests", "root_cause_extraction": true },
   "reference_lists": { "taxonomy": { "main_services": [ "…" ] } },
-  "history":   { "previous_period": { "label_ar": "الربع الأول 2026", "total_cases": 11799, "within_deadline_pct": 98.8 } },
+  "comparison": { "label_ar": "الربع الأول 2026", "total_cases": 11799, "within_deadline_pct": 98.8 },
   "entity":    { "name_ar": "صندوق أبوظبي للتقاعد", "name_en": "Abu Dhabi Pension Fund" },
-  "options":   { "include_english": true,
+  "options":   { "include_english": true, "comparison_basis": "previous_period",
                  "sections": { "service_focus": { "show": false }, "root_causes": { "show_chart": false } } }
 }
 ```
@@ -87,14 +87,17 @@ uv run pytest                                                # 413 tests, no net
 - **`reference_lists`** — the tenant's own taxonomy (required; there are no built-in
   presets), and optionally the FAQ catalogue,
   transaction volumes and their crosswalk, the service guidebook and the confirmed umbrella set.
-- **`history`** — the stored snapshot of an earlier run, for the comparison (R9). Every
-  bundle returns its own `snapshot` to store and send back next period.
+- **`comparison`** — the baseline for the comparison (R9), CDA's shape: the previous
+  run's `snapshot`, sent back as it came, with `options.comparison_basis` saying what it
+  is (`previous_period` or `same_period_last_year`). The engine works out every change;
+  a basis without a baseline prints a note and warns.
 - **`entity`** — identity and branding. Without `brand`, the report uses the documented
   NoveAI Navy `#201853` / Magenta `#7E2362`; the within/near/over status colours are
   locked.
 
-**Required inputs** — the columns U1 `case_id`, U2 `description`, U3 `resolution_text`,
-U4 `case_type`, U9 `opened_datetime`; the settings X2, X3, X4; and the taxonomy. A request
+**Required inputs** — the columns classification cannot run without, U1 `case_id`, U2
+`description`, U3 `resolution_text`, U9 `opened_datetime`; the settings X2, X3, X4; and
+the taxonomy. A request
 missing any of them is refused before a job starts:
 
 ```json
@@ -105,10 +108,12 @@ missing any of them is refused before a job starts:
 
 A required column counts as present when any record carries it. A blank cell in it is
 present-but-empty: a blank case id marks an export artefact row (dropped and counted), a
-blank description or resolution degrades to «لم يُزوَّد». Optional inputs follow the
-"graceful sections" rule: when one is absent its section or table is omitted with a data
-note, and a missing metric field becomes a fixed-wording recommendation («تفعيل …»),
-never a zero.
+blank description or resolution degrades to «لم يُزوَّد». Every other column is
+optional, and the key is the column (CDA's method): a column in no record is *not
+supplied*, one blank in every record is *empty*, and either way each table standing on
+it prints a fixed note in its place, its paragraph is not written and its outputs are
+absent with the reason (`metrics.DATA_GAPS`). A missing metric field also becomes a
+fixed-wording recommendation («تفعيل …»), never a zero.
 
 [`docs/api.md`](docs/api.md) is the route reference; [`docs/schema.md`](docs/schema.md)
 lists every column, setting, reference list, engine key and bundle field.
@@ -119,16 +124,16 @@ lists every column, setting, reference list, engine key and bundle field.
 
 | Bundle field | Holds |
 |---|---|
-| `metrics` | The engine output — every Data Mapping §4 key: `KPI`, `MONTHLY`, `CHANNEL`, `CASE_TYPE_RECORDED`, `MAIN_SERVICE`, `SUB_CLASS`, `TIMELINESS`, `RECORDED_VS_TRUE`, `OUT_OF_SCOPE_DETECTED`, `CLASSIFICATION_QUALITY`, `EVENTS`, (X8) `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_SERVICE`, `SERVICE_FOCUS`, `NEAR_OVER_BY_BUNDLE`, `DEFLECTABLE_PCT`, (conditional) `INQ_PER_100_TX`, `FAQ_COVERAGE`, `FAQ_CATALOGUE_VOLUME`, `AGENT`, `COMPARISON`; the Fujairah-native `RECORDED_VS_ACTUAL`, `RECLASSIFICATION`, `ACTUAL_TYPE`, `SUB_CLASS_BY_TYPE`, `SLA`, `SEVERITY`, `CLOSED`, `DEPARTMENT`, `JOURNEY_MAP`, `GAP_TABLE`, `VALIDATED_FAQS`, `NOTIFICATION_OPPORTUNITIES`, `PATTERNS`; `FRAMEWORKS`, `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES` |
+| `metrics` | The engine output — every Data Mapping §4 key: `KPI`, `MONTHLY`, `CHANNEL`, `CASE_TYPE_RECORDED`, `MAIN_SERVICE`, `SUB_CLASS`, `TIMELINESS`, `RECORDED_VS_TRUE`, `OUT_OF_SCOPE_DETECTED`, `CLASSIFICATION_QUALITY`, `EVENTS`, (X8) `BUNDLE`, `ROOT_CAUSE_TOP`, `BUNDLE_BY_SERVICE`, `SERVICE_FOCUS`, `NEAR_OVER_BY_BUNDLE`, `DEFLECTABLE_PCT`, (conditional) `INQ_PER_100_TX`, `FAQ_COVERAGE`, `FAQ_CATALOGUE_VOLUME`, `AGENT`, `COMPARISON`; the Fujairah-native `RECORDED_VS_ACTUAL`, `RECLASSIFICATION`, `ACTUAL_TYPE`, `SUB_CLASS_BY_TYPE`, `SLA`, `SEVERITY`, `CLOSED`, `DEPARTMENT`, `JOURNEY_MAP`, `GAP_TABLE`, `VALIDATED_FAQS`, `NOTIFICATION_OPPORTUNITIES`, `PATTERNS`; `FRAMEWORKS`, `PARSE_LOG`, `METRIC_GAPS`, `DATA_NOTES`, `DATA_GAPS` |
 | `narratives` | Per language: the 29 `InquiriesReportNarratives` fields (and `SectionNarratives`, the retired sections' prose, now always empty) |
 | `classification` | Taxonomy, thresholds, provenance split, mean confidence, `deep_review` (cases reviewed, still low-confidence, duplicates reused), the umbrellas (new ones flagged for confirmation) |
 | `report` | The report's sections as data, per language — what the Word documents are drawn from; without the sections, tables or charts `options.sections` turned off |
-| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields, the tables, charts and data notes it printed, and its `options.sections` entry |
-| `charts` | Renderer-agnostic specs in CDA's `ChartSpec` shape, with Data Mapping §6 identities; the kind per chart is `options.chart_kinds`' pick or the default |
+| `sections` | Every section, printed or not: `status` and `absence_reason` (`hidden`, `root_cause_extraction_off`, `no_data`), its narrative fields and output keys, the tables, charts and data notes it printed, its `options.sections` entry, and on the executive summary the comparison's `changes` |
+| `outputs` | CDA's outputs layer: every headline figure and chart by stable key, always every key — `status`, `absence_reason`, the figure or split with its denominator, `data_notes`, and the chart (`outputs[key].chart`, CDA's `ChartSpec`; null values are gaps). There is no separate chart list |
 | `documents` | Word AR/EN, report JSON AR/EN, the companion workbook, and per-case `labels` JSON |
-| `snapshot` | This run's comparable figures, for the next run's `history` |
+| `snapshot` | This run's comparable figures, to send back as the next run's `comparison` |
 | `revision_basis` | What a section revision needs from the run besides `metrics` and `narratives` — sent back unchanged to `POST /v1/inquiries/sections/revise` |
-| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
+| `warnings` | `low_confidence_after_review`, `umbrellas_pending_confirmation`, `narrative_unverified_figures`, `narrative_banned_term`, `section_omitted`, `metric_gap`, `comparison_baseline_missing`, `english_tables_withheld`, `english_export_unavailable` (translation failed), … |
 
 The report has the sections of the ADPF Q2 2026 sample output, which the BO confirmed
 (2026-10-14): the executive summary · **Section 01** general statistics and indicator

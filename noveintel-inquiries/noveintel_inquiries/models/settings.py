@@ -18,6 +18,8 @@ import re
 from datetime import date, time
 from enum import StrEnum
 
+from typing import Any
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 __all__ = [
@@ -219,10 +221,6 @@ class TenantSettings(BaseModel):
     public_holidays: list[date] = Field(
         default_factory=list, description="Non-working dates for working-time maths."
     )
-    comparison_basis: ComparisonBasis = Field(
-        default=ComparisonBasis.PREVIOUS_PERIOD,
-        description="Which stored run the comparison reads from ``history``.",
-    )
     frameworks: list[FrameworkSelection] = Field(
         default_factory=list,
         description="The framework registry selections (Prerequisites §1.D). Empty "
@@ -272,6 +270,15 @@ class TenantSettings(BaseModel):
         description="Recorded case-type value → canonical type, for values the "
         "built-in recogniser does not know.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _basis_moved(cls, data: Any) -> Any:
+        # Refused rather than ignored, so a caller still sending it learns where it went.
+        if isinstance(data, dict) and "comparison_basis" in data:
+            raise ValueError("settings.comparison_basis moved to options.comparison_basis, beside the "
+                             "comparison baseline it describes.")
+        return data
 
     @field_validator("umbrella_count_range")
     @classmethod
